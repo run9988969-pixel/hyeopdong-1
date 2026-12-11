@@ -1,0 +1,7 @@
+# 로컬 전용 네트워크 설정 (개인 PC별 IP/도메인 오버라이드)
+net/local.env
+
+# Python / pytest 캐시
+__pycache__/
+*.pyc
+.pytest_cache/

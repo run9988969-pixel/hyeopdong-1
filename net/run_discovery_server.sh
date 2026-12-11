@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # [메인 PC 터미널 1] FastDDS Discovery Server 실행 스크립트
 # 사용법: bash net/run_discovery_server.sh [--ip <IP>] [--port <PORT>] [--server-id <ID>]
+
+if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
+  echo "[오류] 'source'가 아니라 'bash net/run_discovery_server.sh' 형태로 실행하세요." >&2
+  return 1
+fi
+
 set -euo pipefail
 
 NET_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -65,6 +71,6 @@ echo "  - 종료하려면 Ctrl+C"
 echo "=========================================="
 
 exec fastdds discovery \
-  --server-id "${HYEOPDONG_SERVER_ID}" \
-  --ip-address "${BIND_IP}" \
-  --port "${HYEOPDONG_SERVER_PORT}"
+  -i "${HYEOPDONG_SERVER_ID}" \
+  -l "${BIND_IP}" \
+  -p "${HYEOPDONG_SERVER_PORT}"
