@@ -68,7 +68,7 @@ cd ~/workspace/hyeopdong-1
 source net/env_client.sh
 
 # 메인 PC IP가 common.env와 다를 때 (서버 터미널 1에 출력된 명령 그대로 사용 가능)
-source net/env_client.sh --ip <메인PC_Wi-Fi_IP> --domain 40 --server-id 0
+source net/env_client.sh --ip <메인PC_Wi-Fi_IP> --domain 40 --server-id 4
 ```
 
 ### 연결 확인 및 제어 실행
@@ -97,18 +97,18 @@ ros2 run rokey pick_place
 
 ### 방법 A. 실행 시 CLI 옵션으로 덮어쓰기 (일회성)
 ```bash
-bash net/run_discovery_server.sh --ip 172.24.1.196 --port 11811 --server-id 0
-source net/env_server.sh --ip 172.24.1.196 --domain 55 --server-id 0
-source net/env_client.sh --ip 172.24.1.196 --domain 55 --server-id 0
+bash net/run_discovery_server.sh --ip 172.24.1.204 --port 11811 --server-id 4
+source net/env_server.sh --ip 172.24.1.204 --domain 55 --server-id 4
+source net/env_client.sh --ip 172.24.1.204 --domain 55 --server-id 4
 ```
 - 주요 옵션: `--ip`, `--port`, `--domain`, `--server-id`, `--local-ip`, `--ws-dsr`, `--venv`, `--no-ping`, `--no-dsr`, `--help`
 
 ### 방법 B. `net/local.env`에 내 PC 기본값 고정 (Git 미추적)
 ```bash
 cat > net/local.env <<'EOF'
-HYEOPDONG_SERVER_IP="172.24.1.196"
+HYEOPDONG_SERVER_IP="172.24.1.204"
 HYEOPDONG_DOMAIN_ID="40"
-HYEOPDONG_SERVER_ID="0"
+HYEOPDONG_SERVER_ID="4"
 HYEOPDONG_SERVER_PORT="11811"
 EOF
 ```
