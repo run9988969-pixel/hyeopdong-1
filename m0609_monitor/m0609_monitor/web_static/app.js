@@ -226,7 +226,11 @@ function watchdog() {
   scene?.update(null);
 }
 
-$('rec').onclick = () => fetch(`/api/record/${recOn ? 'stop' : 'start'}`, {method: 'POST', headers: {'X-Monitor': '1'}}).catch(() => {});
+const post = (what, body) => fetch(`/api/record/${what}`, {
+  method: 'POST', headers: {'X-Monitor': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(body || {}),
+}).catch(() => {});
+$('rec').onclick = () => recOn ? post('stop') : post('start', {memo: $('memo').value});
+$('memo').onkeydown = e => { if (e.key === 'Enter' && recOn && $('memo').value.trim()) post('memo', {memo: $('memo').value}); };
 
 async function start() {
   try {
@@ -236,7 +240,7 @@ async function start() {
     return setTimeout(start, 2000);
   }
   head.ns.textContent = '/' + model.ns;
-  fetch('/api/me').then(r => r.json()).then(m => { $('rec').hidden = !m.can_record; }).catch(() => {});
+  fetch('/api/me').then(r => r.json()).then(m => { $('rec').hidden = $('memo').hidden = !m.can_record; }).catch(() => {});
   const connect = () => {
     const es = new EventSource('/api/stream');
     es.onmessage = e => onData(JSON.parse(e.data));

@@ -19,6 +19,8 @@ button[aria-pressed=true]{background:#39424a;border-color:#8b959b}
 button[aria-pressed=false]{color:var(--dim)}
 button i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
 #rec{min-width:140px}
+#memo{width:220px;max-width:40vw;padding:6px 8px;border-radius:6px;border:1px solid var(--line,#3a4046);background:transparent;color:inherit;font:inherit}
+#memo[hidden]{display:none}
 #rec.on{background:#8f2425;border-color:#c62f30;font-weight:700}
 #banner{margin:0;padding:0 18px;font-size:18px;font-weight:700;color:var(--warn)}
 #banner:not(:empty){padding:8px 18px;background:#2a2416}

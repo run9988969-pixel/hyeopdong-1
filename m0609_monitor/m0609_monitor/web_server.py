@@ -27,6 +27,7 @@ STATIC = os.path.join(os.path.dirname(__file__), 'web_static')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'}
 LOCAL = ('127.0.0.1', 'localhost', '::1')
 MAX_STREAMS = 16
+MAX_BODY = 2048          # 메모 요청 본문의 최대 크기 (바이트)
 LOOP_HZ, SEND_HZ = 20, 10
 
 
@@ -138,17 +139,25 @@ class Hub:
             self.seq, self.data = self.seq + 1, data
             self.cond.notify_all()
 
-    def record(self, on):
+    def record(self, on, memo=''):
         with self.lock:
             if on and not self.rec.on and self.last is not None:
                 try:
-                    self.rec.start(self.last)
+                    self.rec.start(self.last, memo)
                     self.note, self.error = f'기록 중: {self._short()}', False
                 except OSError as e:
                     self.note, self.error = f'기록을 시작할 수 없음: {e.strerror}', True
             elif not on and self.rec.on:
                 self.rec.stop()
                 self.note, self.error = f'저장됨: {self._short()}', False
+
+    def memo(self, memo):
+        with self.lock:
+            try:
+                if self.rec.add_memo(memo):
+                    self.note, self.error = f'메모 추가됨: {memo.strip()[:100]}', False
+            except OSError as e:
+                self.note, self.error = f'기록 중단: {e.strerror}', True
 
     def _short(self):
         home = os.path.expanduser('~') + os.sep      # 다른 기기에 사용자 이름이 보이지 않게
@@ -199,15 +208,37 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
-            if self.path not in ('/api/record/start', '/api/record/stop'):
+            if self.path not in ('/api/record/start', '/api/record/stop', '/api/record/memo'):
                 self._reply(404, 'text/plain', b'not found')
             elif not self._is_local() or self.headers.get('X-Monitor') != '1':
                 self._reply(403, 'text/plain', b'forbidden')
             else:
-                self.hub.record(self.path.endswith('start'))
+                memo = self._memo()
+                if memo is None:
+                    return self._reply(400, 'text/plain', b'bad request')
+                if self.path.endswith('memo'):
+                    self.hub.memo(memo)
+                else:
+                    self.hub.record(self.path.endswith('start'), memo)
                 self._reply(200, 'application/json', b'{}')
         except (ConnectionError, TimeoutError):
             pass
+
+    def _memo(self):
+        """본문 {"memo": "..."}에서 메모를 꺼낸다. 본문이 없으면 빈 메모, 잘못되면 None"""
+        try:
+            n = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            return None
+        if n == 0:
+            return ''
+        if not 0 < n <= MAX_BODY:
+            return None
+        try:
+            memo = json.loads(self.rfile.read(n).decode('utf-8')).get('memo', '')
+        except (ValueError, AttributeError):
+            return None
+        return memo if isinstance(memo, str) else None
 
     def _is_local(self):
         host = (self.headers.get('Host') or '').rsplit(':', 1)[0].strip('[]')

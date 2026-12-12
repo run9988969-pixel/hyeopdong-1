@@ -15,7 +15,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'xcb')     # VTK는 Wayland에서 직�
 
 from PyQt5.QtCore import Qt, QTimer  # noqa: E402
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap  # noqa: E402
-from PyQt5.QtWidgets import (QAction, QApplication, QButtonGroup, QHBoxLayout, QLabel,  # noqa: E402
+from PyQt5.QtWidgets import (QAction, QApplication, QButtonGroup, QHBoxLayout, QLabel, QLineEdit,  # noqa: E402
                              QMainWindow, QMenu, QPushButton, QVBoxLayout, QWidget)
 
 from . import layers, panels, theme  # noqa: E402
@@ -117,6 +117,14 @@ class Window(QMainWindow):
         self.clock.setStyleSheet('font-size: 20px; font-weight: 700;')
         self.clock.setFixedWidth(240)
         row.addWidget(self.clock)
+        # 실행한 프로그램 이름 등. 시작할 때 저장되고, 기록 중에 Enter를 누르면 메모가 추가된다
+        self.memo = QLineEdit()
+        self.memo.setPlaceholderText('실행한 프로그램 · 메모')
+        self.memo.setMaxLength(100)
+        self.memo.setFixedWidth(230)
+        self.memo.setToolTip('기록을 시작할 때 함께 저장됩니다. 기록 중에는 Enter를 누르면 메모가 추가됩니다.')
+        self.memo.returnPressed.connect(self._add_memo)
+        row.addWidget(self.memo)
         self.rec_button = QPushButton()
         self.rec_button.setObjectName('rec')
         self.rec_button.setFixedWidth(150)
@@ -185,11 +193,21 @@ class Window(QMainWindow):
             self._note(f'저장됨: {self._short(self.rec.path)}')
         else:
             try:
-                self.rec.start(self.store.snapshot())
+                self.rec.start(self.store.snapshot(), self.memo.text())
                 self._note(f'기록 중: {self._short(self.rec.path)}')
             except OSError as e:
                 self._note(f'기록을 시작할 수 없음: {e.strerror}', theme.STOP)
         self._show_rec()
+
+    def _add_memo(self):
+        if not self.rec.on:
+            return
+        try:
+            if self.rec.add_memo(self.memo.text()):
+                self._note(f'메모 추가됨: {self.memo.text().strip()}')
+        except OSError as e:
+            self._note(f'기록 중단: {e.strerror}', theme.STOP)
+            self._show_rec()
 
     @staticmethod
     def _short(path):

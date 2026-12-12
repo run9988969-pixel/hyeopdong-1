@@ -208,3 +208,30 @@ def test_web_data_is_valid_json(store):
     assert d['grade'] == 'stop' and d['force_mag'] == 5
     # 행렬은 열 우선: 위치가 12~14번
     assert np.allclose(np.array(d['tcp'][12:15]) * 1000, [368, 6.25, 425], atol=2)
+
+
+def test_recorder_memo(tmp_path, store):
+    import csv
+    from m0609_monitor.core.recorder import clean_memo, slug
+    assert clean_memo(' ros2 run\nrokey  simple_move\x00 ') == 'ros2 run rokey simple_move'
+    assert slug('ros2 run rokey simple_move') == 'ros2_run_rokey_simple_move'
+    assert slug('../../etc') == 'etc'
+    assert slug('심플무브 /테스트') == '심플무브_테스트'
+    assert slug('   ') == ''
+    snap = store.snapshot()
+    r = Recorder(str(tmp_path))
+    r.start(snap, 'ros2 run rokey simple_move')
+    assert os.path.basename(r.path).endswith('_ros2_run_rokey_simple_move')
+    assert r.add_memo('두 번째 시도') is True
+    assert r.add_memo('   ') is False
+    r.stop()
+    assert r.add_memo('정지 후') is False
+    memo = open(os.path.join(r.path, 'memo.txt'), encoding='utf-8').read()
+    assert '시작: ros2 run rokey simple_move' in memo and '메모: 두 번째 시도' in memo
+    ev = list(csv.DictReader(open(os.path.join(r.path, 'events.csv'), encoding='utf-8-sig')))
+    assert [e['level'] for e in ev] == ['memo', 'memo']
+    r2 = Recorder(str(tmp_path / 'b'))
+    r2.start(snap)
+    assert len(os.path.basename(r2.path)) == len('20261211_200209')
+    r2.stop()
+    assert '(메모 없음)' in open(os.path.join(r2.path, 'memo.txt'), encoding='utf-8').read()

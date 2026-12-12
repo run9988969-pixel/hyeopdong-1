@@ -26,6 +26,8 @@ QPushButton:checked {{ background: #39424a; border-color: #8b959b; }}
 QPushButton[toggle="true"]:!checked {{ color: {DIM}; }}
 QPushButton::menu-indicator {{ width: 0; }}
 QPushButton#rec[on="true"] {{ background: #8f2425; border-color: #c62f30; font-weight: 700; }}
+QLineEdit {{ background: {BG}; border: 1px solid #454d53; border-radius: 4px; padding: 5px 8px; }}
+QLineEdit:focus {{ border-color: {INFO}; }}
 QMenu {{ background: {CARD}; border: 1px solid #454d53; }}
 QMenu::item {{ padding: 6px 24px; }}
 QMenu::item:selected {{ background: #39424a; }}
