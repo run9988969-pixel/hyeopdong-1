@@ -7,6 +7,11 @@ DEFAULTS = {
     'warn_force_n': 30.0, 'warn_margin_mm': 100.0, 'floor_z_mm': 0.0,
     'stale_sec': 1.5, 'lost_sec': 1.0,
     'log_dir': '~/m0609_logs',
+    'node_scan_sec': 2.0,
+    # 화면의 'ROS 노드' 칸에서 프로그램으로 보지 않을 노드 (기록에는 모두 남는다)
+    'system_nodes': ['*/controller_manager', '*/robot_state_publisher', '*/joint_state_publisher',
+                     '*/spawner_*', '*/dsr_*', '*/gripper_*', '*/onrobot*', '*/rviz*', '*/m0609_monitor*',
+                     '*/ros2_control*', '*/joint_state_broadcaster*'],
     'poll_hz': {'state': 2.0, 'force': 10.0, 'posx': 5.0, 'info': 0.2},
 }
 

@@ -56,6 +56,7 @@ def snapshot_dict(s, links, unix):
         'force': nums(s.force), 'force_mag': num(s.force_mag), 'force_fresh': s.force_fresh, 'force_age': num(s.force_age, 3),
         'ext_torque': nums(s.ext_torque), 'ext_torque_fresh': s.ext_torque_fresh, 'ext_torque_age': num(s.ext_torque_age, 1),
         'info': s.info, 'events': [event(e) for e in s.events[:8]],
+        'nodes': len(s.nodes), 'programs': s.programs, 'node_events': [event(e) for e in s.node_events[:4]],
         'last_alarm': event(s.last_alarm) if s.last_alarm else None,
         'last_stop': None, 'reach': None}
     if s.last_stop:

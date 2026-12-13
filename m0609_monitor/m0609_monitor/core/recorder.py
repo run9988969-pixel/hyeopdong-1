@@ -2,7 +2,7 @@
 
 기록 하나가 폴더 하나다:  <log_dir>/20261211_193012[_메모]/
   data.csv    한 줄 = 한 시점의 값 (약 20 Hz)
-  events.csv  기록하는 동안 생긴 알람과 상태 변화, 메모 (level = memo)
+  events.csv  기록하는 동안 생긴 알람과 상태 변화, 메모 (level = memo), ROS 노드 켜짐/꺼짐 (level = node)
   memo.txt    시작할 때와 기록 중에 적은 메모 (실행한 프로그램 이름 등)
 
 새 값이 아니면 빈칸으로 둔다. *_age_s는 그 값을 받은 뒤 지난 시간(초)이다.
@@ -110,10 +110,15 @@ class Recorder:
         except OSError:
             self._close()
             raise
-        self._last_event = s.events[0] if s.events else None
+        self._last = {k: getattr(s, k)[0] if getattr(s, k) else None for k in ('events', 'node_events')}
         self._t0 = self._t_flush = time.monotonic()
         self.on = True
         self.add_memo(memo or '(메모 없음)', '시작')
+        try:
+            self._write_event(time.time(), 'node', '기록 시작 시 실행 중: ' + (', '.join(s.nodes) or '없음'))
+        except OSError:
+            self.stop()
+            raise
 
     def add_memo(self, memo, kind='메모'):
         """기록 중에 메모를 남긴다. 빈 메모는 무시. 저장에 실패하면 기록을 멈추고 OSError"""
@@ -122,7 +127,7 @@ class Recorder:
             return False
         unix = time.time()
         try:
-            self._events.writerow({'time': stamp(unix), 'unix_s': f'{unix:.3f}', 'level': 'memo', 'text': f'{kind}: {memo}'})
+            self._write_event(unix, 'memo', f'{kind}: {memo}')
             self._memo.write(f'{stamp(unix)}  {kind}: {memo}\n')
             for f in self._files:
                 f.flush()
@@ -138,15 +143,17 @@ class Recorder:
         try:
             unix = time.time() - (time.monotonic() - s.now)
             self._data.writerow(row(s, unix, s.now - self._t0))
-            new = []
-            for e in s.events:              # 최신이 앞에 있다
-                if e is self._last_event:
-                    break
-                new.append(e)
-            for e in reversed(new):
-                self._events.writerow({'time': stamp(e.unix), 'unix_s': f'{e.unix:.3f}', 'level': e.level, 'text': e.text})
-            if new:
-                self._last_event = new[0]
+            new = False
+            for key in ('events', 'node_events'):
+                fresh = []
+                for e in getattr(s, key):       # 최신이 앞에 있다
+                    if e is self._last[key]:
+                        break
+                    fresh.append(e)
+                for e in reversed(fresh):
+                    self._write_event(e.unix, e.level, e.text)
+                if fresh:
+                    self._last[key], new = fresh[0], True
             if new or s.now - self._t_flush > FLUSH_SEC:    # 갑자기 꺼져도 최대 1초만 잃는다
                 self._t_flush = s.now
                 for f in self._files:
@@ -154,6 +161,9 @@ class Recorder:
         except OSError:
             self.stop()
             raise
+
+    def _write_event(self, unix, level, text):
+        self._events.writerow({'time': stamp(unix), 'unix_s': f'{unix:.3f}', 'level': level, 'text': text})
 
     def stop(self):
         self.on = False
