@@ -13,6 +13,19 @@ class DemoSource:
 
     def __init__(self, store, cfg):
         self.store, self._run = store, True
+        self._estop = threading.Event()
+
+    def trigger_estop(self):
+        self._estop.set()
+        self.store.on_state(6)      # STATE_EMERGENCY_STOP
+
+    def reset_estop(self):
+        self._estop.clear()
+        self.store.on_state(2)      # STATE_MOVING
+
+    @property
+    def estopped(self):
+        return self._estop.is_set()
 
     def poll(self, *a, **k):
         pass
@@ -36,17 +49,21 @@ class DemoSource:
         st._tcp_offset = off
         while self._run:
             t = (time.monotonic() - t0) % 30
-            stopped = t > 22
+            estopped = self._estop.is_set()
+            stopped = estopped or t > 22
             if not stopped:
                 phase += 0.02
             u = 0.5 - 0.5 * np.cos(phase * 0.9)
             q = self.A + (self.B - self.A) * u + np.array([0, -0.25, 0.1, 0, 0.15, 0]) * np.sin(np.pi * u)
             st.on_joints(ARM, q)
             st.on_joints(['rg2_finger_joint'], [0.15])
-            f = np.array([-6, -5, 4.5]) * (0.6 + 0.4 * np.sin(t)) + rng.normal(0, 0.5, 3)
-            if t > 21.8:
-                f = np.array([-30.4, -28.6, 22.3]) * np.exp(-max(0, t - 23.5) / 2) + rng.normal(0, 0.3, 3)
+            if estopped:
+                f = np.array([0.0, 0.0, 0.0]) + rng.normal(0, 0.05, 3)
+            else:
+                f = np.array([-6, -5, 4.5]) * (0.6 + 0.4 * np.sin(t)) + rng.normal(0, 0.5, 3)
+                if t > 21.8:
+                    f = np.array([-30.4, -28.6, 22.3]) * np.exp(-max(0, t - 23.5) / 2) + rng.normal(0, 0.3, 3)
             st.on_force([*f, f[1] * 0.1, f[0] * 0.08, 0.1])
             st.on_ext_torque(np.array([0.45, -0.6, -0.4, 0.05, 0.12, 0.02]) * f[0])
-            st.on_state(5 if stopped else 2)
+            st.on_state(6 if estopped else (5 if stopped else 2))
             time.sleep(0.02)

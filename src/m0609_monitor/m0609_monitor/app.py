@@ -137,6 +137,11 @@ class Window(QMainWindow):
         )
         self.estop_button.clicked.connect(self._trigger_estop)
         row.addWidget(self.estop_button)
+        if self.cmd is not None and self.cmd.is_demo:
+            self.resume_demo_btn = QPushButton('▶ 데모 재개')
+            self.resume_demo_btn.setFocusPolicy(Qt.TabFocus)
+            self.resume_demo_btn.clicked.connect(self._reset_demo_estop)
+            row.addWidget(self.resume_demo_btn)
         button = QPushButton('패널 표시 ▾')
         self.menu = QMenu(button)
         button.setMenu(self.menu)
@@ -222,6 +227,12 @@ class Window(QMainWindow):
             QTimer.singleShot(0, lambda: self._note(msg, theme.STOP if not ok else theme.WARN))
 
         self.cmd.estop(on_done=_on_done)
+
+    def _reset_demo_estop(self):
+        if self.cmd is None:
+            return
+        ok, msg = self.cmd.reset_demo_estop()
+        self._note(msg, theme.OK if ok else theme.WARN)
 
     def _show_rec(self):
         sec = int(self.rec.elapsed)

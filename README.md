@@ -26,8 +26,11 @@ cd ~/workspace/hyeopdong-1
 colcon build --symlink-install
 source install/setup.bash
 
-# 3) HMI / 모니터 실행
-ros2 run m0609_monitor monitor --demo                          # 로봇 없이 화면·티칭 패널 테스트
-ros2 run m0609_monitor monitor --node-name monitor_jsb         # 읽기 전용 (다른 모니터와 노드명 분리)
-ros2 run m0609_monitor monitor --enable-control --node-name hmi_main  # E-STOP 제어 활성화
+# 3) 웹 HMI 실행 (메인 권장 — http://localhost:8609)
+ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234   # 로봇 없이 웹 티칭·E-STOP 테스트
+ros2 run m0609_monitor monitor --web --host 0.0.0.0 --enable-control      # 메인 PC 실행 (터미널에 4자리 PIN 출력)
+
+# 4) 데스크톱 창(PyQt) 실행
+ros2 run m0609_monitor monitor --demo --enable-control                    # 데모 테스트
+ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 읽기 전용 (노드명 분리)
 ```

@@ -19,9 +19,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import numpy as np
 
 from .core import config
+from .core.control_gate import ControlGate
 from .core.recorder import Recorder, stamp
 from .core.robot import ARM, Robot
 from .core.state import STATES, Store
+from .core.station_config import default_station_path, load_station, save_station
 
 STATIC = os.path.join(os.path.dirname(__file__), 'web_static')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'}
@@ -52,6 +54,7 @@ def snapshot_dict(s, links, unix):
         'q': [num(math.degrees(s.q[n]), 2) if n in s.q else None for n in ARM],
         'fk': {n: nums(s.fk[n].T.ravel(), 5) for n in links if n in s.fk} if s.q else None,   # 열 우선 (three.js)
         'tcp': None if s.tcp is None else nums(s.tcp.T.ravel(), 5), 'abc': nums(s.abc, 2), 'tcp_calibrated': s.tcp_calibrated,
+        'posx': nums(s.posx, 3), 'posx_fresh': s.posx_fresh,
         'force': nums(s.force), 'force_mag': num(s.force_mag), 'force_fresh': s.force_fresh, 'force_age': num(s.force_age, 3),
         'ext_torque': nums(s.ext_torque), 'ext_torque_fresh': s.ext_torque_fresh, 'ext_torque_age': num(s.ext_torque_age, 1),
         'info': s.info, 'events': [event(e) for e in s.events[:8]],
@@ -95,8 +98,12 @@ def build_model(robot):
 class Hub:
     """값을 모아 두고 접속한 브라우저들에 나눠 준다"""
 
-    def __init__(self, cfg, robot, store):
+    def __init__(self, cfg, robot, store, cmd=None, gate=None):
         self.cfg, self.robot, self.store = cfg, robot, store
+        self.cmd = cmd
+        self.gate = gate or ControlGate(enabled=False)
+        self.station_path = default_station_path(cfg)
+        self.station = load_station(self.station_path)
         self.rec = Recorder(cfg['log_dir'])
         self.note, self.error = '', False
         self.visuals, self.meshes = build_model(robot)
@@ -133,6 +140,7 @@ class Hub:
             return
         d = snapshot_dict(s, self.links, time.time())
         d['rec'] = rec
+        d['control'] = self.gate.status()
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
             self.seq, self.data = self.seq + 1, data
@@ -153,6 +161,30 @@ class Hub:
     def _short(self):
         home = os.path.expanduser('~') + os.sep      # 다른 기기에 사용자 이름이 보이지 않게
         return '~/' + self.rec.path[len(home):] if self.rec.path.startswith(home) else self.rec.path
+
+    def get_station(self):
+        with self.lock:
+            return {'path': self._short_path(self.station_path), 'data': self.station}
+
+    def reload_station(self):
+        with self.lock:
+            self.station = load_station(self.station_path)
+            return {'path': self._short_path(self.station_path), 'data': self.station}
+
+    def save_station_data(self, data):
+        with self.lock:
+            tcp_name = self.last.info.get('tcp_name') if self.last is not None else None
+            save_station(self.station_path, data, tcp_name=tcp_name)
+            self.station = load_station(self.station_path)
+            return {'path': self._short_path(self.station_path), 'data': self.station}
+
+    @staticmethod
+    def _short_path(path):
+        cwd = os.getcwd()
+        if path.startswith(cwd + os.sep):
+            return os.path.relpath(path, cwd)
+        home = os.path.expanduser('~') + os.sep
+        return '~/' + path[len(home):] if path.startswith(home) else path
 
     def close(self):
         with self.lock:
@@ -183,13 +215,37 @@ class Handler(BaseHTTPRequestHandler):
         self._head(code, kind, len(body))
         self.wfile.write(body)
 
+    def _reply_json(self, code, obj):
+        self._reply(code, 'application/json', json.dumps(obj, ensure_ascii=False).encode())
+
+    def _read_json(self):
+        length = int(self.headers.get('Content-Length') or 0)
+        if length <= 0:
+            return {}
+        if length > 1024 * 1024:
+            raise ValueError('요청 본문이 너무 큽니다')
+        raw = self.rfile.read(length)
+        return json.loads(raw.decode('utf-8'))
+
     def do_GET(self):
         path = self.path.split('?')[0]
         try:
             if path == '/api/stream':
                 self._stream()
             elif path == '/api/me':
-                self._reply(200, 'application/json', json.dumps({'can_record': self._is_local()}).encode())
+                token = self.headers.get('X-Control-Token')
+                is_local = self._is_local()
+                has_ctrl, _ = self.hub.gate.verify(token)
+                self._reply_json(200, {
+                    'can_record': is_local,
+                    'is_local': is_local,
+                    'control_enabled': self.hub.gate.enabled,
+                    'has_control': has_ctrl,
+                    'owner': self.hub.gate.owner,
+                    'demo': self.hub.store.demo,
+                })
+            elif path == '/api/station':
+                self._reply_json(200, self.hub.get_station())
             elif path in self.hub.files:        # 미리 읽어 둔 파일만 보낸다
                 self._reply(200, *self.hub.files[path])
             else:
@@ -198,14 +254,70 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        path = self.path.split('?')[0]
         try:
-            if self.path not in ('/api/record/start', '/api/record/stop'):
-                self._reply(404, 'text/plain', b'not found')
-            elif not self._is_local() or self.headers.get('X-Monitor') != '1':
-                self._reply(403, 'text/plain', b'forbidden')
+            if self.headers.get('X-Monitor') != '1':
+                self._reply_json(403, {'error': 'forbidden'})
+                return
+            is_local = self._is_local()
+            token = self.headers.get('X-Control-Token')
+
+            if path in ('/api/record/start', '/api/record/stop'):
+                if not is_local:
+                    self._reply_json(403, {'error': '로컬 PC에서만 기록을 제어할 수 있습니다'})
+                    return
+                self.hub.record(path.endswith('start'))
+                self._reply_json(200, {})
+            elif path == '/api/control/acquire':
+                try:
+                    body = self._read_json()
+                except Exception as e:
+                    self._reply_json(400, {'error': f'잘못된 JSON: {e}'})
+                    return
+                code, ok, tok, msg = self.hub.gate.acquire(
+                    pin=body.get('pin', ''),
+                    operator=body.get('operator', 'operator'),
+                    is_local=is_local,
+                    force=bool(body.get('force', False)),
+                )
+                self._reply_json(code, {'ok': ok, 'token': tok, 'owner': self.hub.gate.owner, 'message': msg})
+            elif path == '/api/control/release':
+                ok, msg = self.hub.gate.release(token)
+                self._reply_json(200 if ok else 403, {'ok': ok, 'message': msg})
+            elif path == '/api/estop':
+                ok, reason = self.hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
+                if not ok or self.hub.cmd is None:
+                    self._reply_json(403, {'ok': False, 'error': reason})
+                    return
+                cmd_ok, msg = self.hub.cmd.estop()
+                self._reply_json(200 if cmd_ok else 503, {'ok': cmd_ok, 'message': msg})
+            elif path == '/api/demo/resume':
+                ok, reason = self.hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
+                if not ok or self.hub.cmd is None:
+                    self._reply_json(403, {'ok': False, 'error': reason})
+                    return
+                cmd_ok, msg = self.hub.cmd.reset_demo_estop()
+                self._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg})
+            elif path == '/api/station':
+                ok, reason = self.hub.gate.verify(token)
+                if not ok:
+                    self._reply_json(403, {'ok': False, 'error': reason})
+                    return
+                try:
+                    body = self._read_json()
+                    saved = self.hub.save_station_data(body.get('data', body))
+                except Exception as e:
+                    self._reply_json(400, {'ok': False, 'error': f'저장 실패: {e}'})
+                    return
+                self._reply_json(200, {'ok': True, **saved})
+            elif path == '/api/station/reload':
+                ok, reason = self.hub.gate.verify(token)
+                if not ok:
+                    self._reply_json(403, {'ok': False, 'error': reason})
+                    return
+                self._reply_json(200, {'ok': True, **self.hub.reload_station()})
             else:
-                self.hub.record(self.path.endswith('start'))
-                self._reply(200, 'application/json', b'{}')
+                self._reply(404, 'text/plain', b'not found')
         except (ConnectionError, TimeoutError):
             pass
 
@@ -243,6 +355,9 @@ def main():
     ap.add_argument('--ns', help='로봇 네임스페이스 (기본: 설정 파일)')
     ap.add_argument('--node-name', help='ROS 2 노드 이름 (다른 모니터와 동시 실행 시 충돌 방지)')
     ap.add_argument('--config', help='설정 파일 경로')
+    ap.add_argument('--station-config', help='티칭 좌표 파일 경로 (기본: config/station.yaml)')
+    ap.add_argument('--enable-control', action='store_true', help='웹 제어 채널(E-STOP·티칭 저장) 활성화')
+    ap.add_argument('--pin', help='제어 잠금 해제용 PIN (미지정 시 4자리 자동 생성)')
     ap.add_argument('--host', default='127.0.0.1', help='0.0.0.0이면 같은 네트워크의 다른 기기에서도 볼 수 있음')
     ap.add_argument('--port', type=int, default=8609)
     args, _ = ap.parse_known_args()
@@ -250,10 +365,22 @@ def main():
     cfg['node_name'] = args.node_name or 'm0609_monitor_web'
     if args.ns:
         cfg['namespace'] = args.ns.strip('/')
+    if args.station_config:
+        cfg['station_config'] = args.station_config
 
     robot = Robot()
     store = Store(robot, cfg, demo=args.demo)
-    hub = Hub(cfg, robot, store)
+    if args.demo:
+        from .core.demo_source import DemoSource as Source
+    else:
+        from .core.ros_source import RosSource as Source
+    source = Source(store, cfg)
+    gate = ControlGate(enabled=args.enable_control, pin=args.pin)
+    cmd = None
+    if args.enable_control:
+        from .core.command_client import CommandClient
+        cmd = CommandClient(source, cfg)
+    hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
     Handler.hub = hub
     try:
         server = ThreadingHTTPServer((args.host, args.port), Handler)
@@ -261,17 +388,14 @@ def main():
         sys.exit(f'{args.port}번 포트를 열 수 없습니다 ({e.strerror}). --port 로 다른 번호를 지정하세요.')
     server.daemon_threads = True
 
-    if args.demo:
-        from .core.demo_source import DemoSource as Source
-    else:
-        from .core.ros_source import RosSource as Source
-    source = Source(store, cfg)
     source.start()
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f'웹 모니터: http://localhost:{args.port}   (끄기: Ctrl+C)', flush=True)
+    if gate.enabled:
+        print(f'제어 모드 활성 (단일 작업자 잠금)  PIN: {gate.pin}', flush=True)
     if args.host not in LOCAL:
         print('같은 네트워크에 있는 누구나 볼 수 있습니다. 다른 기기에서는 http://<이 PC의 IP>:%d' % args.port, flush=True)
 

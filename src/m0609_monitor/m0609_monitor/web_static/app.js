@@ -1,4 +1,7 @@
-// 서버(web_server.py)가 보내는 값을 화면에 보여 준다. 로봇에 명령을 보내는 기능은 없다.
+// 서버(web_server.py)가 보내는 값을 화면에 보여 주고, 제어 잠금 해제 시 E-STOP·티칭 모듈을 연결한다.
+import {initControl} from '/panels/control.js';
+import {initTeach} from '/panels/teach.js';
+
 const $ = id => document.getElementById(id);
 const C = {ok: '#5fd376', warn: '#e0a020', stop: '#ff7374', unknown: '#e0a020', lost: '#97a1a7', info: '#9cc7ff',
   real: '#ffb27a', blue: '#338ced', pink: '#e24d8b', grey: '#6b747b', low: '#d28e05'};
@@ -95,6 +98,12 @@ function drawChart(now, limit) {
 
 // ---- 화면 갱신 --------------------------------------------------------------
 let model = null, scene = null, last = null, lastAt = 0, recOn = false;
+let teachPanel = null;
+const controlPanel = initControl({
+  onStatusChange: canWrite => teachPanel?.setWritable(canWrite),
+  onNote: (msg, isErr) => { text('rec-note', msg); $('rec-note').className = isErr ? 'err' : ''; },
+});
+teachPanel = initTeach(controlPanel);
 
 function refreshSafety(s) {
   let t = {real: ['실제 로봇', '실물이 움직입니다', C.real], virtual: ['시뮬레이션', '실물은 움직이지 않습니다', C.info]}[s.connected ? s.system : null]
@@ -209,6 +218,8 @@ function onData(s) {
   refreshRec(s.rec);
   addForce(s);
   drawChart(s.t, model.warn_force);
+  controlPanel.update(s);
+  teachPanel.update(s);
   scene?.update(s);
 }
 
@@ -237,6 +248,7 @@ async function start() {
   }
   head.ns.textContent = '/' + model.ns;
   fetch('/api/me').then(r => r.json()).then(m => { $('rec').hidden = !m.can_record; }).catch(() => {});
+  controlPanel.refreshMe();
   const connect = () => {
     const es = new EventSource('/api/stream');
     es.onmessage = e => onData(JSON.parse(e.data));

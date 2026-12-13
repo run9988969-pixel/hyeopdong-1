@@ -50,8 +50,10 @@ class CommandClient:
             return ok, msg
 
         if self.is_demo:
-            msg = 'E-STOP 요청됨 (예시 데이터 모드 — 실물 동작 없음)'
-            self._log_event('warn', f'[HMI] {msg}')
+            if hasattr(self.source, 'trigger_estop'):
+                self.source.trigger_estop()
+            msg = 'E-STOP 적용됨 (예시 데이터 정지)'
+            self._log_event('err', f'[HMI] {msg}')
             if on_done:
                 on_done(True, msg)
             return True, msg
@@ -90,3 +92,12 @@ class CommandClient:
 
         fut.add_done_callback(_done)
         return True, 'E-STOP 전송됨'
+
+    def reset_demo_estop(self):
+        """데모 모드에서 E-STOP 정지를 해제한다."""
+        if not self.is_demo or not hasattr(self.source, 'reset_estop'):
+            return False, '데모 모드에서만 사용할 수 있습니다'
+        self.source.reset_estop()
+        msg = '데모 E-STOP 해제 (재개)'
+        self._log_event('info', f'[HMI] {msg}')
+        return True, msg

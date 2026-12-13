@@ -20,6 +20,28 @@ button[aria-pressed=false]{color:var(--dim)}
 button i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px}
 #rec{min-width:140px}
 #rec.on{background:#8f2425;border-color:#c62f30;font-weight:700}
+#estop{background:#b82324;border:2px solid #ff7374;color:#fff;font-weight:700;padding:5px 16px}
+#estop:hover:not(:disabled){background:#d42b2d;border-color:#fff}
+#estop:disabled{background:#2c2526;border:1px solid #4e3b3c;color:var(--dim);cursor:not-allowed}
+#ctrl-lock.ctrl-active{background:#1f4429;border-color:var(--ok);color:var(--ok);font-weight:700}
+#ctrl-lock.ctrl-busy{background:#3a2f15;border-color:var(--warn);color:var(--warn)}
+button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
+input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid #454d53;border-radius:4px;padding:4px 8px}
+.teach{grid-column:1/-1}
+.teach-toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.teach-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.teach-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.teach-box{border:1px solid var(--line);border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:8px;background:rgba(0,0,0,.15)}
+.teach-subhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.teach-rows{display:flex;flex-direction:column;gap:5px}
+.teach-row{display:grid;grid-template-columns:115px 1fr auto auto;gap:6px;align-items:center}
+.teach-key{color:var(--sub);font-size:14px}
+.teach-pose{font-size:13px;color:var(--text);background:var(--bg);padding:3px 6px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.teach-lane-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}
+.teach-lane-form label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--sub)}
+.teach-status{margin:8px 0 0;font-size:13px;color:var(--sub)}
+.teach-status.err{color:var(--stop)}
+@media(max-width:960px){.teach-grid{grid-template-columns:1fr}.teach-row{grid-template-columns:96px 1fr auto auto}}
 #banner{margin:0;padding:0 18px;font-size:18px;font-weight:700;color:var(--warn)}
 #banner:not(:empty){padding:8px 18px;background:#2a2416}
 #banner.stop{color:var(--stop);background:#33191a}
