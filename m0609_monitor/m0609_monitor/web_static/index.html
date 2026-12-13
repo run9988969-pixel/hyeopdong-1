@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M0609 + RG2 모니터</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>M0609 + RG2 모니터</h1>
+  <dl id="head"></dl>
+  <div class="right"><time id="clock">–</time><button id="rec" hidden>● 기록 시작</button></div>
+</header>
+<p id="banner" role="alert"></p>
+<main>
+  <section class="view">
+    <div class="bar"><div id="layers"></div><div id="views"></div></div>
+    <div id="scene"><p id="scene-note">3D 모델을 불러오는 중</p></div>
+    <p id="rec-note"></p>
+  </section>
+  <section class="panel safety" id="safety">
+    <h2>안전 상태 <small>상태 표시</small></h2>
+    <div class="kv"><span>연결 대상</span><div><b id="target">–</b> <small id="target-note"></small></div></div>
+    <div class="state"><span id="icon">○</span><div><strong id="state">–</strong><small id="code"></small></div></div>
+    <div id="facts"></div>
+    <ul id="events"></ul>
+  </section>
+  <section class="panel tcp"><h2>TCP 위치와 자세 <small id="speed"></small></h2><div id="tcp" class="tcpgrid"></div><small id="tcp-name"></small></section>
+  <section class="panel reach"><h2>구동 한계 거리 <small>현재 자세를 유지할 때 남은 거리</small></h2>
+    <p class="line"><b id="ratio" class="big">–</b> <small id="dist"></small></p><div id="reach" class="rows"></div></section>
+  <section class="panel force"><h2>외력 <small>TCP 기준, 베이스 좌표계</small></h2>
+    <p class="line"><b id="fmag" class="big">–</b> <small id="fnote"></small></p>
+    <div class="split"><canvas id="chart"></canvas><div id="force" class="rows"></div></div></section>
+  <section class="panel"><h2>관절 한계 <small id="jnote"></small></h2><div id="joints" class="rows"></div></section>
+  <section class="panel"><h2>관절 외력 <small id="tnote"></small></h2><div id="torque" class="rows"></div></section>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
