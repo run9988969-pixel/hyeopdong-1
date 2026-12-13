@@ -280,9 +280,13 @@ class Handler(BaseHTTPRequestHandler):
                     is_local=is_local,
                     force=bool(body.get('force', False)),
                 )
+                if ok:
+                    self.hub.tick(send=True)
                 self._reply_json(code, {'ok': ok, 'token': tok, 'owner': self.hub.gate.owner, 'message': msg})
             elif path == '/api/control/release':
                 ok, msg = self.hub.gate.release(token)
+                if ok:
+                    self.hub.tick(send=True)
                 self._reply_json(200 if ok else 403, {'ok': ok, 'message': msg})
             elif path == '/api/estop':
                 ok, reason = self.hub.gate.verify(token, is_local=is_local, allow_local_estop=True)

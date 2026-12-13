@@ -243,6 +243,7 @@ export function initTeach(control) {
       path = res.path || path;
       data = res.data || data;
       dirty = false;
+      writable = control.hasControl();
       renderAll();
     } catch {
       setStatus('station.yaml 불러오기 실패', true);

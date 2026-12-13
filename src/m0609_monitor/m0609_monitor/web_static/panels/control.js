@@ -5,6 +5,7 @@ export function initControl({ onStatusChange, onNote }) {
   let token = sessionStorage.getItem('m0609_ctrl_token') || '';
   let me = { control_enabled: false, has_control: false, is_local: false, demo: false, owner: null };
   let serverOwner = null;
+  let acquiredAt = 0;
 
   const lockBtn = $('ctrl-lock');
   const estopBtn = $('estop');
@@ -107,7 +108,9 @@ export function initControl({ onStatusChange, onNote }) {
         return;
       }
       token = data.token;
+      acquiredAt = performance.now();
       sessionStorage.setItem('m0609_ctrl_token', token);
+      me.control_enabled = true;
       me.has_control = true;
       me.owner = data.owner;
       serverOwner = data.owner;
@@ -163,7 +166,8 @@ export function initControl({ onStatusChange, onNote }) {
     const prevEnabled = me.control_enabled;
     me.control_enabled = Boolean(s.control.enabled);
     serverOwner = s.control.owner;
-    if (me.has_control && (!s.control.locked || (me.owner && serverOwner !== me.owner))) {
+    const inGrace = performance.now() - acquiredAt < 1500;
+    if (me.has_control && !inGrace && (!s.control.locked || (me.owner && serverOwner !== me.owner))) {
       // 다른 작업자가 제어권을 인수했거나 서버가 재시작됨
       me.has_control = false;
       token = '';
