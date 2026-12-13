@@ -1,0 +1,5 @@
+﻿time,unix_s,level,text
+2026-12-13 14:34:22.739,1797140062.740,memo,시작: (메모 없음)
+2026-12-13 14:34:22.739,1797140062.740,node,"기록 시작 시 실행 중: /dsr01/OnRobotRGControllerServer, /dsr01/controller_manager, /dsr01/dsr_controller2, /dsr01/gripper_joint_state_publisher, /dsr01/house_build, /dsr01/joint_state_broadcaster, /dsr01/joint_state_publisher, /dsr01/m0609, /dsr01/robot_state_publisher, /dsr01/rviz2, /dsr01/static_transform_publisher"
+2026-12-13 14:35:15.637,1797140115.637,info,정상 동작 중 (MOVING)
+2026-12-13 14:35:16.154,1797140116.155,info,대기 중 (STANDBY)

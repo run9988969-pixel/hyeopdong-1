@@ -1,0 +1,5 @@
+[INFO] [1797146125.775311120] [dsr01.house_build]: move_stop 서비스 확인
+[INFO] [1797146126.777948673] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797146126.778885908] [dsr01.house_build]: 기존 좌표계 102의 원점과 축 확인
+[WARN] [1797146131.783665256] [dsr01.house_build]: dsr_controller2/force/coord_transform 응답 지연 · 읽기 전용 요청 한 번 재시도
+[ERROR] [1797146136.790125078] [dsr01.house_build]: 중단: dsr_controller2/force/coord_transform 응답 없음 · 5초씩 2회

@@ -1,0 +1,9 @@
+[INFO] [1797056466.876277176] [dsr01.house_build]: [준비 1/4] move_stop 서비스 확인
+[INFO] [1797056467.379095514] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797056467.381377745] [dsr01.house_build]: 조립판 사용자 좌표계 생성
+[INFO] [1797056480.856157706] [dsr01.house_build]: 사용자 좌표계 ID = 101
+[WARN] [1797056546.805174626] [dsr01.house_build]: 20.0N 부족 z=19.16 목표 15.48
+[WARN] [1797056548.743846685] [dsr01.house_build]: 25.0N 부족 z=18.95 목표 15.48
+[WARN] [1797056550.657247782] [dsr01.house_build]: 30.0N 부족 z=18.69 목표 15.48
+[WARN] [1797056552.548264387] [dsr01.house_build]: 35.0N 부족 z=18.34 목표 15.48
+[ERROR] [1797056552.551229339] [dsr01.house_build]: 중단: 1번 브릭 끼움 높이 검사 실패

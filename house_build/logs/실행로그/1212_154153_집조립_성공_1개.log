@@ -1,0 +1,7 @@
+[INFO] [1797057713.390558386] [dsr01.house_build]: [준비 1/4] move_stop 서비스 확인
+[INFO] [1797057714.143967778] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797057714.146473751] [dsr01.house_build]: 조립판 사용자 좌표계 생성
+[INFO] [1797057715.094423726] [dsr01.house_build]: 사용자 좌표계 ID = 102
+[INFO] [1797057776.442571859] [dsr01.house_build]: 끼움 OK 20.0N z=18.18 목표 17.28
+[INFO] [1797057781.029428224] [dsr01.house_build]: 1번 브릭 완료
+[INFO] [1797057794.139968193] [dsr01.house_build]: 홈 복귀 완료 · 그리퍼 열림

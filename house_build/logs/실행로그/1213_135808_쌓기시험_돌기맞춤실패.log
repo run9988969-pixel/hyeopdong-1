@@ -1,0 +1,7 @@
+[INFO] [1797137888.512658160] [dsr01.house_build]: move_stop 서비스 확인
+[INFO] [1797137889.265550805] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797137889.267111817] [dsr01.house_build]: 기존 좌표계 102의 원점과 축 확인
+[INFO] [1797137889.675933585] [dsr01.house_build]: 사용자 좌표계 ID = 102
+[INFO] [1797137944.195966782] [dsr01.house_build]: 1번 브릭 배치 시작 · 판 기준 X=0.00, Y=63.80, Z=0.00 mm · C=-59.7°
+[ERROR] [1797137960.073117891] [dsr01.house_build]: 중단: 돌기 맞춤 실패 · 실측 Z=4.78 mm · 판정 기준 Z≤2.00 mm
+[WARN] [1797137960.142603613] [dsr01.house_build]: 힘 제어 해제 또는 빈 그리퍼 상태를 확인하지 못해 홈 복귀 보류

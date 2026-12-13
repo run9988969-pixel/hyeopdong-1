@@ -1,0 +1,6 @@
+[INFO] [1797136835.628116627] [dsr01.house_build]: [준비 1/4] move_stop 서비스 확인
+[INFO] [1797136836.380503155] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797136836.381483275] [dsr01.house_build]: 기존 좌표계 103의 원점과 축 확인
+[INFO] [1797136836.466318425] [dsr01.house_build]: 사용자 좌표계 ID = 103
+[ERROR] [1797136888.161368390] [dsr01.house_build]: 중단: 이동 실패: [254.400, -181.870, 160.640, 37.841, -176.130, -24.998]
+[ERROR] [1797136888.175865452] [dsr01.house_build]: 정지 요청 실패: move_stop 응답 없음

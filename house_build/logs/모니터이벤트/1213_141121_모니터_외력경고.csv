@@ -1,0 +1,9 @@
+﻿time,unix_s,level,text
+2026-12-13 14:11:21.995,1797138681.995,memo,시작: (메모 없음)
+2026-12-13 14:11:21.995,1797138681.995,node,"기록 시작 시 실행 중: /dsr01/OnRobotRGControllerServer, /dsr01/controller_manager, /dsr01/dsr_controller2, /dsr01/gripper_joint_state_publisher, /dsr01/joint_state_broadcaster, /dsr01/joint_state_publisher, /dsr01/m0609, /dsr01/robot_state_publisher, /dsr01/rviz2, /dsr01/static_transform_publisher"
+2026-12-13 14:11:27.643,1797138687.643,node,켜짐: /dsr01/house_build
+2026-12-13 14:12:02.735,1797138722.736,warn,"외력 39 N, 경고 기준 30 N 초과"
+2026-12-13 14:12:25.635,1797138745.636,err,안전 정지 (SAFE_STOP)
+2026-12-13 14:12:25.635,1797138745.636,warn,"외력 43 N, 경고 기준 30 N 초과"
+2026-12-13 14:12:25.638,1797138745.639,warn,알람 안전 제어기 7060 (OPERATION_SAFETY_FUNCTION_COLLISION_VIOLATION)
+2026-12-13 14:12:39.626,1797138759.627,node,꺼짐: /dsr01/house_build

@@ -1,0 +1,12 @@
+[INFO] [1797146323.779517234] [dsr01.house_build]: move_stop 서비스 확인
+[INFO] [1797146324.783002749] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797146324.784962754] [dsr01.house_build]: 기존 좌표계 102의 원점과 축 확인
+[INFO] [1797146325.662210897] [dsr01.house_build]: 사용자 좌표계 ID = 102
+[INFO] [1797146366.337209085] [dsr01.house_build]: 1번 브릭 배치 시작 · 판 기준 X=111.65, Y=143.55, Z=0.00 mm · C=-59.7°
+[INFO] [1797146382.745215065] [dsr01.house_build]: 돌기 맞춤 높이 통과 · 실측 Z=-0.12 mm
+[INFO] [1797146391.860347556] [dsr01.house_build]: 2×2 중앙 진동 누름 · 높이 기준 통과 · 20.0 N · 실측 Z=14.72 mm · 목표 Z=15.12 mm
+[INFO] [1797146396.631131587] [dsr01.house_build]: 2×2 누름 후 높이 재검사 통과 · Z=15.31 mm
+[INFO] [1797146401.335836298] [dsr01.house_build]: 1번 브릭 완료
+[INFO] [1797146459.735207288] [dsr01.house_build]: 2번 브릭 배치 시작 · 판 기준 X=111.65, Y=143.55, Z=19.00 mm · C=-59.7°
+[INFO] [1797146475.379900722] [dsr01.house_build]: 돌기 맞춤 높이 통과 · 실측 Z=19.51 mm
+[WARN] [1797146483.517127731] [dsr01.house_build]: Ctrl+C 중단

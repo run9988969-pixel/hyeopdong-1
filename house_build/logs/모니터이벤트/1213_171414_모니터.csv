@@ -1,0 +1,8 @@
+﻿time,unix_s,level,text
+2026-12-13 17:14:14.514,1797149654.514,memo,시작: (메모 없음)
+2026-12-13 17:14:14.514,1797149654.514,node,"기록 시작 시 실행 중: /dsr01/OnRobotRGControllerServer, /dsr01/controller_manager, /dsr01/dsr_controller2, /dsr01/gripper_joint_state_publisher, /dsr01/joint_state_broadcaster, /dsr01/joint_state_publisher, /dsr01/m0609, /dsr01/robot_state_publisher, /dsr01/rviz2, /dsr01/static_transform_publisher"
+2026-12-13 17:14:19.653,1797149659.654,node,켜짐: /dsr01/house_build
+2026-12-13 17:16:13.625,1797149773.626,node,꺼짐: /dsr01/house_build
+2026-12-13 17:18:33.642,1797149913.642,node,켜짐: /dsr01/open_home  (이 PC에서 실행: open_home.py)
+2026-12-13 17:18:55.634,1797149935.635,node,꺼짐: /dsr01/open_home
+2026-12-13 17:22:39.648,1797150159.648,node,켜짐: /dsr01/house_build

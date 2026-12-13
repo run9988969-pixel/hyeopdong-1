@@ -1,0 +1,8 @@
+[INFO] [1797058502.206870759] [dsr01.house_build]: [준비 1/4] move_stop 서비스 확인
+[INFO] [1797058502.959210567] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797058502.961047222] [dsr01.house_build]: 조립판 사용자 좌표계 생성
+[INFO] [1797058503.477725366] [dsr01.house_build]: 사용자 좌표계 ID = 104
+[INFO] [1797058555.055559095] [dsr01.house_build]: 1번 브릭 배치 시작 · 판 기준 X=135.57, Y=127.60, Z=0.00 mm · C=-59.7°
+[INFO] [1797058582.666269656] [dsr01.house_build]: 2×3 지점 1 · 20.0 N · Z=14.45 mm
+[ERROR] [1797058585.617563234] [dsr01.house_build]: 중단: 이동 실패: [143.550, 131.600, 25.740, 0.000, 180.000, -59.700]
+[ERROR] [1797058585.632597485] [dsr01.house_build]: 정지 요청 실패: move_stop 응답 없음

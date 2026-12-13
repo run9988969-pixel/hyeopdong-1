@@ -1,0 +1,10 @@
+[INFO] [1797144107.934209267] [dsr01.house_build]: move_stop 서비스 확인
+[INFO] [1797144108.687341389] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797144108.690902644] [dsr01.house_build]: 기존 좌표계 102의 원점과 축 확인
+[WARN] [1797144113.696880217] [dsr01.house_build]: dsr_controller2/force/coord_transform 응답 지연 · 읽기 전용 요청 한 번 재시도
+[INFO] [1797144114.451798040] [dsr01.house_build]: 사용자 좌표계 ID = 102
+[INFO] [1797144167.300477395] [dsr01.house_build]: 1번 브릭 배치 시작 · 판 기준 X=175.45, Y=175.45, Z=0.00 mm · C=-59.7°
+[INFO] [1797144184.748536512] [dsr01.house_build]: 돌기 맞춤 높이 통과 · 실측 Z=1.14 mm
+[WARN] [1797144193.595425440] [dsr01.house_build]: 20.0N 부족 z=18.14 목표 15.24
+[WARN] [1797144195.108202006] [dsr01.house_build]: Ctrl+C 중단
+[ERROR] [1797144195.110374317] [dsr01.house_build]: 정지 요청 실패: failed to check service availability: rcl node's context is invalid, at ./src/rcl/node.c:404

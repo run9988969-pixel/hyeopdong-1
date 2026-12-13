@@ -1,0 +1,2 @@
+[INFO] [1797056429.714418740] [dsr01.house_build]: [준비 1/4] move_stop 서비스 확인
+[ERROR] [1797056430.468276139] [dsr01.house_build]: 중단: name 'TOOL_NAME' is not defined

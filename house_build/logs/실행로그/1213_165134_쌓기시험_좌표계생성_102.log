@@ -1,0 +1,3 @@
+[INFO] [1797148294.278916995] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797148294.280006609] [dsr01.house_build]: 조립판 사용자 좌표계 생성
+[INFO] [1797148295.418745220] [dsr01.house_build]: 좌표계 원점과 X·Y축 검증 완료 · --frame-id 102

@@ -1,0 +1,15 @@
+24×24 배치판 · 목표 기준: 판 중앙 · 픽업: 왼쪽아래
+[1] 2x2 1층 · 중앙 기준 시작 칸 (0, 0) · 중앙 기준 브릭 중심 (0.000, 0.000, 0.000) mm · 픽업 베이스 X 257.070 mm
+[2] 2x2 2층 · 중앙 기준 시작 칸 (0, 0) · 중앙 기준 브릭 중심 (0.000, 0.000, 19.000) mm · 픽업 베이스 X 257.070 mm
+_robot_id =dsr01
+_robot_model =m0609
+_srv_name_prefix =dsr_controller2/
+_topic_name_prefix =dsr_controller2/
+[INFO] [1797144107.934209267] [dsr01.house_build]: move_stop 서비스 확인
+[INFO] [1797144108.687341389] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797144108.690902644] [dsr01.house_build]: 기존 좌표계 102의 원점과 축 확인
+[WARN] [1797144113.696880217] [dsr01.house_build]: dsr_controller2/force/coord_transform 응답 지연 · 읽기 전용 요청 한 번 재시도
+[INFO] [1797144114.451798040] [dsr01.house_build]: 사용자 좌표계 ID = 102
+[1] 2×2 브릭을 왼쪽아래 임시 픽업 자리에 놓고, 그리퍼가 열려 있는지 확인하세요. 작업 영역에서 나온 뒤 Enter (종료 q) > [INFO] [1797144167.300477395] [dsr01.house_build]: 1번 브릭 배치 시작 · 판 기준 X=175.45, Y=175.45, Z=0.00 mm · C=-59.7°
+[INFO] [1797144184.748536512] [dsr01.house_build]: 돌기 맞춤 높이 통과 · 실측 Z=1.14 mm
+[WARN] [1797144193.595425440] [dsr01.house_build]: 20.0N 부족 z=18.14 목표 15.24

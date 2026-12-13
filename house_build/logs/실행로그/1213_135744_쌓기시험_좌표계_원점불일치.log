@@ -1,0 +1,4 @@
+[INFO] [1797137864.537417297] [dsr01.house_build]: move_stop 서비스 확인
+[INFO] [1797137865.288837454] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797137865.289404606] [dsr01.house_build]: 기존 좌표계 103의 원점과 축 확인
+[ERROR] [1797137865.461786912] [dsr01.house_build]: 중단: 좌표계 103 원점 불일치 · 실제 XYZ (0.0, 0.0, 0.0) mm · 기대 XYZ (254.4, -181.87, 40.64) mm · 차이 315.353 mm

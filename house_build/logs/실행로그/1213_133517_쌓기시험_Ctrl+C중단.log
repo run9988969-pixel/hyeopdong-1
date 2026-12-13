@@ -1,0 +1,5 @@
+[INFO] [1797136517.642947859] [dsr01.house_build]: [준비 1/4] move_stop 서비스 확인
+[INFO] [1797136518.144729082] [dsr01.house_build]: [준비 2/4] Tool / TCP 는 펜던트 설정 사용 (Tool Weight / GripperDA_v2)
+[INFO] [1797136518.145883776] [dsr01.house_build]: 조립판 사용자 좌표계 생성
+[INFO] [1797136518.673397180] [dsr01.house_build]: 사용자 좌표계 ID = 103
+[WARN] [1797136524.452879172] [dsr01.house_build]: Ctrl+C 중단

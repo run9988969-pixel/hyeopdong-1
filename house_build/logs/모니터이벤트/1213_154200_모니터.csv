@@ -1,0 +1,9 @@
+﻿time,unix_s,level,text
+2026-12-13 15:42:00.838,1797144120.838,memo,시작: (메모 없음)
+2026-12-13 15:42:00.838,1797144120.838,node,"기록 시작 시 실행 중: /dsr01/OnRobotRGControllerServer, /dsr01/controller_manager, /dsr01/dsr_controller2, /dsr01/gripper_joint_state_publisher, /dsr01/house_build, /dsr01/joint_state_broadcaster, /dsr01/joint_state_publisher, /dsr01/m0609, /dsr01/robot_state_publisher, /dsr01/rviz2, /dsr01/static_transform_publisher, /dsr01/web_jsb"
+2026-12-13 15:43:04.135,1797144184.136,info,정상 동작 중 (MOVING)
+2026-12-13 15:43:04.642,1797144184.643,info,대기 중 (STANDBY)
+2026-12-13 15:43:13.133,1797144193.134,info,정상 동작 중 (MOVING)
+2026-12-13 15:43:13.640,1797144193.640,info,대기 중 (STANDBY)
+2026-12-13 15:43:15.330,1797144195.331,warn,"알람 모션 1903 (RC_ERROR_DRCL_STATE_INVALID_EVENT, state[TASK_MOTION_w_FORCE_CONTROL] rejected event[eConfigTaskComplianceControlOff])"
+2026-12-13 15:43:17.625,1797144197.626,node,꺼짐: /dsr01/house_build

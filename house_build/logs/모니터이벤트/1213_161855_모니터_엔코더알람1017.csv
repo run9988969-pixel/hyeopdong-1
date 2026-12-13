@@ -1,0 +1,13 @@
+﻿time,unix_s,level,text
+2026-12-13 16:18:55.610,1797146335.611,memo,시작: (메모 없음)
+2026-12-13 16:18:55.610,1797146335.611,node,"기록 시작 시 실행 중: /dsr01/OnRobotRGControllerServer, /dsr01/controller_manager, /dsr01/dsr_controller2, /dsr01/gripper_joint_state_publisher, /dsr01/house_build, /dsr01/joint_state_broadcaster, /dsr01/joint_state_publisher, /dsr01/m0609, /dsr01/robot_state_publisher, /dsr01/rviz2, /dsr01/static_transform_publisher"
+2026-12-13 16:21:14.659,1797146474.659,info,정상 동작 중 (MOVING)
+2026-12-13 16:21:15.149,1797146475.149,info,대기 중 (STANDBY)
+2026-12-13 16:21:23.654,1797146483.654,info,정상 동작 중 (MOVING)
+2026-12-13 16:21:24.190,1797146484.191,info,대기 중 (STANDBY)
+2026-12-13 16:21:27.625,1797146487.625,node,꺼짐: /dsr01/house_build
+2026-12-13 16:21:29.666,1797146489.666,err,"알람 인버터 1017 (OPERATION_INVT_ABSENCODER_CRC_ERROR, 1, 0x7307)"
+2026-12-13 16:21:29.749,1797146489.750,warn,알람 안전 제어기 7057 (OPERATION_SAFETY_FUNCTION_JOINT_SLP_VIOLATION)
+2026-12-13 16:21:29.843,1797146489.844,warn,"외력 36 N, 경고 기준 30 N 초과"
+2026-12-13 16:21:30.142,1797146490.143,err,서보 꺼짐 2 (SAFE_OFF2)
+2026-12-13 16:21:44.426,1797146504.427,warn,알람 시스템 1041 (OPERATION_SYSTEM_NOT_HAVE_CONTROL_AUTH)
