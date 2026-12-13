@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>M0609 + RG2 모니터</title>
+<title>M0609 + RG2 HMI</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <h1>M0609 + RG2 모니터</h1>
+  <h1>M0609 + RG2 HMI</h1>
   <dl id="head"></dl>
   <div class="right">
     <time id="clock">–</time>
@@ -20,82 +20,219 @@
   </div>
 </header>
 <p id="banner" role="alert"></p>
-<main>
-  <section class="view">
+
+<nav class="tabs" role="tablist">
+  <button class="tab-btn active" data-tab-btn="monitor" role="tab" aria-selected="true">모니터링</button>
+  <button class="tab-btn" data-tab-btn="manual" role="tab" aria-selected="false">수동 제어·복구</button>
+  <button class="tab-btn" data-tab-btn="teach" role="tab" aria-selected="false">좌표 티칭</button>
+  <span class="tabs-spacer"></span>
+  <span id="rec-note"></span>
+</nav>
+
+<main class="workspace">
+  <!-- 좌측: 항상 고정되는 3D 뷰 + 핵심 수치 요약 -->
+  <section class="view-col">
     <div class="bar"><div id="layers"></div><div id="views"></div></div>
     <div id="scene"><p id="scene-note">3D 모델을 불러오는 중</p></div>
-    <p id="rec-note"></p>
+    <div class="mini-strip">
+      <span><strong>TCP</strong> <code id="mini-tcp">–</code></span>
+      <span><strong>외력</strong> <code id="mini-force">–</code></span>
+      <span><strong>상태</strong> <code id="mini-state">–</code></span>
+    </div>
   </section>
-  <section class="panel safety" id="safety">
-    <h2>안전 상태 <small>상태 표시</small></h2>
-    <div class="kv"><span>연결 대상</span><div><b id="target">–</b> <small id="target-note"></small></div></div>
-    <div class="state"><span id="icon">○</span><div><strong id="state">–</strong><small id="code"></small></div></div>
-    <div id="facts"></div>
-    <ul id="events"></ul>
-  </section>
-  <section class="panel tcp"><h2>TCP 위치와 자세 <small id="speed"></small></h2><div id="tcp" class="tcpgrid"></div><small id="tcp-name"></small></section>
-  <section class="panel reach"><h2>구동 한계 거리 <small>현재 자세를 유지할 때 남은 거리</small></h2>
-    <p class="line"><b id="ratio" class="big">–</b> <small id="dist"></small></p><div id="reach" class="rows"></div></section>
-  <section class="panel force"><h2>외력 <small>TCP 기준, 베이스 좌표계</small></h2>
-    <p class="line"><b id="fmag" class="big">–</b> <small id="fnote"></small></p>
-    <div class="split"><canvas id="chart"></canvas><div id="force" class="rows"></div></div></section>
-  <section class="panel"><h2>관절 한계 <small id="jnote"></small></h2><div id="joints" class="rows"></div></section>
-  <section class="panel"><h2>관절 외력 <small id="tnote"></small></h2><div id="torque" class="rows"></div></section>
-  <section class="panel teach" id="teach">
-    <h2>좌표 티칭 (station.yaml) <small id="teach-badge">대기 중</small></h2>
-    <div class="teach-toolbar">
-      <code id="teach-path">config/station.yaml</code>
-      <div class="teach-actions">
-        <button id="teach-reload" disabled>다시 불러오기</button>
-        <button id="teach-save" disabled>저장</button>
+
+  <!-- 우측: 선택한 탭만 표시 (스크롤 최소화) -->
+  <section class="tab-col">
+    <!-- 탭 1: 모니터링 -->
+    <div class="tab-pane" data-tab-pane="monitor">
+      <section class="panel safety" id="safety">
+        <h2>안전 상태 <small>상태 표시</small></h2>
+        <div class="kv"><span>연결 대상</span><div><b id="target">–</b> <small id="target-note"></small></div></div>
+        <div class="state"><span id="icon">○</span><div><strong id="state">–</strong><small id="code"></small></div></div>
+        <div id="facts"></div>
+        <ul id="events"></ul>
+      </section>
+      <section class="panel tcp">
+        <h2>TCP 위치와 자세 <small id="speed"></small></h2>
+        <div id="tcp" class="tcpgrid"></div>
+        <small id="tcp-name"></small>
+      </section>
+      <section class="panel reach">
+        <h2>구동 한계 거리 <small>현재 자세를 유지할 때 남은 거리</small></h2>
+        <p class="line"><b id="ratio" class="big">–</b> <small id="dist"></small></p>
+        <div id="reach" class="rows"></div>
+      </section>
+      <section class="panel force">
+        <h2>외력 <small>TCP 기준, 베이스 좌표계</small></h2>
+        <p class="line"><b id="fmag" class="big">–</b> <small id="fnote"></small></p>
+        <div class="split"><canvas id="chart"></canvas><div id="force" class="rows"></div></div>
+      </section>
+      <div class="dual-row">
+        <section class="panel"><h2>관절 한계 <small id="jnote"></small></h2><div id="joints" class="rows"></div></section>
+        <section class="panel"><h2>관절 외력 <small id="tnote"></small></h2><div id="torque" class="rows"></div></section>
       </div>
     </div>
-    <div class="teach-grid">
-      <div class="teach-box">
-        <div class="teach-subhead">
-          <strong>판 기준점 (Board)</strong>
-          <label>보정 방식
-            <select id="teach-calib" disabled>
-              <option value="3point">3point</option>
-              <option value="4point">4point</option>
-            </select>
-          </label>
-        </div>
-        <div id="teach-board-rows" class="teach-rows"></div>
-      </div>
-      <div class="teach-box">
-        <div class="teach-subhead">
-          <strong>공급대 레인 (Lanes)</strong>
-          <div class="teach-actions">
-            <select id="teach-lane-select"></select>
-            <button id="teach-lane-add" disabled>+ 추가</button>
-            <button id="teach-lane-del" disabled>- 삭제</button>
+
+    <!-- 탭 2: 수동 제어·복구 -->
+    <div class="tab-pane" data-tab-pane="manual" hidden>
+      <section class="panel manual-panel">
+        <h2>수동 제어 · 안전 복구 <small>범용 robot_gateway</small></h2>
+        <label class="arm-bar">
+          <input type="checkbox" id="manual-arm" disabled>
+          <strong>수동 제어 활성화</strong>
+          <small id="manual-arm-hint">상단 [제어권 획득] 후 사용할 수 있습니다.</small>
+        </label>
+
+        <div class="manual-block">
+          <strong>안전 복구 및 기준 이동</strong>
+          <div class="manual-btn-row">
+            <button id="manual-reset-safety" disabled>안전정지 해제</button>
+            <button id="manual-retract" disabled>↑ +50mm 수직 후퇴</button>
+            <button id="manual-home" disabled>⌂ 안전 홈 복귀</button>
           </div>
         </div>
-        <div class="teach-lane-form">
-          <label>ID <input id="teach-lane-id" type="text" disabled></label>
-          <label>블록 <input id="teach-lane-type" list="dl-block-types" disabled></label>
-          <label>색상 <input id="teach-lane-color" list="dl-colors" disabled></label>
-          <label>top_z 최소 <input id="teach-lane-zmin" type="number" step="0.5" disabled></label>
-          <label>top_z 최대 <input id="teach-lane-zmax" type="number" step="0.5" disabled></label>
+
+        <div class="manual-block">
+          <div class="teach-subhead">
+            <strong>스텝 조그 (Base 좌표계 · 1클릭 1스텝)</strong>
+            <div class="teach-actions">
+              <label>직선
+                <select id="manual-step" disabled>
+                  <option value="1">1 mm</option>
+                  <option value="5" selected>5 mm</option>
+                  <option value="20">20 mm</option>
+                  <option value="50">50 mm</option>
+                </select>
+              </label>
+              <label>회전
+                <select id="manual-rot-step" disabled>
+                  <option value="5" selected>5°</option>
+                  <option value="15">15°</option>
+                </select>
+              </label>
+              <label>속도
+                <input id="manual-vel" type="number" value="30" min="5" max="100" step="5" style="width:72px" disabled>
+              </label>
+            </div>
+          </div>
+          <div class="jog-grid">
+            <button data-jog="-x" disabled>-X</button>
+            <button data-jog="+x" disabled>+X</button>
+            <button data-jog="-y" disabled>-Y</button>
+            <button data-jog="+y" disabled>+Y</button>
+            <button data-jog="-z" disabled>-Z (하강)</button>
+            <button data-jog="+z" disabled>+Z (상승)</button>
+            <button data-jog="-rz" disabled>-Rz (회전)</button>
+            <button data-jog="+rz" disabled>+Rz (회전)</button>
+          </div>
         </div>
-        <div class="teach-row">
-          <span class="teach-key">파지 좌표</span>
-          <code id="teach-lane-pose" class="teach-pose">미설정</code>
-          <button id="teach-lane-cap" disabled>현재 TCP 캡처</button>
-          <button id="teach-lane-clr" disabled>×</button>
+
+        <div class="manual-block">
+          <strong>그리퍼 (RG2 DO 1·2)</strong>
+          <div class="manual-btn-row">
+            <button id="manual-grip-open" disabled>그리퍼 열기 (놓기)</button>
+            <button id="manual-grip-close" disabled>그리퍼 닫기 (잡기)</button>
+          </div>
         </div>
-        <datalist id="dl-block-types">
-          <option value="2x2"></option><option value="3x2"></option><option value="2x3"></option><option value="1x2"></option><option value="2x4"></option>
-        </datalist>
-        <datalist id="dl-colors">
-          <option value="red"></option><option value="blue"></option><option value="yellow"></option><option value="green"></option><option value="white"></option><option value="black"></option>
-        </datalist>
-      </div>
+
+        <p id="manual-status" class="teach-status">대기 중</p>
+      </section>
+
+      <section class="panel">
+        <h2>명령 감사 로그 <small>최근 15건</small></h2>
+        <ul id="audit-list" class="audit-list"><li class="audit-empty">아직 실행된 명령이 없습니다.</li></ul>
+      </section>
     </div>
-    <p id="teach-status" class="teach-status">보기 전용입니다.</p>
+
+    <!-- 탭 3: 좌표 티칭 -->
+    <div class="tab-pane" data-tab-pane="teach" hidden>
+      <section class="panel teach" id="teach">
+        <h2>좌표 티칭 (station.yaml) <small id="teach-badge">대기 중</small></h2>
+        <div class="teach-toolbar">
+          <code id="teach-path">config/station.yaml</code>
+          <div class="teach-actions">
+            <button id="teach-reload" disabled>다시 불러오기</button>
+            <button id="teach-save" disabled>저장</button>
+          </div>
+        </div>
+        <div class="teach-stack">
+          <div class="teach-box">
+            <div class="teach-subhead">
+              <strong>판 기준점 (Board)</strong>
+              <label>보정 방식
+                <select id="teach-calib" disabled>
+                  <option value="3point">3point</option>
+                  <option value="4point">4point</option>
+                </select>
+              </label>
+            </div>
+            <div id="teach-board-rows" class="teach-rows"></div>
+          </div>
+          <div class="teach-box">
+            <div class="teach-subhead">
+              <strong>공급대 레인 (Lanes)</strong>
+              <div class="teach-actions">
+                <select id="teach-lane-select"></select>
+                <button id="teach-lane-add" disabled>+ 추가</button>
+                <button id="teach-lane-del" disabled>- 삭제</button>
+              </div>
+            </div>
+            <div class="teach-lane-form">
+              <label>ID <input id="teach-lane-id" type="text" disabled></label>
+              <label>블록 <input id="teach-lane-type" list="dl-block-types" disabled></label>
+              <label>색상 <input id="teach-lane-color" list="dl-colors" disabled></label>
+              <label>top_z 최소 <input id="teach-lane-zmin" type="number" step="0.5" disabled></label>
+              <label>top_z 최대 <input id="teach-lane-zmax" type="number" step="0.5" disabled></label>
+            </div>
+            <div class="teach-row">
+              <span class="teach-key">파지 좌표</span>
+              <code id="teach-lane-pose" class="teach-pose">미설정</code>
+              <button id="teach-lane-cap" disabled>현재 TCP 캡처</button>
+              <button id="teach-lane-clr" disabled>×</button>
+            </div>
+            <datalist id="dl-block-types">
+              <option value="2x2"></option><option value="3x2"></option><option value="2x3"></option><option value="1x2"></option><option value="2x4"></option>
+            </datalist>
+            <datalist id="dl-colors">
+              <option value="red"></option><option value="blue"></option><option value="yellow"></option><option value="green"></option><option value="white"></option><option value="black"></option>
+            </datalist>
+          </div>
+        </div>
+        <p id="teach-status" class="teach-status">보기 전용입니다.</p>
+      </section>
+    </div>
   </section>
 </main>
+
+<!-- 제어권 획득 PIN / 역할 모달 -->
+<div id="auth-modal" class="modal-backdrop" hidden>
+  <form id="auth-form" class="modal-card">
+    <h3>제어권 획득</h3>
+    <div id="auth-hints" class="modal-hints"></div>
+    <label>역할 선택
+      <select id="auth-role">
+        <option value="operator">작업자 (일반 제어 · 티칭)</option>
+        <option value="admin">관리자 (비상 제어권 회수 가능)</option>
+      </select>
+    </label>
+    <label>표시 이름
+      <input id="auth-name" type="text" maxlength="32" required>
+    </label>
+    <label>PIN
+      <input id="auth-pin" type="password" autocomplete="off" placeholder="PIN 입력 (로컬 PC는 빈 칸 가능)">
+    </label>
+    <label id="auth-force-wrap" class="modal-check" hidden>
+      <input id="auth-force" type="checkbox">
+      <span>현재 작업자의 제어권을 비상 회수합니다 (관리자 전용)</span>
+    </label>
+    <p id="auth-err" class="teach-status err"></p>
+    <div class="modal-actions">
+      <button type="button" id="auth-cancel">취소</button>
+      <button type="submit" class="primary">제어권 획득</button>
+    </div>
+  </form>
+</div>
+
 <script type="module" src="/app.js"></script>
 </body>
 </html>

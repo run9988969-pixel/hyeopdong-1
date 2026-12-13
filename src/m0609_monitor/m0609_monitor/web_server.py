@@ -141,6 +141,7 @@ class Hub:
         d = snapshot_dict(s, self.links, time.time())
         d['rec'] = rec
         d['control'] = self.gate.status()
+        d['audit'] = self.cmd.audit_log(15) if self.cmd is not None else []
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
             self.seq, self.data = self.seq + 1, data
@@ -236,16 +237,22 @@ class Handler(BaseHTTPRequestHandler):
                 token = self.headers.get('X-Control-Token')
                 is_local = self._is_local()
                 has_ctrl, _ = self.hub.gate.verify(token)
+                st = self.hub.gate.status()
                 self._reply_json(200, {
-                    'can_record': is_local,
+                    'can_record': is_local or has_ctrl,
                     'is_local': is_local,
-                    'control_enabled': self.hub.gate.enabled,
+                    'control_enabled': st['enabled'],
                     'has_control': has_ctrl,
-                    'owner': self.hub.gate.owner,
+                    'owner': st['owner'],
+                    'role': st['role'],
+                    'seq': st['seq'],
+                    'hints': self.hub.gate.hints(),
                     'demo': self.hub.store.demo,
                 })
             elif path == '/api/station':
                 self._reply_json(200, self.hub.get_station())
+            elif path == '/api/audit':
+                self._reply_json(200, {'entries': self.hub.cmd.audit_log(30) if self.hub.cmd else []})
             elif path in self.hub.files:        # 미리 읽어 둔 파일만 보낸다
                 self._reply(200, *self.hub.files[path])
             else:
@@ -263,8 +270,9 @@ class Handler(BaseHTTPRequestHandler):
             token = self.headers.get('X-Control-Token')
 
             if path in ('/api/record/start', '/api/record/stop'):
-                if not is_local:
-                    self._reply_json(403, {'error': '로컬 PC에서만 기록을 제어할 수 있습니다'})
+                has_ctrl, _ = self.hub.gate.verify(token)
+                if not (is_local or has_ctrl):
+                    self._reply_json(403, {'error': '로컬 PC 또는 제어권 보유자만 기록을 제어할 수 있습니다'})
                     return
                 self.hub.record(path.endswith('start'))
                 self._reply_json(200, {})
@@ -274,34 +282,82 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     self._reply_json(400, {'error': f'잘못된 JSON: {e}'})
                     return
-                code, ok, tok, msg = self.hub.gate.acquire(
+                code, ok, tok, msg, seq = self.hub.gate.acquire(
                     pin=body.get('pin', ''),
                     operator=body.get('operator', 'operator'),
+                    role=body.get('role', 'operator'),
                     is_local=is_local,
                     force=bool(body.get('force', False)),
                 )
                 if ok:
                     self.hub.tick(send=True)
-                self._reply_json(code, {'ok': ok, 'token': tok, 'owner': self.hub.gate.owner, 'message': msg})
+                self._reply_json(code, {
+                    'ok': ok, 'token': tok, 'owner': self.hub.gate.owner,
+                    'role': self.hub.gate.role, 'seq': seq, 'message': msg,
+                })
             elif path == '/api/control/release':
-                ok, msg = self.hub.gate.release(token)
+                ok, msg, seq = self.hub.gate.release(token)
                 if ok:
                     self.hub.tick(send=True)
-                self._reply_json(200 if ok else 403, {'ok': ok, 'message': msg})
+                self._reply_json(200 if ok else 403, {'ok': ok, 'seq': seq, 'message': msg})
             elif path == '/api/estop':
                 ok, reason = self.hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
                 if not ok or self.hub.cmd is None:
                     self._reply_json(403, {'ok': False, 'error': reason})
                     return
-                cmd_ok, msg = self.hub.cmd.estop()
+                who = self.hub.gate.owner or ('local' if is_local else 'hmi')
+                cmd_ok, msg = self.hub.cmd.estop(owner=who)
+                self.hub.tick(send=True)
                 self._reply_json(200 if cmd_ok else 503, {'ok': cmd_ok, 'message': msg})
             elif path == '/api/demo/resume':
                 ok, reason = self.hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
                 if not ok or self.hub.cmd is None:
                     self._reply_json(403, {'ok': False, 'error': reason})
                     return
-                cmd_ok, msg = self.hub.cmd.reset_demo_estop()
+                who = self.hub.gate.owner or ('local' if is_local else 'hmi')
+                cmd_ok, msg = self.hub.cmd.reset_demo_estop(owner=who)
+                self.hub.tick(send=True)
                 self._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg})
+            elif path.startswith('/api/manual/'):
+                ok, reason = self.hub.gate.verify(token)
+                if not ok or self.hub.cmd is None:
+                    self._reply_json(403, {'ok': False, 'error': reason})
+                    return
+                try:
+                    body = self._read_json()
+                except Exception as e:
+                    self._reply_json(400, {'ok': False, 'error': f'잘못된 JSON: {e}'})
+                    return
+                who = self.hub.gate.owner or 'hmi'
+                action = path[len('/api/manual/'):]
+                if action == 'reset_safety':
+                    cur_state = self.hub.last.state if self.hub.last is not None else None
+                    cmd_ok, msg = self.hub.cmd.reset_safety(owner=who, robot_state=cur_state)
+                    data = {}
+                elif action == 'step_jog':
+                    cmd_ok, msg, data = self.hub.cmd.step_jog(
+                        owner=who,
+                        dx=body.get('dx', 0.0), dy=body.get('dy', 0.0),
+                        dz=body.get('dz', 0.0), drz=body.get('drz', 0.0),
+                        vel=body.get('vel', 30.0),
+                    )
+                elif action == 'retract_z':
+                    cmd_ok, msg, data = self.hub.cmd.retract_z(
+                        owner=who, dz=body.get('dz', 50.0), vel=body.get('vel', 30.0))
+                elif action == 'move_home':
+                    cur_z = (self.hub.last.posx[2] if self.hub.last is not None and self.hub.last.posx else None)
+                    cmd_ok, msg = self.hub.cmd.move_home(
+                        owner=who, current_z=cur_z,
+                        safe_z=body.get('safe_z', 120.0), vel_j=body.get('vel_j', 25.0),
+                    )
+                    data = {}
+                elif action == 'gripper':
+                    cmd_ok, msg, data = self.hub.cmd.gripper(owner=who, action=body.get('action', 'open'))
+                else:
+                    self._reply_json(404, {'ok': False, 'error': f'알 수 없는 수동 명령: {action}'})
+                    return
+                self.hub.tick(send=True)
+                self._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg, 'data': data})
             elif path == '/api/station':
                 ok, reason = self.hub.gate.verify(token)
                 if not ok:
@@ -360,8 +416,9 @@ def main():
     ap.add_argument('--node-name', help='ROS 2 노드 이름 (다른 모니터와 동시 실행 시 충돌 방지)')
     ap.add_argument('--config', help='설정 파일 경로')
     ap.add_argument('--station-config', help='티칭 좌표 파일 경로 (기본: config/station.yaml)')
-    ap.add_argument('--enable-control', action='store_true', help='웹 제어 채널(E-STOP·티칭 저장) 활성화')
-    ap.add_argument('--pin', help='제어 잠금 해제용 PIN (미지정 시 4자리 자동 생성)')
+    ap.add_argument('--enable-control', action='store_true', help='웹 제어 채널(E-STOP·수동제어·티칭 저장) 활성화')
+    ap.add_argument('--pin', help='작업자 제어권 PIN (미지정 시 4자리 자동 생성)')
+    ap.add_argument('--admin-pin', help='관리자 비상 회수 PIN (미지정 시 9+<작업자PIN>)')
     ap.add_argument('--host', default='127.0.0.1', help='0.0.0.0이면 같은 네트워크의 다른 기기에서도 볼 수 있음')
     ap.add_argument('--port', type=int, default=8609)
     args, _ = ap.parse_known_args()
@@ -379,7 +436,7 @@ def main():
     else:
         from .core.ros_source import RosSource as Source
     source = Source(store, cfg)
-    gate = ControlGate(enabled=args.enable_control, pin=args.pin)
+    gate = ControlGate(enabled=args.enable_control, pin=args.pin, admin_pin=args.admin_pin)
     cmd = None
     if args.enable_control:
         from .core.command_client import CommandClient
@@ -399,7 +456,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f'웹 모니터: http://localhost:{args.port}   (끄기: Ctrl+C)', flush=True)
     if gate.enabled:
-        print(f'제어 모드 활성 (단일 작업자 잠금)  PIN: {gate.pin}', flush=True)
+        print(f'제어 모드 활성  작업자 PIN: {gate.pin}  |  관리자(비상회수) PIN: {gate.admin_pin}', flush=True)
     if args.host not in LOCAL:
         print('같은 네트워크에 있는 누구나 볼 수 있습니다. 다른 기기에서는 http://<이 PC의 IP>:%d' % args.port, flush=True)
 

@@ -4,6 +4,8 @@ import time
 import numpy as np
 import pytest
 
+from robot_gateway import CommandResult
+
 from m0609_monitor.core import config
 from m0609_monitor.core.command_client import CommandClient
 from m0609_monitor.core.robot import ARM, Robot
@@ -102,7 +104,7 @@ def test_command_client_demo_and_mock_backend(store):
 
         def estop(self):
             self.called += 1
-            return True, 'E-STOP 완료 (gateway)'
+            return CommandResult(True, 'E-STOP 완료 (gateway)')
 
     backend = FakeBackend()
     gw_cmd = CommandClient(DummySource(store), config.DEFAULTS, backend=backend)

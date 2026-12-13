@@ -7,7 +7,8 @@
 ```text
 hyeopdong-1/
 ├── src/
-│   └── m0609_monitor/      # 3D/웹 상태 모니터 + 좌표 티칭 패널 + E-STOP
+│   ├── robot_gateway/      # 범용 쓰기 관문 (Doosan/Mock 백엔드, E-STOP, 안전 복구, 스텝 조그, 그리퍼, 감사 로그)
+│   └── m0609_monitor/      # 3D/웹 HMI (고정 3D + 모니터링/수동 제어·복구/좌표 티칭 탭 + PIN 우선순위 제어권)
 ├── settings/
 │   └── net/                # 멀티 PC FastDDS Discovery Server 네트워크 스크립트
 ├── legacy/

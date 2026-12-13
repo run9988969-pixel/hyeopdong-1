@@ -1,5 +1,6 @@
-// 서버(web_server.py)가 보내는 값을 화면에 보여 주고, 제어 잠금 해제 시 E-STOP·티칭 모듈을 연결한다.
+// 웹 HMI 메인 진입점: 고정 3D 뷰 + 기능별 탭(모니터링 / 수동 제어·복구 / 좌표 티칭) 연결.
 import {initControl} from '/panels/control.js';
+import {initManual} from '/panels/manual.js';
 import {initTeach} from '/panels/teach.js';
 
 const $ = id => document.getElementById(id);
@@ -17,6 +18,25 @@ function el(tag, text = '', cls = '') {
 }
 const fix = (v, n = 1) => (Number(v.toFixed(n)) + 0).toFixed(n);
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+
+// ---- 탭 전환 ---------------------------------------------------------------
+let activeTab = 'monitor';
+const tabBtns = Array.from(document.querySelectorAll('[data-tab-btn]'));
+const tabPanes = Array.from(document.querySelectorAll('[data-tab-pane]'));
+
+function switchTab(name) {
+  activeTab = name;
+  for (const b of tabBtns) {
+    const on = b.dataset.tabBtn === name;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', String(on));
+  }
+  for (const p of tabPanes) {
+    p.hidden = p.dataset.tabPane !== name;
+  }
+  if (name === 'monitor' && last && model) drawChart(last.t, model.warn_force);
+}
+for (const b of tabBtns) b.onclick = () => switchTab(b.dataset.tabBtn);
 
 // ---- 부품 -----------------------------------------------------------------
 function rows(id, names, centered) {
@@ -57,9 +77,9 @@ const jointRows = rows('joints', J, true), torqueRows = rows('torque', J, true);
 let hist = [];
 function addForce(s) {
   if (!s.connected || !s.force_fresh) return;
-  const t = s.t - s.force_age, last = hist[hist.length - 1];
-  if (last && t < last[0] - 1) hist = [];                // 서버가 다시 시작됨
-  else if (last && t - last[0] < 0.02) return;           // 같은 값
+  const t = s.t - s.force_age, lastP = hist[hist.length - 1];
+  if (lastP && t < lastP[0] - 1) hist = [];
+  else if (lastP && t - lastP[0] < 0.02) return;
   hist.push([t, s.force_mag]);
   while (hist.length && s.t - hist[0][0] > SPAN + 1) hist.shift();
 }
@@ -99,11 +119,19 @@ function drawChart(now, limit) {
 // ---- 화면 갱신 --------------------------------------------------------------
 let model = null, scene = null, last = null, lastAt = 0, recOn = false;
 let teachPanel = null;
+let manualPanel = null;
+const showNote = (msg, isErr) => { text('rec-note', msg); $('rec-note').className = isErr ? 'err' : ''; };
+
 const controlPanel = initControl({
-  onStatusChange: canWrite => teachPanel?.setWritable(canWrite),
-  onNote: (msg, isErr) => { text('rec-note', msg); $('rec-note').className = isErr ? 'err' : ''; },
+  onStatusChange: canWrite => {
+    teachPanel?.setWritable(canWrite);
+    manualPanel?.setWritable(canWrite);
+  },
+  onEstop: () => manualPanel?.disarm(),
+  onNote: showNote,
 });
 teachPanel = initTeach(controlPanel);
+manualPanel = initManual(controlPanel, { onNote: showNote });
 
 function refreshSafety(s) {
   let t = {real: ['실제 로봇', '실물이 움직입니다', C.real], virtual: ['시뮬레이션', '실물은 움직이지 않습니다', C.info]}[s.connected ? s.system : null]
@@ -127,6 +155,10 @@ function refreshSafety(s) {
   text('icon', ICON[s.grade]); text('state', name); text('code', code);
   $('icon').style.color = $('state').style.color = C[s.grade];
   $('safety').classList.toggle('alert', s.grade === 'stop');
+
+  // 좌측 3D 하단 미니 바 갱신
+  text('mini-state', `${ICON[s.grade]} ${name}`);
+  $('mini-state').style.color = C[s.grade];
 
   const p = s.last_stop, alarm = s.last_alarm ? `${s.last_alarm.clock}  ${s.last_alarm.text}` : '없음';
   const facts = s.grade === 'stop' && p
@@ -156,6 +188,9 @@ function refreshValues(s) {
   text('speed', `베이스 좌표계, 속도 ${s.speed.toFixed(0)} mm/s`);
   'XYZ'.split('').forEach((n, i) => tcpCells[n](s.tcp ? fix(s.tcp[12 + i] * 1000) : null));
   'ABC'.split('').forEach((n, i) => tcpCells[n](s.abc ? fix(s.abc[i]) : null));
+  text('mini-tcp', s.posx ? `X ${fix(s.posx[0])}  Y ${fix(s.posx[1])}  Z ${fix(s.posx[2])} mm` : '–');
+  text('mini-force', s.force ? `${s.force_mag.toFixed(1)} N` : '–');
+
   const n = s.info.tcp_name;
   text('tcp-name', !s.connected ? (s.tcp ? '마지막으로 받은 값' : '') : n ? `TCP 설정: ${n}` : n === ''
     ? 'TCP 설정 없음: 플랜지(손목 끝) 기준' : 'TCP 설정 확인 중' + (s.tcp_calibrated ? '' : ': 지금은 플랜지(손목 끝) 기준'));
@@ -205,8 +240,10 @@ function refreshRec(r) {
   const p = n => String(n).padStart(2, '0');
   text('rec', r.on ? `■ 기록 정지 ${p(Math.floor(r.sec / 60))}:${p(r.sec % 60)}` : '● 기록 시작');
   $('rec').classList.toggle('on', r.on);
-  text('rec-note', r.note);
-  $('rec-note').className = r.error ? 'err' : '';
+  if (r.note) {
+    text('rec-note', r.note);
+    $('rec-note').className = r.error ? 'err' : '';
+  }
 }
 
 function onData(s) {
@@ -217,13 +254,13 @@ function onData(s) {
   refreshValues(s);
   refreshRec(s.rec);
   addForce(s);
-  drawChart(s.t, model.warn_force);
+  if (activeTab === 'monitor') drawChart(s.t, model.warn_force);
   controlPanel.update(s);
+  manualPanel.update(s);
   teachPanel.update(s);
   scene?.update(s);
 }
 
-// 서버에서 값이 오지 않으면 화면의 값을 '정상'으로 두지 않는다
 function watchdog() {
   if (performance.now() - lastAt < SILENT_MS) return;
   text('banner', '○ 모니터 서버와 연결 끊김' + (last ? ', 화면은 마지막으로 받은 값' : ''));
@@ -237,7 +274,7 @@ function watchdog() {
   scene?.update(null);
 }
 
-$('rec').onclick = () => fetch(`/api/record/${recOn ? 'stop' : 'start'}`, {method: 'POST', headers: {'X-Monitor': '1'}}).catch(() => {});
+$('rec').onclick = () => fetch(`/api/record/${recOn ? 'stop' : 'start'}`, {method: 'POST', headers: controlPanel.headers()}).catch(() => {});
 
 async function start() {
   try {
@@ -247,7 +284,6 @@ async function start() {
     return setTimeout(start, 2000);
   }
   head.ns.textContent = '/' + model.ns;
-  fetch('/api/me').then(r => r.json()).then(m => { $('rec').hidden = !m.can_record; }).catch(() => {});
   controlPanel.refreshMe();
   const connect = () => {
     const es = new EventSource('/api/stream');
