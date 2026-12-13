@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # [개인 노트북] 로봇 제어 코드 실행 전 source 하는 클라이언트 환경 스크립트
-# 사용법: source net/env_client.sh [--ip <메인PC_IP>] [--domain <ID>] [--server-id <ID>] [--port <PORT>]
+# 사용법: source settings/net/env_client.sh [--ip <메인PC_IP>] [--domain <ID>] [--server-id <ID>] [--port <PORT>]
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  echo "[오류] 'source net/env_client.sh' 형태로 실행해야 현재 터미널에 적용됩니다." >&2
+  echo "[오류] 'source settings/net/env_client.sh' 형태로 실행해야 현재 터미널에 적용됩니다." >&2
   exit 1
 fi
 
@@ -17,7 +17,7 @@ if ! _hyeopdong_load_config "${_HYEOP_NET_DIR}" "$@"; then
 fi
 
 if [ "${HYEOPDONG_HELP}" -eq 1 ]; then
-  _hyeopdong_print_usage "source net/env_client.sh"
+  _hyeopdong_print_usage "source settings/net/env_client.sh"
   unset _HYEOP_NET_DIR
   return 0
 fi

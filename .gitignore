@@ -1,7 +1,18 @@
 # 로컬 전용 네트워크 설정 (개인 PC별 IP/도메인 오버라이드)
-net/local.env
+settings/net/local.env
+
+# ROS 2 Overlay 빌드 산출물
+build/
+install/
+log/
+
+# ROS 2 bag 녹화 데이터
+bag/
+*.db3
+*.mcap
 
 # Python / pytest 캐시
 __pycache__/
 *.pyc
 .pytest_cache/
+*.egg-info/

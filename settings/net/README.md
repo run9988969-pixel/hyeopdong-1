@@ -1,4 +1,4 @@
-# hyeopdong-1 ROS 2 네트워크 설정 (`net/`)
+# hyeopdong-1 ROS 2 네트워크 설정 (`settings/net/`)
 
 메인 PC 1대가 M0609 로봇과 유선 연결(`bringup`)을 담당하고, 개인 노트북들이 Wi-Fi를 통해 ROS 2(FastDDS Discovery Server)로 로봇을 제어하기 위한 프로젝트 전용 네트워크 스크립트입니다.
 
@@ -36,7 +36,7 @@
 ### 터미널 1 — Discovery Server 실행
 ```bash
 cd ~/workspace/hyeopdong-1
-bash net/run_discovery_server.sh
+bash settings/net/run_discovery_server.sh
 ```
 - **동작 및 설정되는 내용**:
   - 기존 `ROS_DISCOVERY_SERVER`, `ROS_SUPER_CLIENT`, `FASTRTPS_DEFAULT_PROFILES_FILE`, `ROS_LOCALHOST_ONLY` 해제.
@@ -46,7 +46,7 @@ bash net/run_discovery_server.sh
 ### 터미널 2 — 서버 환경 로드 후 `bringup` 실행
 ```bash
 cd ~/workspace/hyeopdong-1
-source net/env_server.sh
+source settings/net/env_server.sh
 
 # 로봇 bringup 실행 (실제 로봇 IP에 맞게 host:= 조정)
 ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345 model:=m0609
@@ -65,10 +65,10 @@ ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 p
 
 ```bash
 cd ~/workspace/hyeopdong-1
-source net/env_client.sh
+source settings/net/env_client.sh
 
 # 메인 PC IP가 common.env와 다를 때 (서버 터미널 1에 출력된 명령 그대로 사용 가능)
-source net/env_client.sh --ip <메인PC_Wi-Fi_IP> --domain 40 --server-id 4
+source settings/net/env_client.sh --ip <메인PC_Wi-Fi_IP> --domain 40 --server-id 4
 ```
 
 ### 연결 확인 및 제어 실행
@@ -93,19 +93,19 @@ ros2 run rokey pick_place
 
 ## 5. IP / 도메인 ID / 서버 ID 커스터마이징
 
-설정 적용 우선순위: **CLI 옵션 > `net/local.env` > `net/common.env`**
+설정 적용 우선순위: **CLI 옵션 > `settings/net/local.env` > `settings/net/common.env`**
 
 ### 방법 A. 실행 시 CLI 옵션으로 덮어쓰기 (일회성)
 ```bash
-bash net/run_discovery_server.sh --ip 172.24.1.204 --port 11811 --server-id 4
-source net/env_server.sh --ip 172.24.1.204 --domain 55 --server-id 4
-source net/env_client.sh --ip 172.24.1.204 --domain 55 --server-id 4
+bash settings/net/run_discovery_server.sh --ip 172.24.1.204 --port 11811 --server-id 4
+source settings/net/env_server.sh --ip 172.24.1.204 --domain 55 --server-id 4
+source settings/net/env_client.sh --ip 172.24.1.204 --domain 55 --server-id 4
 ```
 - 주요 옵션: `--ip`, `--port`, `--domain`, `--server-id`, `--local-ip`, `--ws-dsr`, `--venv`, `--no-ping`, `--no-dsr`, `--help`
 
-### 방법 B. `net/local.env`에 내 PC 기본값 고정 (Git 미추적)
+### 방법 B. `settings/net/local.env`에 내 PC 기본값 고정 (Git 미추적)
 ```bash
-cat > net/local.env <<'EOF'
+cat > settings/net/local.env <<'EOF'
 HYEOPDONG_SERVER_IP="172.24.1.204"
 HYEOPDONG_DOMAIN_ID="40"
 HYEOPDONG_SERVER_ID="4"

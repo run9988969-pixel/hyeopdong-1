@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # [메인 PC 터미널 2] bringup 실행 전 source 하는 서버 환경 스크립트
-# 사용법: source net/env_server.sh [--ip <IP>] [--domain <ID>] [--server-id <ID>] [--port <PORT>]
+# 사용법: source settings/net/env_server.sh [--ip <IP>] [--domain <ID>] [--server-id <ID>] [--port <PORT>]
 
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  echo "[오류] 'source net/env_server.sh' 형태로 실행해야 현재 터미널에 적용됩니다." >&2
+  echo "[오류] 'source settings/net/env_server.sh' 형태로 실행해야 현재 터미널에 적용됩니다." >&2
   exit 1
 fi
 
@@ -17,7 +17,7 @@ if ! _hyeopdong_load_config "${_HYEOP_NET_DIR}" "$@"; then
 fi
 
 if [ "${HYEOPDONG_HELP}" -eq 1 ]; then
-  _hyeopdong_print_usage "source net/env_server.sh"
+  _hyeopdong_print_usage "source settings/net/env_server.sh"
   unset _HYEOP_NET_DIR
   return 0
 fi

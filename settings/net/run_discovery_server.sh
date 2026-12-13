@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # [메인 PC 터미널 1] FastDDS Discovery Server 실행 스크립트
-# 사용법: bash net/run_discovery_server.sh [--ip <IP>] [--port <PORT>] [--server-id <ID>]
+# 사용법: bash settings/net/run_discovery_server.sh [--ip <IP>] [--port <PORT>] [--server-id <ID>]
 
 if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
-  echo "[오류] 'source'가 아니라 'bash net/run_discovery_server.sh' 형태로 실행하세요." >&2
+  echo "[오류] 'source'가 아니라 'bash settings/net/run_discovery_server.sh' 형태로 실행하세요." >&2
   return 1
 fi
 
@@ -15,7 +15,7 @@ source "${NET_DIR}/_lib.sh"
 
 _hyeopdong_load_config "${NET_DIR}" "$@"
 if [ "${HYEOPDONG_HELP}" -eq 1 ]; then
-  _hyeopdong_print_usage "bash net/run_discovery_server.sh"
+  _hyeopdong_print_usage "bash settings/net/run_discovery_server.sh"
   exit 0
 fi
 
@@ -66,7 +66,7 @@ echo "=========================================="
 echo "[hyeopdong-1] FastDDS Discovery Server 시작"
 echo "  - Server ID : ${HYEOPDONG_SERVER_ID}"
 echo "  - Bind IP   : ${BIND_IP}:${HYEOPDONG_SERVER_PORT} [${BIND_SRC}]"
-echo "  - 클라이언트: source net/env_client.sh --ip ${BIND_IP} --domain ${HYEOPDONG_DOMAIN_ID} --server-id ${HYEOPDONG_SERVER_ID}"
+echo "  - 클라이언트: source settings/net/env_client.sh --ip ${BIND_IP} --domain ${HYEOPDONG_DOMAIN_ID} --server-id ${HYEOPDONG_SERVER_ID}"
 echo "  - 종료하려면 Ctrl+C"
 echo "=========================================="
 
