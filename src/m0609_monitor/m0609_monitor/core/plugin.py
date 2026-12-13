@@ -42,6 +42,9 @@ class Panel(QFrame):
     def setup(self, source):
         """추가 토픽이나 서비스가 필요하면 source.subscribe() / source.poll()을 부른다."""
 
+    def setup_command(self, cmd):
+        """제어 명령이 필요한 패널만 구현한다. --enable-control이 꺼져 있으면 cmd는 None."""
+
     def refresh(self, s):
         """주기적으로 불린다. s는 core.state.Snapshot."""
 

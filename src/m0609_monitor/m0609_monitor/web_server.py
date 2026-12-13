@@ -241,12 +241,13 @@ def main():
     ap.add_argument('--web', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--demo', action='store_true', help='로봇 없이 예시 데이터로 실행')
     ap.add_argument('--ns', help='로봇 네임스페이스 (기본: 설정 파일)')
+    ap.add_argument('--node-name', help='ROS 2 노드 이름 (다른 모니터와 동시 실행 시 충돌 방지)')
     ap.add_argument('--config', help='설정 파일 경로')
     ap.add_argument('--host', default='127.0.0.1', help='0.0.0.0이면 같은 네트워크의 다른 기기에서도 볼 수 있음')
     ap.add_argument('--port', type=int, default=8609)
     args, _ = ap.parse_known_args()
     cfg = config.load(args.config)
-    cfg['node_name'] = 'm0609_monitor_web'
+    cfg['node_name'] = args.node_name or 'm0609_monitor_web'
     if args.ns:
         cfg['namespace'] = args.ns.strip('/')
 

@@ -26,6 +26,16 @@ QPushButton:checked {{ background: #39424a; border-color: #8b959b; }}
 QPushButton[toggle="true"]:!checked {{ color: {DIM}; }}
 QPushButton::menu-indicator {{ width: 0; }}
 QPushButton#rec[on="true"] {{ background: #8f2425; border-color: #c62f30; font-weight: 700; }}
+QPushButton#estop {{ background: #b82324; border: 2px solid #ff7374; color: #ffffff; font-weight: 700; padding: 5px 16px; }}
+QPushButton#estop:hover {{ background: #d42b2d; border-color: #ffffff; }}
+QPushButton#estop:pressed {{ background: #8a1617; }}
+QPushButton#estop:disabled {{ background: #2c2526; border: 1px solid #4e3b3c; color: {DIM}; }}
+QLineEdit, QComboBox, QDoubleSpinBox {{ background: {BG}; border: 1px solid #454d53; border-radius: 4px; padding: 3px 6px; }}
+QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus {{ border-color: {INFO}; }}
+QComboBox QAbstractItemView {{ background: {CARD}; border: 1px solid #454d53; selection-background-color: #39424a; }}
+QTabWidget::pane {{ border: 1px solid {LINE}; border-radius: 4px; padding: 4px; }}
+QTabBar::tab {{ background: {BG}; border: 1px solid {LINE}; padding: 4px 12px; margin-right: 2px; border-top-left-radius: 4px; border-top-right-radius: 4px; color: {SUB}; }}
+QTabBar::tab:selected {{ background: #31383e; color: {TEXT}; font-weight: 700; }}
 QMenu {{ background: {CARD}; border: 1px solid #454d53; }}
 QMenu::item {{ padding: 6px 24px; }}
 QMenu::item:selected {{ background: #39424a; }}

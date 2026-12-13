@@ -45,12 +45,12 @@ def dot(color):
 class Window(QMainWindow):
     UI_MS = 50
 
-    def __init__(self, cfg, robot, store, source):
+    def __init__(self, cfg, robot, store, source, cmd=None):
         super().__init__()
-        self.cfg, self.store, self.source = cfg, store, source
+        self.cfg, self.store, self.source, self.cmd = cfg, store, source, cmd
         self.broken = set()
         self.rec = Recorder(cfg['log_dir'])
-        self.setWindowTitle('M0609 + RG2 모니터')
+        self.setWindowTitle('M0609 + RG2 모니터' + (' [제어 활성]' if cmd is not None else ''))
         root = QWidget(objectName='root')
         self.setCentralWidget(root)
         outer = QVBoxLayout(root)
@@ -83,6 +83,7 @@ class Window(QMainWindow):
             if p is None:
                 continue
             self._try(cls.__name__, lambda: p.setup(source))
+            self._try(cls.__name__, lambda: p.setup_command(cmd))
             self.panels.append(p)
             areas[p.area].addWidget(p, p.stretch)
             act = QAction(p.title, self.menu, checkable=True, checked=True)
@@ -124,6 +125,18 @@ class Window(QMainWindow):
         self.rec_button.clicked.connect(self._toggle_rec)
         self._show_rec()
         row.addWidget(self.rec_button)
+        self.estop_button = QPushButton('■ E-STOP')
+        self.estop_button.setObjectName('estop')
+        self.estop_button.setFixedWidth(120)
+        self.estop_button.setFocusPolicy(Qt.TabFocus)
+        self.estop_button.setEnabled(self.cmd is not None)
+        self.estop_button.setToolTip(
+            '클릭 즉시 안전 정지(DR_SSTOP) 및 힘제어 해제'
+            if self.cmd is not None
+            else '읽기 전용 모드 (--enable-control 옵션으로 실행 시 활성화)'
+        )
+        self.estop_button.clicked.connect(self._trigger_estop)
+        row.addWidget(self.estop_button)
         button = QPushButton('패널 표시 ▾')
         self.menu = QMenu(button)
         button.setMenu(self.menu)
@@ -199,6 +212,16 @@ class Window(QMainWindow):
     def _note(self, text, color=theme.SUB):
         self.rec_note.setText(text)
         set_color(self.rec_note, color)
+
+    def _trigger_estop(self):
+        if self.cmd is None:
+            return
+        self._note('E-STOP 전송 중...', theme.STOP)
+
+        def _on_done(ok, msg):
+            QTimer.singleShot(0, lambda: self._note(msg, theme.STOP if not ok else theme.WARN))
+
+        self.cmd.estop(on_done=_on_done)
 
     def _show_rec(self):
         sec = int(self.rec.elapsed)
@@ -279,11 +302,18 @@ def main():
     ap = argparse.ArgumentParser(description='M0609 + RG2 모니터')
     ap.add_argument('--demo', action='store_true', help='로봇 없이 예시 데이터로 실행')
     ap.add_argument('--ns', help='로봇 네임스페이스 (기본: 설정 파일)')
+    ap.add_argument('--node-name', help='ROS 2 노드 이름 (다른 모니터와 동시 실행 시 충돌 방지)')
     ap.add_argument('--config', help='설정 파일 경로')
+    ap.add_argument('--station-config', help='티칭 좌표 파일 경로 (기본: config/station.yaml)')
+    ap.add_argument('--enable-control', action='store_true', help='제어 채널(E-STOP 등) 활성화')
     args, _ = ap.parse_known_args()
     cfg = config.load(args.config)
     if args.ns:
         cfg['namespace'] = args.ns.strip('/')
+    if args.node_name:
+        cfg['node_name'] = args.node_name
+    if args.station_config:
+        cfg['station_config'] = args.station_config
 
     app = QApplication(sys.argv[:1])
     app.setStyleSheet(theme.QSS)
@@ -294,7 +324,11 @@ def main():
     else:
         from .core.ros_source import RosSource as Source
     source = Source(store, cfg)
-    win = Window(cfg, robot, store, source)
+    cmd = None
+    if args.enable_control:
+        from .core.command_client import CommandClient
+        cmd = CommandClient(source, cfg)
+    win = Window(cfg, robot, store, source, cmd=cmd)
     source.start()
     signal.signal(signal.SIGINT, lambda *_: win.close())
     win.showMaximized()

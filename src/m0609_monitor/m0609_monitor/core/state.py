@@ -60,6 +60,8 @@ class Snapshot:
     tcp: object = None              # 4x4 (m)
     tcp_calibrated: bool = False    # 제어기 TCP 값으로 보정됐는지
     abc: object = None              # 도
+    posx: object = None             # [X, Y, Z, A, B, C] (mm, 도) — 정지 시 제어기 실측값
+    posx_fresh: bool = False
     speed: float = 0.0              # mm/s
     reach: object = None
     state: object = None            # 코드
@@ -229,15 +231,24 @@ class Store:
             s.force_fresh = s.force is not None and s.force_age < cfg['stale_sec']
             s.ext_torque_age = now - self._t_ext
             s.ext_torque_fresh = s.ext_torque is not None and s.ext_torque_age < cfg['stale_sec']
+            raw_posx = self._posx if self._posx is not None and now - self._t_posx < cfg['stale_sec'] else None
             posx = self._posx if now - self._t_posx < 0.5 else None
             offset, still = self._tcp_offset, now - self._t_moved > 0.5
         s.fk = self.robot.fk(s.q)
+        s.posx_fresh = raw_posx is not None
         if all(n in s.q for n in ARM):
             s.tcp = s.fk[FLANGE] if offset is None else s.fk[FLANGE] @ offset
             s.tcp_calibrated = offset is not None
             # 멈춰 있으면 제어기 값을 그대로 보여 준다 (티치펜던트와 같은 숫자)
             s.abc = tuple(posx[3:6]) if posx and still and s.tcp_calibrated else zyz_deg(s.tcp[:3, :3])
+            if raw_posx is not None and still and s.tcp_calibrated:
+                s.posx = list(raw_posx)
+            else:
+                s.posx = [*(s.tcp[:3, 3] * 1000).tolist(), *[float(a) for a in s.abc]]
             s.reach = Reach(self.robot, s.fk, s.tcp, cfg['floor_z_mm'] / 1000)
+        elif raw_posx is not None:
+            s.posx = list(raw_posx)
+        if s.tcp is not None:
             p = s.tcp[:3, 3].copy()
             self._track.append((now, p))
             old = next(((t, x) for t, x in self._track if now - t < 0.25), None)

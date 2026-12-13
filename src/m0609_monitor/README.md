@@ -5,13 +5,16 @@
 ## 실행
 
 ```bash
-cd ~/ws_cobot_pjt/ws_dsr
+cd ~/workspace/hyeopdong-1
 colcon build --packages-select m0609_monitor --symlink-install
 source install/setup.bash
 
-ros2 run m0609_monitor monitor          # 로봇 또는 에뮬레이터에 연결
-ros2 run m0609_monitor monitor --demo   # 로봇 없이 예시 데이터로 화면만 확인
-ros2 run m0609_monitor monitor --web    # 브라우저로 보기 (--demo와 함께 쓸 수 있음)
+ros2 run m0609_monitor monitor                                   # 로봇(또는 에뮬레이터)에 연결 (읽기 전용)
+ros2 run m0609_monitor monitor --demo                            # 로봇 없이 예시 데이터로 화면·티칭 확인
+ros2 run m0609_monitor monitor --node-name monitor_jsb           # 다른 모니터와 노드명 충돌 방지
+ros2 run m0609_monitor monitor --enable-control                  # 상단 E-STOP 버튼 활성화
+ros2 run m0609_monitor monitor --station-config config/station.yaml  # 티칭 좌표 저장 경로 지정
+ros2 run m0609_monitor monitor --web                             # 브라우저로 보기 (--demo와 함께 쓸 수 있음)
 ```
 
 로봇(에뮬레이터)은 평소처럼 다른 터미널에서 먼저 켭니다.
