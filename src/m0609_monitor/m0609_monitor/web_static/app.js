@@ -235,6 +235,16 @@ function refreshValues(s) {
   text('tnote', !s.ext_torque ? '값 없음' : s.ext_torque_fresh ? '막대 ±30 Nm' : `▲ ${s.ext_torque_age.toFixed(0)}초 전 값`);
 }
 
+function refreshNodes(s) {
+  text('nnote', s.nodes ? `노드 ${s.nodes}개` : '찾는 중');
+  text('programs', s.programs.length ? s.programs.join(', ') : '없음');
+  $('programs').style.color = s.programs.length ? '' : C.lost;
+  const key = JSON.stringify(s.node_events);
+  if (refreshNodes.key === key) return;
+  refreshNodes.key = key;
+  $('nevents').replaceChildren(...s.node_events.map(e => { const li = el('li'); li.append(el('time', e.clock), el('span', e.text)); return li; }));
+}
+
 function refreshRec(r) {
   recOn = r.on;
   const p = n => String(n).padStart(2, '0');
@@ -253,6 +263,7 @@ function onData(s) {
   refreshSafety(s);
   refreshValues(s);
   refreshRec(s.rec);
+  refreshNodes(s);
   addForce(s);
   if (activeTab === 'monitor') drawChart(s.t, model.warn_force);
   controlPanel.update(s);
@@ -274,7 +285,11 @@ function watchdog() {
   scene?.update(null);
 }
 
-$('rec').onclick = () => fetch(`/api/record/${recOn ? 'stop' : 'start'}`, {method: 'POST', headers: controlPanel.headers()}).catch(() => {});
+const postRec = (what, body) => fetch(`/api/record/${what}`, {
+  method: 'POST', headers: controlPanel.headers({'Content-Type': 'application/json'}), body: JSON.stringify(body || {}),
+}).catch(() => {});
+$('rec').onclick = () => recOn ? postRec('stop') : postRec('start', {memo: $('memo').value});
+$('memo').onkeydown = e => { if (e.key === 'Enter' && recOn && $('memo').value.trim()) postRec('memo', {memo: $('memo').value}); };
 
 async function start() {
   try {

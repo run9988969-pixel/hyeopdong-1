@@ -1,9 +1,11 @@
-"""로봇 없이 화면을 확인하기 위한 가짜 데이터. 30초마다 안전 정지 상황을 8초간 보여 준다."""
+"""로봇 없이 화면을 확인하기 위한 가짜 데이터. 30초마다 안전 정지 상황을 8초간 보여 준다.
+예시 프로그램 노드(/dsr01/demo_pick)가 40초마다 20초간 켜진다."""
 import threading
 import time
 
 import numpy as np
 
+from .nodes import NodeWatcher
 from .robot import ARM
 
 
@@ -47,8 +49,14 @@ class DemoSource:
         off = np.eye(4)
         off[2, 3] = 0.213
         st._tcp_offset = off
+        watch, t_scan = NodeWatcher('/dsr01/m0609_monitor', local=False), 0.0
+        base = ['/dsr01/controller_manager', '/dsr01/robot_state_publisher', '/dsr01/gripper_virtual_node']
         while self._run:
             t = (time.monotonic() - t0) % 30
+            if time.monotonic() - t_scan > 1.0:     # 예시 프로그램 노드가 40초마다 20초간 켜진다
+                t_scan = time.monotonic()
+                demo = ['/dsr01/demo_pick'] if (t_scan - t0) % 40 < 20 else []
+                st.on_nodes(*watch.update(base + demo))
             estopped = self._estop.is_set()
             stopped = estopped or t > 22
             if not stopped:

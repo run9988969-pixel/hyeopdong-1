@@ -13,6 +13,7 @@
   <dl id="head"></dl>
   <div class="right">
     <time id="clock">–</time>
+    <input id="memo" type="text" maxlength="100" placeholder="실행한 프로그램 · 메모" title="기록을 시작할 때 함께 저장됩니다. 기록 중에는 Enter를 누르면 메모가 추가됩니다." hidden>
     <button id="rec" hidden>● 기록 시작</button>
     <button id="ctrl-lock" disabled>🔒 보기 전용</button>
     <button id="demo-resume" hidden>▶ 데모 재개</button>
@@ -71,6 +72,11 @@
         <section class="panel"><h2>관절 한계 <small id="jnote"></small></h2><div id="joints" class="rows"></div></section>
         <section class="panel"><h2>관절 외력 <small id="tnote"></small></h2><div id="torque" class="rows"></div></section>
       </div>
+      <section class="panel nodes">
+        <h2>ROS 노드 <small id="nnote"></small></h2>
+        <div class="kv"><span>실행 중 프로그램</span><div id="programs">–</div></div>
+        <ul id="nevents"></ul>
+      </section>
     </div>
 
     <!-- 탭 2: 수동 제어·복구 -->

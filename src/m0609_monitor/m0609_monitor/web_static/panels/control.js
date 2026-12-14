@@ -15,6 +15,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
   const estopBtn = $('estop');
   const resumeBtn = $('demo-resume');
   const recBtn = $('rec');
+  const memoIn = $('memo');
 
   // 다크모드 PIN / 역할 모달 요소
   const modal = $('auth-modal');
@@ -39,7 +40,9 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
   }
 
   function render() {
-    recBtn.hidden = !(me.is_local || hasControl());
+    const canRec = me.is_local || hasControl();
+    recBtn.hidden = !canRec;
+    if (memoIn) memoIn.hidden = !canRec;
     if (!me.control_enabled) {
       lockBtn.textContent = '🔒 보기 전용';
       lockBtn.disabled = true;

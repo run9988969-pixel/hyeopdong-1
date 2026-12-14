@@ -22,6 +22,7 @@ button i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-ri
 button.primary{background:#23588f;border-color:var(--blue);font-weight:700}
 button.primary:hover:not(:disabled){background:#2d6eb0}
 #rec{min-width:136px}
+#memo{width:200px;max-width:34vw}
 #rec.on{background:#8f2425;border-color:#c62f30;font-weight:700}
 #estop{background:#b82324;border:2px solid #ff7374;color:#fff;font-weight:700;padding:5px 16px}
 #estop:hover:not(:disabled){background:#d42b2d;border-color:#fff}
@@ -71,6 +72,10 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 #events,.audit-list{list-style:none;margin:6px 0 0;padding:6px 0 0;border-top:1px solid var(--line);font-size:14px;max-height:160px;overflow:auto}
 #events li,.audit-list li{display:grid;grid-template-columns:auto auto 1fr;gap:8px;overflow-wrap:anywhere;padding:1px 0}
 #events time,.audit-list time{font-size:13px;font-weight:400;color:var(--dim)}
+#nevents{list-style:none;margin:6px 0 0;padding:6px 0 0;border-top:1px solid var(--line);font-size:13px;color:var(--sub)}
+#nevents:empty{display:none}
+#nevents li{display:grid;grid-template-columns:auto 1fr;gap:8px;overflow-wrap:anywhere}
+#nevents time{color:var(--dim)}
 .audit-ok{color:var(--ok)}
 .audit-err{color:var(--stop)}
 .audit-empty{display:block!important;color:var(--dim);font-size:13px}

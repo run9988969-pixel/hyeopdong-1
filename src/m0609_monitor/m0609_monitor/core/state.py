@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .nodes import is_system
 from .robot import ARM, FLANGE, Reach, posx_matrix, zyz_deg
 
 # 코드: (이름, 한국어, 등급)   등급: ok 정상 / warn 주의 / stop 멈춤
@@ -76,6 +77,9 @@ class Snapshot:
     force_history: list = field(default_factory=list)   # (시각, |F|)
     info: dict = field(default_factory=dict)    # tcp_name, mode, speed_mode
     events: list = field(default_factory=list)
+    nodes: list = field(default_factory=list)       # 지금 보이는 ROS 노드
+    programs: list = field(default_factory=list)    # 그중 system_nodes가 아닌 것
+    node_events: list = field(default_factory=list)
     last_stop: object = None
     last_alarm: object = None       # Event
     extra: dict = field(default_factory=dict)   # 추가 모듈이 넣는 값
@@ -110,6 +114,8 @@ class Store:
         self._tcp_offset, self._posx, self._t_posx = None, None, 0.0
         self._track = deque(maxlen=60)
         self._events = deque(maxlen=200)
+        self._node_events = deque(maxlen=200)
+        self._nodes = ()
         self._last_stop = self._last_alarm = None
         self._over_force = False
         self._was_connected = False
@@ -189,6 +195,13 @@ class Store:
         with self._lock:
             self._log('err', '드라이버가 로봇과의 연결 끊김을 알림')
 
+    def on_nodes(self, nodes, texts=()):
+        """nodes: 지금 보이는 노드 이름, texts: 켜짐/꺼짐 문장"""
+        with self._lock:
+            self._nodes = tuple(nodes)
+            for t in texts:
+                self._node_events.appendleft(Event(time.strftime('%H:%M:%S'), 'node', t))
+
     def set_extra(self, key, value):
         with self._lock:
             self.extra[key] = value
@@ -225,11 +238,13 @@ class Store:
                          moving=connected and now - self._t_moved < 0.3, state=self._state, force=self._force, ext_torque=self._ext,
                          force_history=[h for h in self._hist if now - h[0] < 31], info=dict(self._info),
                          events=list(self._events)[:20], last_stop=self._last_stop,
+                         nodes=list(self._nodes), node_events=list(self._node_events)[:20],
                          last_alarm=self._last_alarm, extra=dict(self.extra))
             s.state_age, s.force_age = now - self._t_state, now - self._t_force
             s.state_fresh = s.state is not None and s.state_age < cfg['stale_sec']
             s.force_fresh = s.force is not None and s.force_age < cfg['stale_sec']
             s.ext_torque_age = now - self._t_ext
+            s.programs = [n for n in s.nodes if not is_system(n, cfg.get('system_nodes', ()))]
             s.ext_torque_fresh = s.ext_torque is not None and s.ext_torque_age < cfg['stale_sec']
             raw_posx = self._posx if self._posx is not None and now - self._t_posx < cfg['stale_sec'] else None
             posx = self._posx if now - self._t_posx < 0.5 else None

@@ -9,6 +9,8 @@ from dsr_msgs2.srv import (GetCurrentPosx, GetCurrentTcp, GetExternalTorque, Get
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from sensor_msgs.msg import JointState
 
+from .nodes import NodeWatcher
+
 
 class Poller:
     """서비스를 주기적으로 부른다. 응답이 오기 전에는 다시 부르지 않는다.
@@ -72,6 +74,18 @@ class RosSource:
         self.poll(GetRobotMode, 'system/get_robot_mode', hz['info'], lambda r: store.on_info(mode=r.robot_mode))
         self.poll(GetRobotSpeedMode, 'system/get_robot_speed_mode', hz['info'],
                   lambda r: store.on_info(speed_mode=r.speed_mode))
+
+        # 다른 PC에서 실행한 프로그램도 디스커버리 서버를 통해 노드로 보인다
+        self.watch = NodeWatcher(n.get_fully_qualified_name())
+        n.create_timer(cfg.get('node_scan_sec', 2.0), self._scan_nodes)
+
+    def _scan_nodes(self):
+        try:
+            names = [f"{ns.rstrip('/')}/{nm}" for nm, ns in self.node.get_node_names_and_namespaces()]
+        except Exception as e:
+            self.node.get_logger().warn(f'노드 목록: {e}', throttle_duration_sec=30.0)
+            return
+        self.store.on_nodes(*self.watch.update(names))
 
     # ---- 추가 모듈이 쓰는 함수 --------------------------------------------
     def poll(self, srv_type, name, hz, on_result):

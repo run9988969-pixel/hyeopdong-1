@@ -208,3 +208,74 @@ def test_web_data_is_valid_json(store):
     assert d['grade'] == 'stop' and d['force_mag'] == 5
     # 행렬은 열 우선: 위치가 12~14번
     assert np.allclose(np.array(d['tcp'][12:15]) * 1000, [368, 6.25, 425], atol=2)
+
+
+def test_recorder_memo(tmp_path, store):
+    import csv
+    from m0609_monitor.core.recorder import clean_memo, slug
+    assert clean_memo(' ros2 run\nrokey  simple_move\x00 ') == 'ros2 run rokey simple_move'
+    assert slug('ros2 run rokey simple_move') == 'ros2_run_rokey_simple_move'
+    assert slug('../../etc') == 'etc'
+    assert slug('심플무브 /테스트') == '심플무브_테스트'
+    assert slug('   ') == ''
+    snap = store.snapshot()
+    r = Recorder(str(tmp_path))
+    r.start(snap, 'ros2 run rokey simple_move')
+    assert os.path.basename(r.path).endswith('_ros2_run_rokey_simple_move')
+    assert r.add_memo('두 번째 시도') is True
+    assert r.add_memo('   ') is False
+    r.stop()
+    assert r.add_memo('정지 후') is False
+    memo = open(os.path.join(r.path, 'memo.txt'), encoding='utf-8').read()
+    assert '시작: ros2 run rokey simple_move' in memo and '메모: 두 번째 시도' in memo
+    ev = list(csv.DictReader(open(os.path.join(r.path, 'events.csv'), encoding='utf-8-sig')))
+    assert [e['level'] for e in ev] == ['memo', 'node', 'memo']
+    r2 = Recorder(str(tmp_path / 'b'))
+    r2.start(snap)
+    assert len(os.path.basename(r2.path)) == len('20261211_200209')
+    r2.stop()
+    assert '(메모 없음)' in open(os.path.join(r2.path, 'memo.txt'), encoding='utf-8').read()
+
+
+def test_node_watcher():
+    from m0609_monitor.core import nodes
+    w = nodes.NodeWatcher('/dsr01/m0609_monitor', local=False)
+    t = w.t0
+    base = ['/dsr01/controller_manager', '/dsr01/m0609_monitor', '/_ros2cli_daemon_0_ab', '/launch_ros_123']
+    assert w.update(base, t + 1) == (['/dsr01/controller_manager'], [])        # 기다리는 중
+    assert w.update(base + ['/dsr01/rokey_move'], t + 3)[1] == []
+    cur, texts = w.update(base + ['/dsr01/rokey_move'], t + 7)
+    assert texts == ['실행 중: /dsr01/controller_manager, /dsr01/rokey_move']
+    assert w.update(base + ['/dsr01/rokey_move', '/pick'], t + 9)[1] == ['켜짐: /pick']
+    assert w.update(base + ['/pick'], t + 11)[1] == []                         # 한 번 안 보인 것은 무시
+    assert w.update(base + ['/dsr01/rokey_move', '/pick'], t + 13)[1] == []
+    w.update(base, t + 15)
+    cur, texts = w.update(base, t + 17)
+    assert texts == ['꺼짐: /dsr01/rokey_move, /pick'] and cur == ['/dsr01/controller_manager']
+    assert nodes.is_system('/dsr01/spawner_x', config.DEFAULTS['system_nodes'])
+    assert not nodes.is_system('/dsr01/rokey_move', config.DEFAULTS['system_nodes'])
+
+
+def test_node_labels():
+    from m0609_monitor.core.nodes import dedupe, label
+    assert label(['/usr/bin/python3', '/opt/ros/jazzy/bin/ros2', 'run', 'rokey', 'simple_move']) == 'ros2 run rokey simple_move'
+    assert label(['/usr/bin/python3', '/home/u/ws/install/rokey/lib/rokey/simple_move']) == 'rokey/simple_move'
+    assert label(['python3', '-u', 'pick32.py', '--fast']) == 'pick32.py'
+    assert label(['/usr/bin/python3', '/opt/ros/jazzy/bin/ros2', 'topic', 'list']) is None
+    assert label(['/usr/bin/python3', '/opt/ros/jazzy/bin/_ros2_daemon']) is None
+    assert label(['bash']) is None
+    assert dedupe(['ros2 run rokey simple_move', 'rokey/simple_move', 'pick32.py']) == ['ros2 run rokey simple_move', 'pick32.py']
+
+
+def test_recorder_nodes(tmp_path, store):
+    import csv
+    store.on_nodes(['/dsr01/controller_manager'], ['실행 중: /dsr01/controller_manager'])
+    r = Recorder(str(tmp_path))
+    r.start(store.snapshot(), 'test')
+    store.on_nodes(['/dsr01/controller_manager', '/pick'], ['켜짐: /pick'])
+    r.write(store.snapshot())
+    r.write(store.snapshot())
+    r.stop()
+    ev = list(csv.DictReader(open(os.path.join(r.path, 'events.csv'), encoding='utf-8-sig')))
+    assert [(e['level'], e['text']) for e in ev] == [
+        ('memo', '시작: test'), ('node', '기록 시작 시 실행 중: /dsr01/controller_manager'), ('node', '켜짐: /pick')]
