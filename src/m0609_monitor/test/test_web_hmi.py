@@ -131,7 +131,8 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         hub.tick(send=True)
 
         # 정적 모듈 파일 제공 확인
-        for p in ('/panels/control.js', '/panels/teach.js', '/panels/manual.js'):
+        for p in ('/panels/control.js', '/panels/manual.js', '/panels/manual/safety.js',
+                  '/panels/manual/jog.js', '/panels/manual/points.js'):
             st, _ = _http(f'{base}{p}')
             assert st == 200
 
@@ -141,11 +142,17 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         me = json.loads(raw)
         assert '4321' in me['hints']['operator_hint']
 
-        # 잠금 전 station 저장 및 수동 조그는 403 거부
-        st, _ = _http(f'{base}/api/station', method='POST', body={'data': default_station()}, headers={'X-Monitor': '1'})
-        assert st == 403
+        # 잠금 전: 수동 조그는 403 거부, 좌표 티칭(로봇 미이동)은 제어권 없이도 저장 허용 + 경로 이탈 차단
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers={'X-Monitor': '1'})
         assert st == 403
+        st, _ = _http(f'{base}/api/station', method='POST', body={'filename': '../evil.yaml', 'data': default_station()}, headers={'X-Monitor': '1'})
+        assert st == 400
+        st, raw = _http(f'{base}/api/station', method='POST', body={'filename': 'custom_board.yaml', 'data': default_station()}, headers={'X-Monitor': '1'})
+        assert st == 200 and json.loads(raw)['filename'] == 'custom_board.yaml'
+        assert (tmp_path / 'custom_board.yaml').exists()
+        # 기본 파일로 복귀
+        st, _ = _http(f'{base}/api/station/reload', method='POST', body={'filename': 'station.yaml'}, headers={'X-Monitor': '1'})
+        assert st == 200
 
         # 작업자 PIN → 200 + 토큰 획득 + seq=1 + Heartbeat 200
         st, raw = _http(
@@ -168,9 +175,13 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         assert st == 200
         assert load_station(str(st_path))['board']['points']['p00'] == [293.56, -247.24, 40.03, 154.43, 179.28, -174.72]
 
-        # 수동 제어 API 전체 확인 (MockBackend 연동)
-        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'vel': 30.0}, headers=auth_h)
+        # 수동 제어 API 전체 확인 (MockBackend 연동, Base + TCP 좌표계)
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'vel': 30.0, 'coord_ref': 'base'}, headers=auth_h)
         assert st == 200
+        st, raw = _http(f'{base}/api/manual/step_jog', method='POST', body={'dz': 10.0, 'vel': 25.0, 'coord_ref': 'tool'}, headers=auth_h)
+        assert st == 200 and json.loads(raw)['data']['coord_ref'] == 'tool'
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'coord_ref': 'invalid'}, headers=auth_h)
+        assert st == 400
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 120.0}, headers=auth_h)
         assert st == 400  # 한계 초과 거부
         st, _ = _http(f'{base}/api/manual/retract_z', method='POST', body={'dz': 50.0}, headers=auth_h)

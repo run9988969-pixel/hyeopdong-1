@@ -7,7 +7,7 @@ setup(
     name=package_name,
     version='0.1.0',
     packages=find_packages(exclude=['test']),
-    package_data={package_name: ['web_static/*', 'web_static/panels/*', 'web_static/vendor/*']},
+    package_data={package_name: ['web_static/*', 'web_static/panels/*', 'web_static/panels/manual/*', 'web_static/vendor/*']},
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),

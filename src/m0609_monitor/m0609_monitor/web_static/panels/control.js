@@ -116,9 +116,14 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
     errEl.textContent = '';
   }
 
+  let downOnBackdrop = false;
   roleSel.onchange = updateForceVisibility;
   cancelBtn.onclick = closeModal;
-  modal.onclick = e => { if (e.target === modal) closeModal(); };
+  modal.onmousedown = e => { downOnBackdrop = (e.target === modal); };
+  modal.onclick = e => {
+    if (downOnBackdrop && e.target === modal) closeModal();
+    downOnBackdrop = false;
+  };
 
   form.onsubmit = async e => {
     e.preventDefault();

@@ -11,6 +11,7 @@ MIN_VEL_MM_S = 5.0
 MAX_VEL_MM_S = 100.0
 MAX_RETRACT_MM = 150.0
 ROBOT_MODES = ('manual', 'auto')
+COORD_REFS = ('base', 'tool')
 MIN_SPEED_PCT, MAX_SPEED_PCT = 1, 100
 
 
@@ -227,8 +228,12 @@ class RobotGateway:
                 self._estop_reason = None
         return res
 
-    def step_jog(self, owner='hmi', dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0) -> CommandResult:
+    def step_jog(self, owner='hmi', dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
         dx, dy, dz, drz = float(dx), float(dy), float(dz), float(drz)
+        ref = str(coord_ref or 'base').strip().lower()
+        if ref not in COORD_REFS:
+            return self._record(owner, 'step_jog', CommandResult(
+                False, f'지원하지 않는 기준 좌표계: {coord_ref} (base 또는 tool)'))
         if abs(dx) > MAX_LINEAR_STEP_MM or abs(dy) > MAX_LINEAR_STEP_MM or abs(dz) > MAX_LINEAR_STEP_MM:
             return self._record(owner, 'step_jog', CommandResult(
                 False, f'1회 직선 스텝은 최대 ±{MAX_LINEAR_STEP_MM:.0f} mm까지 허용됩니다'))
@@ -238,7 +243,15 @@ class RobotGateway:
         if dx == 0 and dy == 0 and dz == 0 and drz == 0:
             return self._record(owner, 'step_jog', CommandResult(False, '이동량이 0입니다'))
         vel = max(MIN_VEL_MM_S, min(MAX_VEL_MM_S, float(vel)))
-        return self._run_serialized(owner, 'step_jog', lambda: self.backend.step_jog(dx, dy, dz, drz, vel))
+        def _do_jog():
+            if ref == 'base':
+                try:
+                    return self.backend.step_jog(dx, dy, dz, drz, vel, coord_ref=ref)
+                except TypeError:
+                    return self.backend.step_jog(dx, dy, dz, drz, vel)
+            return self.backend.step_jog(dx, dy, dz, drz, vel, coord_ref=ref)
+
+        return self._run_serialized(owner, 'step_jog', _do_jog)
 
     def retract_z(self, owner='hmi', dz=50.0, vel=30.0) -> CommandResult:
         dz = float(dz)

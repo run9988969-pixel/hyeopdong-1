@@ -71,8 +71,9 @@ class CommandClient:
         res = self.gateway.reset_safety(owner=owner or self.owner_id, robot_state=robot_state)
         return res.ok, res.message
 
-    def step_jog(self, owner=None, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0):
-        res = self.gateway.step_jog(owner=owner or self.owner_id, dx=dx, dy=dy, dz=dz, drz=drz, vel=vel)
+    def step_jog(self, owner=None, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base'):
+        res = self.gateway.step_jog(
+            owner=owner or self.owner_id, dx=dx, dy=dy, dz=dz, drz=drz, vel=vel, coord_ref=coord_ref)
         return res.ok, res.message, res.data
 
     def retract_z(self, owner=None, dz=50.0, vel=30.0):

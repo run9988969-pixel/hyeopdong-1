@@ -10,10 +10,13 @@ def test_gateway_mock_operations_and_audit():
     events = []
     gw = RobotGateway(backend, on_event=lambda lv, msg: events.append((lv, msg)))
 
-    # 스텝 조그 정상 + 한계 초과 차단
+    # 스텝 조그 정상(Base/TCP) + 한계 초과·잘못된 좌표계 차단
     r = gw.step_jog(owner='jsb', dx=5.0, dy=-10.0, dz=2.0, drz=5.0, vel=30.0)
-    assert r.ok is True
+    assert r.ok is True and r.data.get('coord_ref') == 'base'
     assert backend.pose[0] == 372.3
+    r_tcp = gw.step_jog(owner='jsb', dz=10.0, vel=25.0, coord_ref='tool')
+    assert r_tcp.ok is True and r_tcp.data.get('coord_ref') == 'tool'
+    assert gw.step_jog(owner='jsb', dx=5.0, coord_ref='world').ok is False
     assert gw.step_jog(owner='jsb', dx=100.0).ok is False  # > 50mm 거부
     assert gw.step_jog(owner='jsb', drz=45.0).ok is False  # > 30deg 거부
     assert gw.step_jog(owner='jsb').ok is False            # 0 이동 거부
@@ -50,7 +53,7 @@ def test_gateway_estop_bypasses_motion_lock():
         def reset_safety(self, robot_state=None) -> CommandResult:
             return CommandResult(True, 'ok')
 
-        def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0) -> CommandResult:
+        def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
             started.set()
             release_move.wait(timeout=2.0)
             return CommandResult(True, 'done')
