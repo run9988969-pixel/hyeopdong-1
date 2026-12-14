@@ -51,6 +51,7 @@ def snapshot_dict(s, links, unix):
         'nodes': len(s.nodes), 'programs': s.programs, 'node_events': [event(e) for e in s.node_events[:6]],
         'last_alarm': event(s.last_alarm) if s.last_alarm else None,
         'last_stop': None, 'reach': None,
+        'comm': s.comm,
     }
     if s.last_stop:
         p = s.last_stop

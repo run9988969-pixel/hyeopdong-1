@@ -20,8 +20,8 @@ class Poller:
     """
     DROP_SEC = 60.0
 
-    def __init__(self, node, srv_type, name, hz, on_result):
-        self.node, self.srv_type, self.on_result = node, srv_type, on_result
+    def __init__(self, node, srv_type, name, hz, on_result, on_metric=None):
+        self.node, self.srv_type, self.on_result, self.on_metric = node, srv_type, on_result, on_metric
         self.client = node.create_client(srv_type, name)
         self.pending, self.sent = None, 0.0
         node.create_timer(1.0 / hz, self.tick)
@@ -32,6 +32,8 @@ class Poller:
                 return
             self.client.remove_pending_request(self.pending)
             self.pending = None
+            if self.on_metric is not None:
+                self.on_metric(False, None)
         if not self.client.service_is_ready():
             return
         self.sent = time.monotonic()
@@ -42,11 +44,18 @@ class Poller:
         if fut is not self.pending:
             return
         self.pending = None
+        rtt_ms = (time.monotonic() - self.sent) * 1000.0
         try:
             res = fut.result()
             if res is not None and res.success:
+                if self.on_metric is not None:
+                    self.on_metric(True, rtt_ms)
                 self.on_result(res)
+            elif self.on_metric is not None:
+                self.on_metric(False, None)
         except Exception as e:
+            if self.on_metric is not None:
+                self.on_metric(False, None)
             self.node.get_logger().warn(f'{self.srv_type.__name__}: {e}', throttle_duration_sec=5.0)
 
 
@@ -90,7 +99,8 @@ class RosSource:
     # ---- 추가 모듈이 쓰는 함수 --------------------------------------------
     def poll(self, srv_type, name, hz, on_result):
         """드라이버 서비스를 hz 주기로 조회한다. name은 컨트롤러 이름 뒤의 경로."""
-        Poller(self.node, srv_type, f"{self.cfg['controller']}/{name}", hz, on_result)
+        Poller(self.node, srv_type, f"{self.cfg['controller']}/{name}", hz, on_result,
+               on_metric=self.store.on_poll_metric)
 
     def subscribe(self, msg_type, topic, key):
         """토픽을 구독해 최신 메시지를 snapshot.extra[key]에 넣는다."""

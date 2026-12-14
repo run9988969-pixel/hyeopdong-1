@@ -33,7 +33,10 @@ function switchTab(name) {
   for (const p of tabPanes) {
     p.hidden = p.dataset.tabPane !== name;
   }
-  if (name === 'monitor' && last && model) drawChart(last.t, model.warn_force);
+  if (name === 'monitor' && last && model) {
+    drawChart(last.t, model.warn_force);
+    drawRttChart(last.comm?.rtt_history || []);
+  }
 }
 for (const b of tabBtns) b.onclick = () => switchTab(b.dataset.tabBtn);
 
@@ -314,6 +317,95 @@ function refreshLiveLog(s, force = false) {
   }));
 }
 
+function drawRttChart(vals) {
+  const c = $('rtt-chart');
+  if (!c) return;
+  const k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
+  const g = c.getContext('2d'), L = 36, R = W - 8, T = 8, B = H - 14;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const mx = Math.max(20, ...vals, 10) * 1.25;
+  const step = [5, 10, 20, 50, 100, 200].find(s => mx <= s * 3) || 500;
+  const top = Math.ceil(mx / step) * step;
+  g.font = '11px sans-serif';
+  g.textBaseline = 'middle';
+  for (let v = 0; v <= top; v += step) {
+    const y = B - v / top * (B - T);
+    g.strokeStyle = '#2d3338';
+    g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke();
+    g.fillStyle = '#8b959b'; g.textAlign = 'right'; g.fillText(`${v}ms`, L - 4, y);
+  }
+  if (!vals.length) return;
+  g.strokeStyle = C.info;
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.beginPath();
+  const n = Math.max(1, vals.length - 1);
+  vals.forEach((v, i) => {
+    const x = L + (i / n) * (R - L);
+    const y = B - Math.min(v, top) / top * (B - T);
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  });
+  g.stroke();
+}
+
+function setLed(id, lv) {
+  const el = $(id);
+  if (el) el.className = `cled ${lv}`;
+}
+
+const STREAM_LABELS = [
+  ['joint_states', 'joint_states (관절 토픽)'],
+  ['robot_state', 'get_robot_state (상태 서비스)'],
+  ['tool_force', 'get_tool_force (외력 서비스)'],
+  ['ext_torque', 'get_external_torque (토크 서비스)'],
+];
+
+function refreshComm(s) {
+  const c = s.comm || {};
+  const webOk = true;
+  const topicOk = Boolean(s.connected && (c.joint_hz || 0) > 0);
+  const drvOk = Boolean(s.connected && s.state_fresh && (c.loss_pct ?? 0) < 20);
+  const drvWarn = Boolean(s.connected && (!s.state_fresh || (c.loss_pct ?? 0) >= 20));
+  setLed('led-web', webOk ? 'ok' : 'stop');
+  setLed('led-drv', drvOk ? 'ok' : drvWarn ? 'warn' : 'stop');
+  setLed('led-topic', topicOk ? 'ok' : 'stop');
+
+  const rttTxt = c.rtt_ms == null ? '–' : `${c.rtt_ms.toFixed(1)} ms`;
+  const avgTxt = c.rtt_avg_ms == null ? '' : ` (평균 ${c.rtt_avg_ms.toFixed(1)})`;
+  const hzTxt = c.joint_hz ? `${c.joint_hz.toFixed(1)} Hz` : '0 Hz';
+  text('comm-mini', `${c.rtt_ms == null ? '–' : c.rtt_ms.toFixed(0) + 'ms'} · ${hzTxt}`);
+  text('comm-rtt', rttTxt + avgTxt);
+  text('comm-loss', `${(c.loss_pct ?? 0).toFixed(1)}%`);
+  $('comm-loss').style.color = (c.loss_pct ?? 0) >= 20 ? C.stop : (c.loss_pct ?? 0) > 0 ? C.warn : C.ok;
+  text('comm-hz', hzTxt);
+  text('comm-disc', `${c.disconnects ?? 0}회`);
+  text('comm-summary', c.poll_count ? `최근 ${c.poll_count}회 서비스 집계` : '대기 중');
+
+  const stMap = c.streams || {};
+  const sKey = JSON.stringify(stMap);
+  if (refreshComm.key !== sKey) {
+    refreshComm.key = sKey;
+    const box = $('comm-streams');
+    if (box) {
+      box.replaceChildren(...STREAM_LABELS.map(([k, title]) => {
+        const info = stMap[k] || { status: 'lost', age_ms: null };
+        const row = el('div', '', 'cstream');
+        const stLabel = info.status === 'ok' ? 'OK' : info.status === 'stale' ? 'STALE' : 'LOST';
+        const pill = el('span', stLabel, `cpill ${info.status}`);
+        const detail = info.hz !== undefined && info.status === 'ok'
+          ? `${info.hz.toFixed(1)} Hz`
+          : info.age_ms == null ? '수신 없음' : `${Math.round(info.age_ms)} ms 전`;
+        row.append(el('span', title), el('code', detail), pill);
+        return row;
+      }));
+    }
+  }
+  if (activeTab === 'monitor') drawRttChart(c.rtt_history || []);
+}
+
 function onData(s) {
   last = s;
   lastAt = performance.now();
@@ -322,6 +414,7 @@ function onData(s) {
   refreshValues(s);
   refreshRec(s.rec);
   refreshNodes(s);
+  refreshComm(s);
   refreshLiveLog(s);
   addForce(s);
   if (activeTab === 'monitor') drawChart(s.t, model.warn_force);
@@ -332,6 +425,10 @@ function onData(s) {
 
 function watchdog() {
   if (performance.now() - lastAt < SILENT_MS) return;
+  setLed('led-web', 'stop');
+  setLed('led-drv', 'stop');
+  setLed('led-topic', 'stop');
+  text('comm-mini', '연결 끊김');
   text('banner', '○ 모니터 서버와 연결 끊김' + (last ? ', 화면은 마지막으로 받은 값' : ''));
   $('banner').className = '';
   text('icon', ICON.lost); text('state', '연결 안 됨'); text('code', '모니터 서버에서 값이 오지 않음');

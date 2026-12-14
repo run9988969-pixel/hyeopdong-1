@@ -250,12 +250,37 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers=auth_h)
         assert st == 200
 
-        # 감사 로그 조회 확인
+        # 감사 로그 조회 및 통신 상태(comm) 스트림 필드 확인
         st, raw = _http(f'{base}/api/audit')
         assert st == 200
         assert len(json.loads(raw)['entries']) >= 5
+        store.on_poll_metric(True, 10.0)
+        store.on_poll_metric(True, 20.0)
+        store.on_poll_metric(False, None)
+        hub.tick(send=True)
+        comm = json.loads(hub.data)['comm']
+        assert comm['rtt_ms'] == 20.0
+        assert comm['rtt_avg_ms'] > 0.0
+        assert comm['loss_pct'] > 0.0
+        assert len(comm['rtt_history']) >= 2
+        assert 'joint_states' in comm['streams']
+        assert 'robot_state' in comm['streams']
     finally:
         hub.close()
         server.shutdown()
         server.server_close()
         src.stop()
+
+
+def test_store_comm_metrics_exact(robot):
+    store = Store(robot, config.DEFAULTS, demo=False)
+    store.on_poll_metric(True, 10.0)
+    store.on_poll_metric(True, 20.0)
+    store.on_poll_metric(False, None)
+    store.on_poll_metric(False, None)
+    s = store.snapshot()
+    assert s.comm['rtt_ms'] == 20.0
+    assert s.comm['rtt_avg_ms'] == 15.0
+    assert s.comm['loss_pct'] == 50.0
+    assert s.comm['poll_count'] == 4
+    assert s.comm['rtt_history'] == [10.0, 20.0]

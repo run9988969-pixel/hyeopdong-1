@@ -25,6 +25,12 @@
 <nav class="tabs" role="tablist">
   <button class="tab-btn active" data-tab-btn="monitor" role="tab" aria-selected="true">모니터링</button>
   <button class="tab-btn" data-tab-btn="manual" role="tab" aria-selected="false">수동 제어·티칭</button>
+  <div class="comm-leds" id="comm-leds" title="통신 상태 요약 (웹서버 · 드라이버 서비스 · 토픽 스트림)">
+    <span class="cled" id="led-web"><i></i>웹서버</span>
+    <span class="cled" id="led-drv"><i></i>드라이버</span>
+    <span class="cled" id="led-topic"><i></i>토픽</span>
+    <code id="comm-mini">–</code>
+  </div>
   <span class="tabs-spacer"></span>
   <span id="rec-note"></span>
 </nav>
@@ -83,6 +89,17 @@
         <section class="panel"><h2>관절 한계 <small id="jnote"></small></h2><div id="joints" class="rows"></div></section>
         <section class="panel"><h2>관절 외력 <small id="tnote"></small></h2><div id="torque" class="rows"></div></section>
       </div>
+      <section class="panel comm-panel" id="comm-panel">
+        <h2>통신 상태 진단 <small id="comm-summary">측정 중</small></h2>
+        <div class="comm-kpis">
+          <div class="ckpi"><span>드라이버 RTT</span><b id="comm-rtt">–</b></div>
+          <div class="ckpi"><span>응답 손실률</span><b id="comm-loss">–</b></div>
+          <div class="ckpi"><span>joint_states 주기</span><b id="comm-hz">–</b></div>
+          <div class="ckpi"><span>연결 끊김</span><b id="comm-disc">0회</b></div>
+        </div>
+        <canvas id="rtt-chart"></canvas>
+        <div class="comm-streams" id="comm-streams"></div>
+      </section>
       <section class="panel nodes">
         <h2>ROS 노드 <small id="nnote"></small></h2>
         <div class="kv"><span>실행 중 프로그램</span><div id="programs">–</div></div>
