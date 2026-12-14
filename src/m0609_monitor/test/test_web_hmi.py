@@ -82,12 +82,17 @@ def test_control_gate_priority_seq_and_idle_timeout():
     ok, _, seq3 = gate.release(tok_adm)
     assert ok is True and seq3 == 3 and gate.owner is None
 
-    # Idle timeout 자동 반납 확인
-    fast_gate = ControlGate(enabled=True, pin='1111', allow_local_auto=False, idle_timeout_sec=0.05)
+    # Heartbeat(touch) 연장 확인 + 중단 후 Idle timeout 자동 반납 확인
+    fast_gate = ControlGate(enabled=True, pin='1111', allow_local_auto=False, idle_timeout_sec=0.06)
     _, ok, tok_t, _, _ = fast_gate.acquire(pin='1111', operator='temp')
     assert ok is True
-    time.sleep(0.08)
+    time.sleep(0.04)
+    assert fast_gate.touch(tok_t) is True   # Heartbeat로 연장됨
+    time.sleep(0.04)
+    assert fast_gate.owner == 'temp'        # 총 0.08초 지났지만 연장으로 유지!
+    time.sleep(0.08)                        # Heartbeat 중단 후 0.06초 경과 → 자동 반납
     assert fast_gate.owner is None
+    assert fast_gate.touch(tok_t) is False
     assert fast_gate.verify(tok_t)[0] is False
 
 
@@ -126,7 +131,8 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         hub.tick(send=True)
 
         # 정적 모듈 파일 제공 확인
-        for p in ('/panels/control.js', '/panels/teach.js', '/panels/manual.js'):
+        for p in ('/panels/control.js', '/panels/manual.js', '/panels/manual/safety.js',
+                  '/panels/manual/jog.js', '/panels/manual/points.js'):
             st, _ = _http(f'{base}{p}')
             assert st == 200
 
@@ -136,13 +142,19 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         me = json.loads(raw)
         assert '4321' in me['hints']['operator_hint']
 
-        # 잠금 전 station 저장 및 수동 조그는 403 거부
-        st, _ = _http(f'{base}/api/station', method='POST', body={'data': default_station()}, headers={'X-Monitor': '1'})
-        assert st == 403
+        # 잠금 전: 수동 조그는 403 거부, 좌표 티칭(로봇 미이동)은 제어권 없이도 저장 허용 + 경로 이탈 차단
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers={'X-Monitor': '1'})
         assert st == 403
+        st, _ = _http(f'{base}/api/station', method='POST', body={'filename': '../evil.yaml', 'data': default_station()}, headers={'X-Monitor': '1'})
+        assert st == 400
+        st, raw = _http(f'{base}/api/station', method='POST', body={'filename': 'custom_board.yaml', 'data': default_station()}, headers={'X-Monitor': '1'})
+        assert st == 200 and json.loads(raw)['filename'] == 'custom_board.yaml'
+        assert (tmp_path / 'custom_board.yaml').exists()
+        # 기본 파일로 복귀
+        st, _ = _http(f'{base}/api/station/reload', method='POST', body={'filename': 'station.yaml'}, headers={'X-Monitor': '1'})
+        assert st == 200
 
-        # 작업자 PIN → 200 + 토큰 획득 + seq=1
+        # 작업자 PIN → 200 + 토큰 획득 + seq=1 + Heartbeat 200
         st, raw = _http(
             f'{base}/api/control/acquire', method='POST',
             body={'pin': '4321', 'operator': 'jsb', 'role': 'operator'}, headers={'X-Monitor': '1'},
@@ -151,6 +163,10 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         acq = json.loads(raw)
         assert acq['seq'] == 1
         auth_h = {'X-Monitor': '1', 'X-Control-Token': acq['token']}
+        st, _ = _http(f'{base}/api/control/heartbeat', method='POST', headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/control/heartbeat', method='POST', headers={'X-Monitor': '1'})
+        assert st == 403
 
         # station.yaml 저장 성공 + 디스크 검증
         payload = default_station()
@@ -159,9 +175,13 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         assert st == 200
         assert load_station(str(st_path))['board']['points']['p00'] == [293.56, -247.24, 40.03, 154.43, 179.28, -174.72]
 
-        # 수동 제어 API 전체 확인 (MockBackend 연동)
-        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'vel': 30.0}, headers=auth_h)
+        # 수동 제어 API 전체 확인 (MockBackend 연동, Base + TCP 좌표계)
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'vel': 30.0, 'coord_ref': 'base'}, headers=auth_h)
         assert st == 200
+        st, raw = _http(f'{base}/api/manual/step_jog', method='POST', body={'dz': 10.0, 'vel': 25.0, 'coord_ref': 'tool'}, headers=auth_h)
+        assert st == 200 and json.loads(raw)['data']['coord_ref'] == 'tool'
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'coord_ref': 'invalid'}, headers=auth_h)
+        assert st == 400
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 120.0}, headers=auth_h)
         assert st == 400  # 한계 초과 거부
         st, _ = _http(f'{base}/api/manual/retract_z', method='POST', body={'dz': 50.0}, headers=auth_h)
@@ -171,11 +191,17 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         st, _ = _http(f'{base}/api/manual/move_home', method='POST', body={'safe_z': 120.0}, headers=auth_h)
         assert st == 200
 
-        # E-STOP → 데모 정지, 안전정지 해제 → 복구
+        # E-STOP → 데모 정지 + 서버 래치 잠금 → 후속 조그 423 거부 → 안전정지 해제 시 래치 함께 복구
         st, _ = _http(f'{base}/api/estop', method='POST', headers=auth_h)
         assert st == 200 and src.estopped is True
+        hub.tick(send=True)
+        assert json.loads(hub.data)['operation']['estop_latched'] is True
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers=auth_h)
+        assert st == 423  # E-STOP 래치 중 거부!
         st, _ = _http(f'{base}/api/manual/reset_safety', method='POST', body={}, headers=auth_h)
         assert st == 200 and src.estopped is False
+        hub.tick(send=True)
+        assert json.loads(hub.data)['operation']['estop_latched'] is False
 
         # 운전 속도: 범위 검사 + 스트림에 적용 값 표시
         st, _ = _http(f'{base}/api/manual/speed', method='POST', body={'percent': 150}, headers=auth_h)
@@ -185,7 +211,7 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         hub.tick(send=True)
         assert json.loads(hub.data)['operation']['speed_pct'] == 40
 
-        # 모드 전환: 데모 로봇이 움직이는 동안은 거부, E-STOP으로 멈춘 뒤에는 수동 전환 허용
+        # 모드 전환: 데모 로봇이 움직이는 동안은 거부, E-STOP 후 래치 중엔 423 거부, 명시적 해제 후 직접교시 전환 허용
         src.reset_estop()
         time.sleep(0.15)
         hub.tick(send=True)
@@ -197,6 +223,10 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         hub.tick(send=True)
         assert hub.last.moving is False
         st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'manual'}, headers=auth_h)
+        assert st == 423  # 래치 해제 전에는 모드 전환도 차단
+        st, _ = _http(f'{base}/api/estop/clear', method='POST', headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'manual'}, headers=auth_h)
         assert st == 200
         hub.tick(send=True)
         assert json.loads(hub.data)['info']['mode'] == 0
@@ -204,6 +234,21 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         assert st == 200
         st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'x'}, headers=auth_h)
         assert st == 400
+
+        # 2단계 서보 차단(SS1) → STATE_SAFE_OFF(3) + 래치 잠금 → 조그 423 → 안전정지·서보 리셋으로 복구
+        st, _ = _http(f'{base}/api/manual/servo_off', method='POST', headers=auth_h)
+        assert st == 200
+        time.sleep(0.05)
+        hub.tick(send=True)
+        snap_data = json.loads(hub.data)
+        assert snap_data['state'] == 3
+        assert snap_data['operation']['estop_latched'] is True
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers=auth_h)
+        assert st == 423
+        st, _ = _http(f'{base}/api/manual/reset_safety', method='POST', body={}, headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers=auth_h)
+        assert st == 200
 
         # 감사 로그 조회 확인
         st, raw = _http(f'{base}/api/audit')

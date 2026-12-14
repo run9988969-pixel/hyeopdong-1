@@ -1,0 +1,110 @@
+"""비상정지 · 서보 차단 · 수동 제어 REST API 라우터."""
+
+
+def handle_manual_post(handler, path, token, is_local):
+    """수동/비상 제어 POST 경로를 처리한다. 처리했으면 True, 해당 경로가 아니면 False."""
+    hub = handler.hub
+
+    if path == '/api/estop':
+        ok, reason = hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
+        if not ok or hub.cmd is None:
+            handler._reply_json(403, {'ok': False, 'error': reason})
+            return True
+        who = hub.gate.owner or ('local' if is_local else 'hmi')
+        cmd_ok, msg = hub.cmd.estop(owner=who)
+        hub.tick(send=True)
+        handler._reply_json(200 if cmd_ok else 503, {'ok': cmd_ok, 'message': msg})
+        return True
+
+    if path == '/api/estop/clear':
+        ok, reason = hub.gate.verify(token)
+        if not ok or hub.cmd is None:
+            handler._reply_json(403, {'ok': False, 'error': reason})
+            return True
+        who = hub.gate.owner or 'hmi'
+        cmd_ok, msg = hub.cmd.clear_estop(owner=who)
+        hub.tick(send=True)
+        handler._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg})
+        return True
+
+    if path == '/api/manual/servo_off':
+        ok, reason = hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
+        if not ok or hub.cmd is None:
+            handler._reply_json(403, {'ok': False, 'error': reason})
+            return True
+        who = hub.gate.owner or ('local' if is_local else 'hmi')
+        cmd_ok, msg = hub.cmd.servo_off(owner=who)
+        hub.tick(send=True)
+        handler._reply_json(200 if cmd_ok else 503, {'ok': cmd_ok, 'message': msg})
+        return True
+
+    if path == '/api/demo/resume':
+        ok, reason = hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
+        if not ok or hub.cmd is None:
+            handler._reply_json(403, {'ok': False, 'error': reason})
+            return True
+        who = hub.gate.owner or ('local' if is_local else 'hmi')
+        cmd_ok, msg = hub.cmd.reset_demo_estop(owner=who)
+        hub.tick(send=True)
+        handler._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg})
+        return True
+
+    if not path.startswith('/api/manual/'):
+        return False
+
+    ok, reason = hub.gate.verify(token)
+    if not ok or hub.cmd is None:
+        handler._reply_json(403, {'ok': False, 'error': reason})
+        return True
+    try:
+        body = handler._read_json()
+    except Exception as e:
+        handler._reply_json(400, {'ok': False, 'error': f'잘못된 JSON: {e}'})
+        return True
+
+    who = hub.gate.owner or 'hmi'
+    action = path[len('/api/manual/'):]
+    data = {}
+    if action == 'reset_safety':
+        cur_state = hub.last.state if hub.last is not None else None
+        cmd_ok, msg = hub.cmd.reset_safety(owner=who, robot_state=cur_state)
+    elif action == 'step_jog':
+        cmd_ok, msg, data = hub.cmd.step_jog(
+            owner=who,
+            dx=body.get('dx', 0.0), dy=body.get('dy', 0.0),
+            dz=body.get('dz', 0.0), drz=body.get('drz', 0.0),
+            vel=body.get('vel', 30.0),
+            coord_ref=body.get('coord_ref', 'base'),
+        )
+    elif action == 'retract_z':
+        cmd_ok, msg, data = hub.cmd.retract_z(
+            owner=who, dz=body.get('dz', 50.0), vel=body.get('vel', 30.0))
+    elif action == 'move_home':
+        cur_z = (hub.last.posx[2] if hub.last is not None and hub.last.posx else None)
+        cmd_ok, msg = hub.cmd.move_home(
+            owner=who, current_z=cur_z,
+            safe_z=body.get('safe_z', 120.0), vel_j=body.get('vel_j', 25.0),
+        )
+    elif action == 'robot_mode':
+        moving = bool(hub.last is not None and hub.last.moving)
+        cmd_ok, msg = hub.cmd.set_robot_mode(
+            owner=who, mode=body.get('mode', ''), moving=moving)
+    elif action == 'speed':
+        cmd_ok, msg = hub.cmd.set_speed(owner=who, percent=body.get('percent'))
+    elif action == 'gripper':
+        cmd_ok, msg, data = hub.cmd.gripper(owner=who, action=body.get('action', 'open'))
+    else:
+        handler._reply_json(404, {'ok': False, 'error': f'알 수 없는 수동 명령: {action}'})
+        return True
+
+    hub.tick(send=True)
+    locked = (
+        not cmd_ok and (
+            bool(data.get('locked'))
+            or ('잠금 상태' in msg)
+            or ('자동 공정' in msg and '수동 제어' in msg)
+        )
+    )
+    code = 200 if cmd_ok else (423 if locked else 400)
+    handler._reply_json(code, {'ok': cmd_ok, 'message': msg, 'data': data})
+    return True

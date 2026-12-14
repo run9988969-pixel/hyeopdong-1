@@ -1,7 +1,6 @@
-// 웹 HMI 메인 진입점: 고정 3D 뷰 + 기능별 탭(모니터링 / 수동 제어·복구 / 좌표 티칭) 연결.
+// 웹 HMI 메인 진입점: 고정 3D + 상시 통합 로그 + 2탭(모니터링 / 수동 제어·티칭) 연결.
 import {initControl} from '/panels/control.js';
 import {initManual} from '/panels/manual.js';
-import {initTeach} from '/panels/teach.js';
 
 const $ = id => document.getElementById(id);
 const C = {ok: '#5fd376', warn: '#e0a020', stop: '#ff7374', unknown: '#e0a020', lost: '#97a1a7', info: '#9cc7ff',
@@ -118,20 +117,31 @@ function drawChart(now, limit) {
 
 // ---- 화면 갱신 --------------------------------------------------------------
 let model = null, scene = null, last = null, lastAt = 0, recOn = false;
-let teachPanel = null;
 let manualPanel = null;
+let liveLogFilter = 'all';
 const showNote = (msg, isErr) => { text('rec-note', msg); $('rec-note').className = isErr ? 'err' : ''; };
+
+const logFilterBtns = Array.from(document.querySelectorAll('[data-log-filter]'));
+for (const b of logFilterBtns) {
+  b.onclick = () => {
+    liveLogFilter = b.dataset.logFilter || 'all';
+    for (const x of logFilterBtns) x.setAttribute('aria-pressed', String(x === b));
+    if (last) refreshLiveLog(last, true);
+  };
+}
 
 const controlPanel = initControl({
   onStatusChange: canWrite => {
-    teachPanel?.setWritable(canWrite);
     manualPanel?.setWritable(canWrite);
   },
   onEstop: () => manualPanel?.disarm(),
   onNote: showNote,
 });
-teachPanel = initTeach(controlPanel);
-manualPanel = initManual(controlPanel, { onNote: showNote });
+manualPanel = initManual(controlPanel, {
+  onNote: showNote,
+  onEstopKey: () => { if (!$('estop').disabled) $('estop').click(); },
+  isManualTabActive: () => activeTab === 'manual',
+});
 
 function refreshSafety(s) {
   let t = {real: ['실제 로봇', '실물이 움직입니다', C.real], virtual: ['시뮬레이션', '실물은 움직이지 않습니다', C.info]}[s.connected ? s.system : null]
@@ -143,7 +153,8 @@ function refreshSafety(s) {
   head.target.textContent = t[0];
   head.link.textContent = s.connected ? '정상' : '끊김';
   head.link.style.color = s.connected ? '' : C.stop;
-  head.mode.textContent = ['수동', '자동'][s.info.mode] ?? '–';
+  head.mode.textContent = ['직접교시', 'PC 원격'][s.info.mode] ?? '–';
+  head.mode.style.color = s.info.mode === 0 ? C.warn : '';
   head.speed.textContent = ['일반', '감속'][s.info.speed_mode] ?? '–';
 
   let name = s.state_ko, code = `${s.state_name} (${s.state})`;
@@ -169,18 +180,35 @@ function refreshSafety(s) {
   if (refreshSafety.key !== key) {
     refreshSafety.key = key;
     $('facts').replaceChildren(...facts.map(([k, v]) => { const d = el('div', '', 'kv'); d.append(el('span', k), el('div', v)); return d; }));
-    $('events').replaceChildren(...s.events.map(e => {
+    $('events').replaceChildren(...s.events.slice(0, 6).map(e => {
       const li = el('li'), i = el('span', LOG[e.level][0]);
       i.style.color = LOG[e.level][1];
       li.append(el('time', e.clock), i, el('span', e.text));
       return li;
     }));
   }
-  let b = '';
-  if (s.grade === 'stop') b = `■ ${s.state_ko}` + (p ? ` (${p.clock})` : '');
-  else if (s.grade === 'lost') b = '○ 로봇과 연결되지 않음' + (s.tcp ? ', 화면은 마지막으로 받은 값' : '');
+  const estopLatched = Boolean(s.operation?.estop_latched);
+  const isServoOff = s.connected && s.state === 3;
+  const isDirectTeach = s.connected && s.info.mode === 0;
+  let b = '', cls = '';
+  if (isServoOff) {
+    b = '⚡ 서보 차단 상태 (STATE_SAFE_OFF) — 모터 전원 꺼짐 · 모든 이동 거부됨 → 원인 해결 후 [안전정지·서보 리셋] 필요';
+    cls = 'stop';
+  } else if (estopLatched) {
+    const why = s.operation?.estop_reason ? ` (${s.operation.estop_reason})` : '';
+    b = `■ 비상정지(E-STOP) 잠금 중${why} — 급정지 후 명령 차단됨 → 원인 확인 후 [비상정지 해제] 필요`;
+    cls = 'stop';
+  } else if (s.grade === 'stop') {
+    b = `■ ${s.state_ko}` + (p ? ` (${p.clock})` : '') + ' — 원인 제거 후 [안전정지·서보 리셋] 필요';
+    cls = 'stop';
+  } else if (isDirectTeach) {
+    b = '✋ 직접교시(손 조작) 모드 활성 — 손목 버튼으로 손 조작 가능 · PC 조그/홈 차단됨 (복귀 시 [PC 원격제어] 클릭)';
+    cls = 'warn';
+  } else if (s.grade === 'lost') {
+    b = '○ 로봇과 연결되지 않음' + (s.tcp ? ', 화면은 마지막으로 받은 값' : '');
+  }
   text('banner', b);
-  $('banner').className = s.grade === 'stop' ? 'stop' : '';
+  $('banner').className = cls;
   document.body.classList.toggle('lost', !s.connected);
 }
 
@@ -256,6 +284,36 @@ function refreshRec(r) {
   }
 }
 
+function refreshLiveLog(s, force = false) {
+  const list = $('live-log');
+  if (!list) return;
+  const rows = [];
+  for (const e of (s.events || [])) {
+    rows.push({ clock: e.clock, level: e.level || 'info', tag: 'SYS', text: e.text });
+  }
+  for (const n of (s.node_events || [])) {
+    rows.push({ clock: n.clock, level: 'info', tag: 'NODE', text: n.text });
+  }
+  const filtered = liveLogFilter === 'all' ? rows : rows.filter(r => r.level === liveLogFilter);
+  const key = JSON.stringify([liveLogFilter, filtered]);
+  if (!force && refreshLiveLog.key === key) return;
+  refreshLiveLog.key = key;
+  text('live-log-count', `${filtered.length}건`);
+  if (!filtered.length) {
+    list.innerHTML = '<li class="audit-empty">표시할 로그가 없습니다.</li>';
+    return;
+  }
+  list.replaceChildren(...filtered.slice(0, 30).map(r => {
+    const li = el('li');
+    const [sym, col] = LOG[r.level] || LOG.info;
+    const badge = el('span', sym);
+    badge.style.color = col;
+    const tag = el('code', r.tag, 'log-tag');
+    li.append(el('time', r.clock), badge, tag, el('span', r.text));
+    return li;
+  }));
+}
+
 function onData(s) {
   last = s;
   lastAt = performance.now();
@@ -264,11 +322,11 @@ function onData(s) {
   refreshValues(s);
   refreshRec(s.rec);
   refreshNodes(s);
+  refreshLiveLog(s);
   addForce(s);
   if (activeTab === 'monitor') drawChart(s.t, model.warn_force);
   controlPanel.update(s);
   manualPanel.update(s);
-  teachPanel.update(s);
   scene?.update(s);
 }
 

@@ -36,9 +36,57 @@ sys.path.insert(0, str(ROOT.parent / 'src' / 'robot_gateway'))   # colcon 빌드
 from convert_to_robot import convert, validate  # noqa: E402
 from avoid_path import MARGIN_MM, AvoidPlannerProcess  # noqa: E402
 
+sys.path.insert(0, str(ROOT.parent / 'src' / 'm0609_monitor'))     # station.yaml v2 로더 (웹 HMI 와 같은 코드)
+
 ROBOT_ID, CONTROLLER = 'dsr01', 'dsr_controller2'
+OWNER = 'avoid_run'                       # 게이트웨이 AUTO 권한 소유자 이름
+SIDE_RANGE_MM = (300.0, 400.0)            # 판 기준점 사이 거리 (24칸 판, 교시점 간격 약 351 mm)
+SQUARE_TOL_DEG = 2.0                      # +X, +Y 축 사이 각이 90° 에서 벗어나도 되는 한계
 VEL_DEG_S, ACC_DEG_S2 = 15.0, 30.0        # 처음에는 느리게 (게이트웨이 상한 60 / 120)
 SIM_START_DEG = [-30.0, 10.0, 100.0, 0.0, 70.0, 0.0]   # --sim 출발 자세: 판 -Y 쪽 위 (팔이 판 밖)
+
+
+def apply_station(cfg, station_path):
+    """웹 HMI 가 저장한 station.yaml (v1/v2) 의 판 기준점·레인으로 설정을 덮어쓴다 (docs/unit_test_guide.md).
+    p00 = 원점 ③(P3), p_x = +X ①(P1), p_y = +Y ④(P4), p_xy = 대각 ②(P2).
+    판 높이(plate_top_z) 는 robot_config 에서 실측한 절대 높이를 유지하도록 새 원점 기준으로 옮긴다."""
+    import copy
+    from m0609_monitor.core.station_config import load_station
+    st = load_station(station_path)
+    pts = {p['id']: p for p in st['points'] if p.get('pose') is not None}
+    miss = [k for k in ('p00', 'p_x', 'p_y') if k not in pts]
+    if miss:
+        sys.exit(f'station.yaml 에 판 기준점이 없음: {", ".join(miss)}')
+    P = {k: np.array(pts[k]['pose'][:3], float) for k in ('p00', 'p_x', 'p_y')}
+    vx, vy = P['p_x'] - P['p00'], P['p_y'] - P['p00']
+    lx, ly = np.linalg.norm(vx), np.linalg.norm(vy)
+    ang = np.degrees(np.arccos(np.dot(vx, vy) / (lx * ly)))
+    up = np.cross(vx, vy)[2]
+    lo, hi = SIDE_RANGE_MM
+    if not (lo <= lx <= hi and lo <= ly <= hi) or abs(ang - 90.0) > SQUARE_TOL_DEG or up <= 0:
+        sys.exit(f'station.yaml 판 기준점이 이상함: p00→p_x {lx:.0f} mm, p00→p_y {ly:.0f} mm, 사이각 {ang:.1f}°'
+                 f"{'' if up > 0 else ', 왼손 좌표계'} → 이름(p00/p_x/p_y)이 실제 위치와 맞는지 확인 "
+                 f'(p00=원점 ③, p_x=+X ①, p_y=+Y ④)')
+    cfg = copy.deepcopy(cfg)
+    tp = cfg['teach_points_base']
+    plate_abs = tp['P3'][2] + cfg['plate_top_z']          # 실측한 판 윗면의 베이스 높이
+    names = {'p00': 'P3', 'p_x': 'P1', 'p_y': 'P4', 'p_xy': 'P2'}
+    for sid, rid in names.items():
+        if sid in pts:
+            tp[rid] = [float(v) for v in pts[sid]['pose'][:3]]
+            tp['abc'][rid] = [float(v) for v in pts[sid]['pose'][3:]]
+    cfg['plate_top_z'] = round(plate_abs - tp['P3'][2], 3)
+    lanes = {}
+    for pt in st['points']:
+        if pt['group'] == 'feeder' and pt.get('pose') is not None:
+            key = f"{pt['meta'].get('block_type')}/{pt['meta'].get('color')}"
+            if key in lanes:
+                sys.exit(f'station.yaml 레인 종류·색 중복: {key} ({lanes[key]}, {pt["id"]}) → 레인 meta 확인')
+            lanes[key] = pt['id']
+            cfg['lanes'].setdefault(key, {})['pick'] = [float(v) for v in pt['pose']]
+    print(f"station.yaml: 판 {lx:.1f} × {ly:.1f} mm, 사이각 {ang:.2f}° · 판 윗면 사용자 z {cfg['plate_top_z']:.2f} "
+          f"(실측 절대 높이 {plate_abs:.2f} 유지) · 레인 {len(lanes)}개 · 좌표계 모드 {st['board_frame']['mode']}")
+    return cfg
 
 
 def load_tasks(game_json, cfg):
@@ -99,6 +147,7 @@ def main():
     ap.add_argument('--order', type=int, required=True, help='운반할 블록 순서 번호')
     ap.add_argument('--start', type=int, default=1, help='이 순서부터 놓인 것으로 봄 (기본 1)')
     ap.add_argument('-c', '--config', default=str(ROOT / 'tools/robot_config.json'))
+    ap.add_argument('--station', help='웹 HMI 티칭 좌표 config/station.yaml (판 기준점·레인을 이것으로 씀)')
     ap.add_argument('--margin', type=float, default=MARGIN_MM, help=f'놓인 블록 부풀림 mm (기본 {MARGIN_MM})')
     ap.add_argument('--empty', action='store_true', help='손에 블록 없음 (손가락만 붙여 계획)')
     ap.add_argument('--vel', type=float, default=VEL_DEG_S, help=f'관절 속도 deg/s (기본 {VEL_DEG_S})')
@@ -109,6 +158,14 @@ def main():
     a = ap.parse_args()
 
     cfg = json.loads(Path(a.config).read_text(encoding='utf-8'))
+    cfg_path = a.config
+    if a.station:
+        import tempfile
+        cfg = apply_station(cfg, a.station)
+        tmp = tempfile.NamedTemporaryFile('w', suffix='.json', delete=False, encoding='utf-8')
+        json.dump(cfg, tmp, ensure_ascii=False)
+        tmp.close()
+        cfg_path = tmp.name                     # 계획 서버도 같은 좌표를 쓰게
     tasks = load_tasks(a.game_json, cfg)
     by = {t['order']: t for t in tasks}
     if a.order not in by:
@@ -127,7 +184,7 @@ def main():
             sys.exit('현재 관절각을 읽을 수 없음 (bringup / Discovery / 서비스 확인)')
         print('현재 관절각 (deg): ' + ', '.join(f'{v:.2f}' for v in q0))
         print('경로 계획 중 (MoveIt, 로봇과 분리된 도메인)...', flush=True)
-        planner = AvoidPlannerProcess(a.config, margin=a.margin)
+        planner = AvoidPlannerProcess(cfg_path, margin=a.margin)
         ans = planner.plan(q0, task, placed, held=not a.empty)
         if not ans.get('ok'):
             sys.exit(f"계획 실패: {ans.get('error')}")
@@ -148,7 +205,13 @@ def main():
             print('\n실제 로봇이 움직입니다. 판 위 블록이 도면대로 놓여 있는지, 비상정지 버튼을 확인하세요.')
             if input("시작하려면 'start' 입력: ").strip() != 'start':
                 sys.exit('취소')
-        res = rb.gw.follow_joint_path(owner='avoid_run', path_deg=path, vel=a.vel, acc=a.vel * 2)
+        lease = rb.gw.acquire_auto_lease(owner=OWNER)          # 자동 공정 권한 (그동안 HMI 수동 조작은 막힘)
+        if not lease.ok:
+            sys.exit(f'자동 공정 권한을 받지 못함: {lease.message}')
+        try:
+            res = rb.gw.follow_joint_path(owner=OWNER, path_deg=path, vel=a.vel, acc=a.vel * 2)
+        finally:
+            rb.gw.release_auto_lease(owner=OWNER)
         print(('완료: ' if res.ok else '실패: ') + res.message)
         if res.ok:
             end = rb.backend.current_joints()
@@ -159,7 +222,7 @@ def main():
     except KeyboardInterrupt:
         print('Ctrl+C → 정지 명령')
         if not a.sim:
-            print(rb.gw.estop(owner='avoid_run').message)
+            print(rb.gw.estop(owner=OWNER, reason='avoid_run Ctrl+C').message)
         sys.exit(1)
     finally:
         if planner is not None:

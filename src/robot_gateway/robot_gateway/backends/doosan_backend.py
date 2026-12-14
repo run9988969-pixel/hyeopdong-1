@@ -10,6 +10,8 @@ from ..backend import CommandResult, RobotBackend
 
 # MoveStop.srv: 0=DR_QSTOP_STO, 1=DR_QSTOP(급정지 Cat2), 2=DR_SSTO(부드러운 정지)
 DR_QSTOP = 1
+# ServoOff.srv: 0=STOP_TYPE_QUICK_STO(STO), 1=STOP_TYPE_QUICK(SS1)
+STOP_TYPE_QUICK = 1
 # SetRobotControl.srv: 2=CONTROL_RESET_SAFET_STOP, 3=CONTROL_RESET_SAFET_OFF
 CONTROL_RESET_SAFE_STOP = 2
 CONTROL_RESET_SAFE_OFF = 3
@@ -32,10 +34,11 @@ class DoosanBackend(RobotBackend):
         self.timeout_sec = float(timeout_sec)
 
         from dsr_msgs2.srv import (ChangeOperationSpeed, GetCurrentPosj, MoveJoint, MoveLine, MoveSplineJoint, MoveStop,
-                                   ReleaseComplianceCtrl, ReleaseForce, SetCtrlBoxDigitalOutput,
-                                   SetRobotControl, SetRobotMode)
+                                   ReleaseComplianceCtrl, ReleaseForce, ServoOff,
+                                   SetCtrlBoxDigitalOutput, SetRobotControl, SetRobotMode)
         self._srvs = {
             'move_stop': (MoveStop, node.create_client(MoveStop, f'{controller}/motion/move_stop')),
+            'servo_off': (ServoOff, node.create_client(ServoOff, f'{controller}/system/servo_off')),
             'release_force': (ReleaseForce, node.create_client(ReleaseForce, f'{controller}/force/release_force')),
             'release_comp': (ReleaseComplianceCtrl,
                              node.create_client(ReleaseComplianceCtrl, f'{controller}/force/release_compliance_ctrl')),
@@ -101,6 +104,19 @@ class DoosanBackend(RobotBackend):
                     pass
         return CommandResult(True, 'E-STOP (DR_QSTOP) 전송 완료')
 
+    def servo_off(self) -> CommandResult:
+        # dsr_controller2에서 system/servo_off는 기본 콜백 그룹이므로 move_stop(독립 스레드)을 먼저 쏴 블로킹 모션을 깬다.
+        self.estop()
+        time.sleep(0.05)
+        srv_cls, _ = self._srvs['servo_off']
+        req = srv_cls.Request()
+        req.stop_type = STOP_TYPE_QUICK
+        ok, msg = self._call('servo_off', req, timeout=5.0)
+        return CommandResult(
+            ok,
+            '서보 차단(SS1 · STATE_SAFE_OFF) 완료' if ok else f'서보 차단(SS1) 실패: {msg}',
+        )
+
     def reset_safety(self, robot_state=None) -> CommandResult:
         srv_cls, _ = self._srvs['set_robot_control']
         # STATE_SAFE_OFF(3)이면 3, 기본(STATE_SAFE_STOP=5)이면 2
@@ -111,22 +127,28 @@ class DoosanBackend(RobotBackend):
         label = '서보 꺼짐(SAFE_OFF)' if code == CONTROL_RESET_SAFE_OFF else '안전정지(SAFE_STOP)'
         return CommandResult(ok, f'{label} 리셋 완료' if ok else f'{label} 리셋 실패: {msg}')
 
-    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0) -> CommandResult:
+    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
         srv_cls, _ = self._srvs['move_line']
+        ref_code = 1 if coord_ref == 'tool' else 0   # 0=DR_BASE(월드), 1=DR_TOOL(TCP)
+        ref_tag = 'TCP' if ref_code == 1 else 'Base'
         req = srv_cls.Request()
         req.pos = [float(dx), float(dy), float(dz), 0.0, 0.0, float(drz)]
         req.vel = [float(vel), 20.0]
         req.acc = [60.0, 40.0]
         req.time = 0.0
         req.radius = 0.0
-        req.ref = 0         # DR_BASE
+        req.ref = ref_code
         req.mode = 1        # DR_MV_MOD_REL (상대 이동)
         req.blend_type = 0
         req.sync_type = 0   # SYNC
         ok, msg = self._call('move_line', req, timeout=15.0)
         if ok:
-            return CommandResult(True, f'스텝 조그 완료 (dX={dx:+.1f}, dY={dy:+.1f}, dZ={dz:+.1f} mm, dRz={drz:+.1f}°)')
-        return CommandResult(False, f'스텝 조그 실패: {msg}')
+            return CommandResult(
+                True,
+                f'스텝 조그 완료 [{ref_tag}] (dX={dx:+.1f}, dY={dy:+.1f}, dZ={dz:+.1f} mm, dRz={drz:+.1f}°)',
+                data={'coord_ref': coord_ref},
+            )
+        return CommandResult(False, f'스텝 조그 실패 [{ref_tag}]: {msg}')
 
     def retract_z(self, dz=50.0, vel=30.0) -> CommandResult:
         res = self.step_jog(dz=dz, vel=vel)
@@ -190,7 +212,7 @@ class DoosanBackend(RobotBackend):
         req = srv_cls.Request()
         req.robot_mode = ROBOT_MODES[mode]
         ok, msg = self._call('set_robot_mode', req, timeout=5.0)
-        ko = '수동 (직접교시 가능)' if mode == 'manual' else '자동'
+        ko = '직접교시(손 조작)' if mode == 'manual' else 'PC 원격제어'
         return CommandResult(ok, f'{ko} 모드로 전환' if ok else f'{ko} 모드 전환 실패: {msg}')
 
     def set_speed(self, percent: int) -> CommandResult:

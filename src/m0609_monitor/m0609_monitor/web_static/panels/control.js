@@ -116,9 +116,14 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
     errEl.textContent = '';
   }
 
+  let downOnBackdrop = false;
   roleSel.onchange = updateForceVisibility;
   cancelBtn.onclick = closeModal;
-  modal.onclick = e => { if (e.target === modal) closeModal(); };
+  modal.onmousedown = e => { downOnBackdrop = (e.target === modal); };
+  modal.onclick = e => {
+    if (downOnBackdrop && e.target === modal) closeModal();
+    downOnBackdrop = false;
+  };
 
   form.onsubmit = async e => {
     e.preventDefault();
@@ -248,6 +253,21 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
       render();
     }
   }
+
+  // 브라우저 창이 열려 있는 동안 60초마다 Heartbeat로 제어권 자동 연장 (창을 닫으면 5분 후 자동 반납)
+  async function sendHeartbeat() {
+    if (!hasControl() || !token) return;
+    try {
+      const r = await fetch('/api/control/heartbeat', { method: 'POST', headers: headers() });
+      if (r.status === 403) await refreshMe();
+    } catch {
+      // 일시적 통신 끊김은 다음 주기에 재시도
+    }
+  }
+  setInterval(sendHeartbeat, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') sendHeartbeat();
+  });
 
   return { refreshMe, update, headers, hasControl };
 }

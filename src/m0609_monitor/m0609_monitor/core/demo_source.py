@@ -16,13 +16,20 @@ class DemoSource:
     def __init__(self, store, cfg):
         self.store, self._run = store, True
         self._estop = threading.Event()
+        self._servo_off = threading.Event()
 
     def trigger_estop(self):
         self._estop.set()
         self.store.on_state(6)      # STATE_EMERGENCY_STOP
 
+    def trigger_servo_off(self):
+        self._estop.set()
+        self._servo_off.set()
+        self.store.on_state(3)      # STATE_SAFE_OFF
+
     def reset_estop(self):
         self._estop.clear()
+        self._servo_off.clear()
         self.store.on_state(2)      # STATE_MOVING
 
     @property
@@ -73,5 +80,5 @@ class DemoSource:
                     f = np.array([-30.4, -28.6, 22.3]) * np.exp(-max(0, t - 23.5) / 2) + rng.normal(0, 0.3, 3)
             st.on_force([*f, f[1] * 0.1, f[0] * 0.08, 0.1])
             st.on_ext_torque(np.array([0.45, -0.6, -0.4, 0.05, 0.12, 0.02]) * f[0])
-            st.on_state(6 if estopped else (5 if stopped else 2))
+            st.on_state(3 if self._servo_off.is_set() else (6 if estopped else (5 if stopped else 2)))
             time.sleep(0.02)

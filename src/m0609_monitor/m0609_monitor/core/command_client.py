@@ -50,6 +50,17 @@ class CommandClient:
             on_done(res.ok, res.message)
         return res.ok, res.message
 
+    def servo_off(self, owner=None):
+        res = self.gateway.servo_off(owner=owner or self.owner_id)
+        return res.ok, res.message
+
+    def clear_estop(self, owner=None):
+        res = self.gateway.clear_estop(owner=owner or self.owner_id)
+        return res.ok, res.message
+
+    def operation_status(self):
+        return self.gateway.status()
+
     def reset_demo_estop(self, owner=None):
         if not self._is_demo:
             return False, '데모 모드에서만 사용할 수 있습니다'
@@ -60,8 +71,9 @@ class CommandClient:
         res = self.gateway.reset_safety(owner=owner or self.owner_id, robot_state=robot_state)
         return res.ok, res.message
 
-    def step_jog(self, owner=None, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0):
-        res = self.gateway.step_jog(owner=owner or self.owner_id, dx=dx, dy=dy, dz=dz, drz=drz, vel=vel)
+    def step_jog(self, owner=None, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base'):
+        res = self.gateway.step_jog(
+            owner=owner or self.owner_id, dx=dx, dy=dy, dz=dz, drz=drz, vel=vel, coord_ref=coord_ref)
         return res.ok, res.message, res.data
 
     def retract_z(self, owner=None, dz=50.0, vel=30.0):

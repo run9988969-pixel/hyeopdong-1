@@ -2,19 +2,20 @@
 
 두산 협동로봇(M0609 + RG2) 기반 블록 조립 자동화 프로젝트(ROS 2 Jazzy Overlay 워크스페이스).
 
-> **작업 시작 전 참고**: 전체 시스템 구조와 모듈 간 입출력 계약은 [docs/architecture.md](docs/architecture.md)를, 단위 테스트·트러블슈팅·기록 관련 참고 메모는 [docs/dev_guide.md](docs/dev_guide.md)를 기준으로 작업해 주세요.
+> **작업 시작 전 참고**: 전체 시스템 구조와 모듈 간 입출력 계약은 [docs/architecture.md](docs/architecture.md)를, 단위 테스트·트러블슈팅·기록 관련 참고 메모는 [docs/dev_guide.md](docs/dev_guide.md)를, 비상정지·서보 차단·직접교시 상태 변이 다이어그램은 [src/robot_gateway/README.md](src/robot_gateway/README.md)를 참고해 주세요.
 
 ## 디렉터리 구조
 
 ```text
 hyeopdong-1/
 ├── src/                        # ROS 2 Overlay 패키지 (colcon build 대상)
-│   ├── robot_gateway/          # 범용 쓰기·안전 관문 (Doosan/Mock 백엔드, E-STOP, 조그, 모드/속도, 그리퍼, 감사 로그)
+│   ├── robot_gateway/          # 범용 쓰기·안전 관문 (상태 변이·API 정리: src/robot_gateway/README.md)
 │   └── m0609_monitor/          # 작업자용 3D/웹 HMI (:8609 — 모니터링, 수동 제어·복구, 좌표 티칭, PIN 제어권)
 ├── block_world_game/           # 블록 월드: 3D 설계 게임(웹) + 게임 JSON → 실제 로봇 조립 (COLCON_IGNORE)
 ├── docs/                       # 설계·테스트 문서
 │   ├── architecture.md         # 시스템 5계층 아키텍처 및 데이터 계약 (공통 기준)
 │   ├── dev_guide.md            # 팀원·에이전트 개발·테스트·기록 참고 메모
+│   ├── unit_test_guide.md      # 실무 단위테스트 하네스(SkillRunner/Mini FSM) 및 HMI 호환 가이드
 │   ├── web_plan.md             # 작업자 HMI vs 사용자 웹 분리 계획
 │   └── tests/                  # 단위·연결 테스트 기록 및 로그
 ├── settings/                   # COLCON_IGNORE
