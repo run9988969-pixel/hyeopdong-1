@@ -15,6 +15,7 @@ hyeopdong-1/
 ├── docs/                       # 설계·테스트 문서
 │   ├── architecture.md         # 시스템 5계층 아키텍처 및 데이터 계약 (공통 기준)
 │   ├── dev_guide.md            # 팀원·에이전트 개발·테스트·기록 참고 메모
+│   ├── unit_test_guide.md      # 실무 단위테스트 하네스(SkillRunner/Mini FSM) 및 HMI 호환 가이드
 │   ├── web_plan.md             # 작업자 HMI vs 사용자 웹 분리 계획
 │   └── tests/                  # 단위·연결 테스트 기록 및 로그
 ├── settings/                   # COLCON_IGNORE
