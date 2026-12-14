@@ -83,6 +83,11 @@
     <div class="tab-pane" data-tab-pane="manual" hidden>
       <section class="panel manual-panel">
         <h2>수동 제어 · 안전 복구 <small>범용 robot_gateway</small></h2>
+        <div class="safety-strip" id="safety-state-strip">
+          <div class="sbadge" id="badge-estop"><span>E-STOP 잠금</span><b>해제됨</b></div>
+          <div class="sbadge" id="badge-servo"><span>서보 상태</span><b>확인 중</b></div>
+          <div class="sbadge" id="badge-hwmode"><span>하드웨어 모드</span><b>확인 중</b></div>
+        </div>
         <label class="arm-bar">
           <input type="checkbox" id="manual-arm" disabled>
           <strong>수동 제어 활성화</strong>
@@ -90,24 +95,36 @@
         </label>
 
         <div class="manual-block">
-          <strong>안전 복구 및 기준 이동</strong>
+          <strong>안전 복구 · 비상 차단 및 기준 이동</strong>
           <div class="manual-btn-row">
-            <button id="manual-reset-safety" disabled>안전정지 해제</button>
+            <button id="manual-clear-estop" disabled>비상정지 해제</button>
+            <button id="manual-reset-safety" disabled>안전정지·서보 리셋</button>
+            <button id="manual-servo-off" disabled>⚡ 서보 차단 (SS1)</button>
+          </div>
+          <div class="manual-btn-row" style="margin-top:6px">
             <button id="manual-retract" disabled>↑ +50mm 수직 후퇴</button>
             <button id="manual-home" disabled>⌂ 안전 홈 복귀</button>
           </div>
+          <details class="mode-guide">
+            <summary>E-STOP · 서보 차단(SS1) · 직접교시 사용 가이드</summary>
+            <ul>
+              <li><b>■ E-STOP (1단계 급정지)</b>: 충돌 직전·오동작 시 클릭 → 서보를 켠 채 즉시 감속 정지 + 서버 잠금. 원인 확인 후 <b>[비상정지 해제]</b>로 바로 수동 후퇴 가능.</li>
+              <li><b>⚡ 서보 차단 (SS1, 2단계 하드 차단)</b>: 위험 상황이 크거나 외부 스크립트까지 제어기 단에서 완전히 막아야 할 때 클릭 → 급정지 후 모터 전원 차단(<code>STATE_SAFE_OFF</code>). 복구 시 <b>[안전정지·서보 리셋]</b> 사용.</li>
+              <li><b>✋ 직접교시 (손 조작)</b>: 정지 상태에서 전환 후 로봇 손목의 직접교시 버튼을 누른 채 손으로 위치 이동·티칭(PC 조그 자동 차단). 완료 후 <b>[PC 원격제어]</b>로 복귀.</li>
+            </ul>
+          </details>
         </div>
 
         <div class="manual-block">
           <div class="teach-subhead">
-            <strong>운전 모드 · 속도</strong>
+            <strong>로봇 하드웨어 모드 · 속도</strong>
             <small>현재 모드: <b id="manual-mode-now">–</b></small>
           </div>
           <div class="manual-btn-row">
-            <button id="manual-mode-manual" disabled>수동 모드 (직접교시)</button>
-            <button id="manual-mode-auto" disabled>자동 모드</button>
+            <button id="manual-mode-manual" disabled>직접교시 (손 조작)</button>
+            <button id="manual-mode-auto" disabled>PC 원격제어</button>
           </div>
-          <small id="manual-mode-hint" class="teach-status">수동 모드에서는 로봇 손목의 직접교시 버튼으로 손으로 끌 수 있습니다. 조그·홈은 자동 모드에서 사용합니다.</small>
+          <small id="manual-mode-hint" class="teach-status">직접교시 모드에서는 손목 버튼으로 손으로 끌 수 있고, PC 조그·홈은 막힙니다. PC 원격제어 모드에서 조그·홈을 사용합니다.</small>
           <div class="manual-btn-row speed-row">
             <label for="manual-speed">운전 속도</label>
             <input id="manual-speed" type="range" min="1" max="100" step="1" value="100" disabled>

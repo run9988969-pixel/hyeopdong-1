@@ -17,7 +17,7 @@ ROLES = ('operator', 'admin')
 
 class ControlGate:
     def __init__(self, enabled=False, pin=None, admin_pin=None, allow_local_auto=True,
-                 idle_timeout_sec=600.0):
+                 idle_timeout_sec=300.0):
         self.enabled = bool(enabled)
         self.allow_local_auto = bool(allow_local_auto)
         self.idle_timeout_sec = float(idle_timeout_sec)
@@ -130,6 +130,17 @@ class ControlGate:
                 self._seq += 1
                 return True, f'제어권 반납 ({prev})', self._seq
             return False, '반납할 제어권이 없거나 토큰이 일치하지 않습니다', self._seq
+
+    def touch(self, token):
+        """브라우저 접속 유지(Heartbeat) 시 만료 타이머를 연장한다. → bool"""
+        if not self.enabled or not token:
+            return False
+        with self._lock:
+            self._expire_if_idle_locked()
+            if self._token and secrets.compare_digest(str(token), self._token):
+                self._last_active = time.monotonic()
+                return True
+        return False
 
     def verify(self, token, is_local=False, allow_local_estop=False):
         """쓰기 API 요청의 권한을 검증한다. → (ok, reason)"""

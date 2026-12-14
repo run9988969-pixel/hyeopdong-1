@@ -143,4 +143,84 @@ def test_base_backend_reports_unsupported():
     gw = RobotGateway(Minimal())
     assert gw.set_robot_mode(mode='manual').ok is False
     assert gw.set_speed(percent=50).ok is False
+    assert gw.servo_off().ok is False
+    assert gw.estop_latched is True  # 백엔드가 미지원이어도 서버 래치는 반드시 잠긴다
     assert gw.speed_pct is None
+
+
+def test_gateway_estop_latch_blocks_subsequent_commands_until_cleared():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # 1단계 E-STOP → 서버 래치 활성화
+    r = gw.estop(owner='op1')
+    assert r.ok is True
+    assert gw.estop_latched is True
+
+    # 래치 상태에서는 후속 모션·그리퍼·모드 전환·AUTO 권한이 모두 거부됨
+    for res in (
+        gw.step_jog(owner='op1', dx=5.0),
+        gw.retract_z(owner='op1', dz=20.0),
+        gw.move_home(owner='op1'),
+        gw.gripper(owner='op1', action='close'),
+        gw.set_robot_mode(owner='op1', mode='manual'),
+        gw.acquire_auto_lease(owner='fsm'),
+    ):
+        assert res.ok is False
+        assert res.data.get('locked') is True
+
+    # 감속(set_speed)은 잠금 중에도 사전 안전 설정으로 허용
+    assert gw.set_speed(owner='op1', percent=15).ok is True
+
+    # 명시적 해제 후 정상 재개
+    assert gw.clear_estop(owner='op1').ok is True
+    assert gw.estop_latched is False
+    assert gw.step_jog(owner='op1', dx=5.0).ok is True
+
+
+def test_gateway_servo_off_ss1_and_reset_safety_recovery():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # 2단계 서보 차단(SS1) → 백엔드 서보 OFF + 서버 래치 잠금
+    r = gw.servo_off(owner='admin')
+    assert r.ok is True
+    assert backend.servo_powered is False
+    assert gw.estop_latched is True
+    assert gw.step_jog(owner='admin', dx=5.0).ok is False
+
+    # 안전정지·서보 리셋은 래치 중에도 허용되며, 성공 시 래치도 함께 해제
+    r_reset = gw.reset_safety(owner='admin', robot_state=3)
+    assert r_reset.ok is True
+    assert backend.servo_powered is True
+    assert gw.estop_latched is False
+    assert gw.step_jog(owner='admin', dx=5.0).ok is True
+
+
+def test_gateway_auto_lease_mediation_and_estop_revocation():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # AUTO 권한 획득 → 수동 조그/그리퍼 차단, 체크포인트 통과
+    assert gw.acquire_auto_lease(owner='block_fsm').ok is True
+    assert gw.op_mode == 'auto'
+    assert gw.check_auto_ok('block_fsm')[0] is True
+    assert gw.check_auto_ok('other_fsm')[0] is False
+    assert gw.acquire_auto_lease(owner='other_fsm').ok is False
+
+    jog_res = gw.step_jog(owner='hmi', dx=5.0)
+    assert jog_res.ok is False and jog_res.data.get('locked') is True
+
+    # E-STOP 발동 → AUTO 권한 즉시 회수 + 체크포인트 즉시 실패
+    assert gw.estop(owner='hmi').ok is True
+    assert gw.op_mode == 'manual'
+    assert gw.estop_latched is True
+    ok, reason = gw.check_auto_ok('block_fsm')
+    assert ok is False and '비상정지' in reason
+
+    # 해제 후 다시 수동/AUTO 정상 전환 가능
+    assert gw.clear_estop(owner='hmi').ok is True
+    assert gw.step_jog(owner='hmi', dx=5.0).ok is True
+    assert gw.acquire_auto_lease(owner='block_fsm').ok is True
+    assert gw.release_auto_lease(owner='block_fsm').ok is True
+    assert gw.op_mode == 'manual'

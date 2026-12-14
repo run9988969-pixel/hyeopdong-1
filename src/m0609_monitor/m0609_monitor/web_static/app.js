@@ -143,7 +143,8 @@ function refreshSafety(s) {
   head.target.textContent = t[0];
   head.link.textContent = s.connected ? '정상' : '끊김';
   head.link.style.color = s.connected ? '' : C.stop;
-  head.mode.textContent = ['수동', '자동'][s.info.mode] ?? '–';
+  head.mode.textContent = ['직접교시', 'PC 원격'][s.info.mode] ?? '–';
+  head.mode.style.color = s.info.mode === 0 ? C.warn : '';
   head.speed.textContent = ['일반', '감속'][s.info.speed_mode] ?? '–';
 
   let name = s.state_ko, code = `${s.state_name} (${s.state})`;
@@ -176,11 +177,28 @@ function refreshSafety(s) {
       return li;
     }));
   }
-  let b = '';
-  if (s.grade === 'stop') b = `■ ${s.state_ko}` + (p ? ` (${p.clock})` : '');
-  else if (s.grade === 'lost') b = '○ 로봇과 연결되지 않음' + (s.tcp ? ', 화면은 마지막으로 받은 값' : '');
+  const estopLatched = Boolean(s.operation?.estop_latched);
+  const isServoOff = s.connected && s.state === 3;
+  const isDirectTeach = s.connected && s.info.mode === 0;
+  let b = '', cls = '';
+  if (isServoOff) {
+    b = '⚡ 서보 차단 상태 (STATE_SAFE_OFF) — 모터 전원 꺼짐 · 모든 이동 거부됨 → 원인 해결 후 [안전정지·서보 리셋] 필요';
+    cls = 'stop';
+  } else if (estopLatched) {
+    const why = s.operation?.estop_reason ? ` (${s.operation.estop_reason})` : '';
+    b = `■ 비상정지(E-STOP) 잠금 중${why} — 급정지 후 명령 차단됨 → 원인 확인 후 [비상정지 해제] 필요`;
+    cls = 'stop';
+  } else if (s.grade === 'stop') {
+    b = `■ ${s.state_ko}` + (p ? ` (${p.clock})` : '') + ' — 원인 제거 후 [안전정지·서보 리셋] 필요';
+    cls = 'stop';
+  } else if (isDirectTeach) {
+    b = '✋ 직접교시(손 조작) 모드 활성 — 손목 버튼으로 손 조작 가능 · PC 조그/홈 차단됨 (복귀 시 [PC 원격제어] 클릭)';
+    cls = 'warn';
+  } else if (s.grade === 'lost') {
+    b = '○ 로봇과 연결되지 않음' + (s.tcp ? ', 화면은 마지막으로 받은 값' : '');
+  }
   text('banner', b);
-  $('banner').className = s.grade === 'stop' ? 'stop' : '';
+  $('banner').className = cls;
   document.body.classList.toggle('lost', !s.connected);
 }
 

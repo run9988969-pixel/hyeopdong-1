@@ -37,7 +37,11 @@ class RobotBackend(ABC):
 
     @abstractmethod
     def estop(self) -> CommandResult:
-        """최우선 급정지 및 힘/순응제어 해제."""
+        """1단계 최우선 급정지(DR_QSTOP) 및 힘/순응제어 해제."""
+
+    def servo_off(self) -> CommandResult:
+        """2단계 하드 차단(SS1): 급정지 후 서보 전원 차단(STATE_SAFE_OFF)."""
+        return CommandResult(False, f'{self.name} 백엔드는 서보 차단을 지원하지 않습니다')
 
     @abstractmethod
     def reset_safety(self, robot_state=None) -> CommandResult:

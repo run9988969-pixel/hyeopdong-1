@@ -144,7 +144,12 @@ class Hub:
         d['rec'] = rec
         d['control'] = self.gate.status()
         d['audit'] = self.cmd.audit_log(15) if self.cmd is not None else []
-        d['operation'] = {'speed_pct': self.cmd.speed_pct if self.cmd is not None else None}
+        d['operation'] = (
+            self.cmd.operation_status() if self.cmd is not None else {
+                'speed_pct': None, 'estop_latched': False, 'estop_reason': None,
+                'op_mode': 'manual', 'auto_owner': None, 'busy': False,
+            }
+        )
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
             self.seq, self.data = self.seq + 1, data
@@ -318,6 +323,9 @@ class Handler(BaseHTTPRequestHandler):
                 if ok:
                     self.hub.tick(send=True)
                 self._reply_json(200 if ok else 403, {'ok': ok, 'seq': seq, 'message': msg})
+            elif path == '/api/control/heartbeat':
+                ok = self.hub.gate.touch(token)
+                self._reply_json(200 if ok else 403, {'ok': ok, 'seq': self.hub.gate.seq})
             elif path == '/api/estop':
                 ok, reason = self.hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
                 if not ok or self.hub.cmd is None:
@@ -325,6 +333,24 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 who = self.hub.gate.owner or ('local' if is_local else 'hmi')
                 cmd_ok, msg = self.hub.cmd.estop(owner=who)
+                self.hub.tick(send=True)
+                self._reply_json(200 if cmd_ok else 503, {'ok': cmd_ok, 'message': msg})
+            elif path == '/api/estop/clear':
+                ok, reason = self.hub.gate.verify(token)
+                if not ok or self.hub.cmd is None:
+                    self._reply_json(403, {'ok': False, 'error': reason})
+                    return
+                who = self.hub.gate.owner or 'hmi'
+                cmd_ok, msg = self.hub.cmd.clear_estop(owner=who)
+                self.hub.tick(send=True)
+                self._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg})
+            elif path == '/api/manual/servo_off':
+                ok, reason = self.hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
+                if not ok or self.hub.cmd is None:
+                    self._reply_json(403, {'ok': False, 'error': reason})
+                    return
+                who = self.hub.gate.owner or ('local' if is_local else 'hmi')
+                cmd_ok, msg = self.hub.cmd.servo_off(owner=who)
                 self.hub.tick(send=True)
                 self._reply_json(200 if cmd_ok else 503, {'ok': cmd_ok, 'message': msg})
             elif path == '/api/demo/resume':
@@ -383,7 +409,15 @@ class Handler(BaseHTTPRequestHandler):
                     self._reply_json(404, {'ok': False, 'error': f'알 수 없는 수동 명령: {action}'})
                     return
                 self.hub.tick(send=True)
-                self._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg, 'data': data})
+                locked = (
+                    not cmd_ok and (
+                        bool(data.get('locked'))
+                        or ('잠금 상태' in msg)
+                        or ('자동 공정' in msg and '수동 제어' in msg)
+                    )
+                )
+                code = 200 if cmd_ok else (423 if locked else 400)
+                self._reply_json(code, {'ok': cmd_ok, 'message': msg, 'data': data})
             elif path == '/api/station':
                 ok, reason = self.hub.gate.verify(token)
                 if not ok:
@@ -461,6 +495,8 @@ def main():
     ap.add_argument('--enable-control', action='store_true', help='웹 제어 채널(E-STOP·수동제어·티칭 저장) 활성화')
     ap.add_argument('--pin', help='작업자 제어권 PIN (미지정 시 4자리 자동 생성)')
     ap.add_argument('--admin-pin', help='관리자 비상 회수 PIN (미지정 시 9+<작업자PIN>)')
+    ap.add_argument('--control-timeout', type=float, default=300.0,
+                    help='브라우저 연결 끊김 후 제어권 자동 반납 시간(초, 0이면 무제한, 기본 300)')
     ap.add_argument('--host', default='127.0.0.1', help='0.0.0.0이면 같은 네트워크의 다른 기기에서도 볼 수 있음')
     ap.add_argument('--port', type=int, default=8609)
     args, _ = ap.parse_known_args()
@@ -478,7 +514,10 @@ def main():
     else:
         from .core.ros_source import RosSource as Source
     source = Source(store, cfg)
-    gate = ControlGate(enabled=args.enable_control, pin=args.pin, admin_pin=args.admin_pin)
+    gate = ControlGate(
+        enabled=args.enable_control, pin=args.pin, admin_pin=args.admin_pin,
+        idle_timeout_sec=max(0.0, args.control_timeout),
+    )
     cmd = None
     if args.enable_control:
         from .core.command_client import CommandClient

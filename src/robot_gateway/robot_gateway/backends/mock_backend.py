@@ -10,6 +10,7 @@ class MockBackend(RobotBackend):
         self.gripper_state = 'open'
         self.pose = [367.3, 3.8, 214.1, 142.4, 180.0, 172.8]
         self.safety_stopped = False
+        self.servo_powered = True
         self.mode = 'auto'
         self.speed = 100
 
@@ -19,17 +20,28 @@ class MockBackend(RobotBackend):
             self.demo_source.trigger_estop()
         return CommandResult(True, 'E-STOP 적용됨 (Mock 정지)')
 
+    def servo_off(self) -> CommandResult:
+        self.safety_stopped = True
+        self.servo_powered = False
+        if self.demo_source is not None and hasattr(self.demo_source, 'trigger_servo_off'):
+            self.demo_source.trigger_servo_off()
+        elif self.demo_source is not None and hasattr(self.demo_source, 'trigger_estop'):
+            self.demo_source.trigger_estop()
+        return CommandResult(True, '서보 차단(SS1 · Mock → STATE_SAFE_OFF) 완료')
+
     def reset_demo_estop(self) -> CommandResult:
         self.safety_stopped = False
+        self.servo_powered = True
         if self.demo_source is not None and hasattr(self.demo_source, 'reset_estop'):
             self.demo_source.reset_estop()
         return CommandResult(True, '데모 E-STOP 해제 (재개)')
 
     def reset_safety(self, robot_state=None) -> CommandResult:
         self.safety_stopped = False
+        self.servo_powered = True
         if self.demo_source is not None and hasattr(self.demo_source, 'reset_estop'):
             self.demo_source.reset_estop()
-        return CommandResult(True, '안전정지 리셋 완료 (Mock → STANDBY)')
+        return CommandResult(True, '안전정지·서보 리셋 완료 (Mock → STANDBY)')
 
     def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0) -> CommandResult:
         self.pose[0] = round(self.pose[0] + dx, 2)
@@ -62,7 +74,7 @@ class MockBackend(RobotBackend):
         store = getattr(self.demo_source, 'store', None)
         if store is not None and hasattr(store, 'on_info'):
             store.on_info(mode=0 if mode == 'manual' else 1)
-        ko = '수동 (직접교시 가능)' if mode == 'manual' else '자동'
+        ko = '직접교시(손 조작)' if mode == 'manual' else 'PC 원격제어'
         return CommandResult(True, f'{ko} 모드로 전환 (Mock)')
 
     def set_speed(self, percent: int) -> CommandResult:

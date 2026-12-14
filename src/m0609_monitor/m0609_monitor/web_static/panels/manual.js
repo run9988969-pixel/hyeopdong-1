@@ -6,14 +6,18 @@ export function initManual(control, { onNote }) {
   let armed = false;
   let busy = false;
   let lastState = null;
-  let robotMode = null;   // 0=수동(직접교시), 1=자동
+  let robotMode = null;   // 0=직접교시(손 조작), 1=PC 원격제어
   let moving = false;
   let speedBusy = false;
+  let estopLatched = false;
+  let opMode = 'manual';
 
   const armChk = $('manual-arm');
   const armHint = $('manual-arm-hint');
   const statusEl = $('manual-status');
+  const clearEstopBtn = $('manual-clear-estop');
   const resetBtn = $('manual-reset-safety');
+  const servoOffBtn = $('manual-servo-off');
   const retractBtn = $('manual-retract');
   const homeBtn = $('manual-home');
   const stepSel = $('manual-step');
@@ -29,7 +33,27 @@ export function initManual(control, { onNote }) {
   const speedVal = $('manual-speed-val');
   const speedApply = $('manual-speed-apply');
   const speedNow = $('manual-speed-now');
+  const badgeEstop = $('badge-estop');
+  const badgeServo = $('badge-servo');
+  const badgeHwMode = $('badge-hwmode');
   const jogBtns = Array.from(document.querySelectorAll('[data-jog]'));
+
+  function setBadge(el, text, level) {
+    if (!el) return;
+    el.querySelector('b').textContent = text;
+    el.className = `sbadge ${level}`;
+  }
+
+  function renderBadges() {
+    setBadge(badgeEstop, estopLatched ? '잠금 중' : '정상 (해제)', estopLatched ? 'stop' : 'ok');
+    if (lastState === 3) setBadge(badgeServo, '서보 OFF (SS1)', 'stop');
+    else if (lastState === 5 || lastState === 6) setBadge(badgeServo, '안전/비상 정지', 'stop');
+    else if (lastState === null) setBadge(badgeServo, '확인 중', 'dim');
+    else setBadge(badgeServo, '서보 ON', 'ok');
+    if (robotMode === 0) setBadge(badgeHwMode, '직접교시 (손)', 'warn');
+    else if (robotMode === 1) setBadge(badgeHwMode, 'PC 원격제어', 'info');
+    else setBadge(badgeHwMode, '확인 중', 'dim');
+  }
 
   function setStatus(msg, isErr = false) {
     statusEl.textContent = msg;
@@ -37,17 +61,22 @@ export function initManual(control, { onNote }) {
   }
 
   function renderButtons() {
-    armChk.disabled = !writable;
-    if (!writable) armed = false;
+    renderBadges();
+    const blocked = estopLatched || opMode === 'auto';
+    armChk.disabled = !writable || blocked;
+    if (!writable || blocked) armed = false;
     armChk.checked = armed;
 
-    const active = writable && armed && !busy;
+    const active = writable && armed && !busy && !blocked;
     const isSafeStopped = lastState === 3 || lastState === 5;
-    // 안전정지 해제는 제어권만 있으면 (수동 활성화 전에도) 누를 수 있게 허용
+    // 비상정지 해제 · 안전정지 리셋 · 서보 차단(SS1)은 제어권만 있으면 (수동 활성화 전에도) 누를 수 있게 허용
+    clearEstopBtn.disabled = !(writable && estopLatched && !busy);
+    clearEstopBtn.classList.toggle('danger-pulse', writable && estopLatched);
     resetBtn.disabled = !(writable && !busy);
     resetBtn.classList.toggle('danger-pulse', writable && isSafeStopped);
+    servoOffBtn.disabled = !writable;
 
-    // 수동 모드(직접교시)에서는 PC에서 보내는 이동 명령을 막는다
+    // 직접교시 모드에서는 PC에서 보내는 이동 명령을 막는다
     const motionOk = active && robotMode !== 0;
     for (const el of [retractBtn, homeBtn, stepSel, rotSel, velIn, ...jogBtns]) {
       el.disabled = !motionOk;
@@ -57,14 +86,18 @@ export function initManual(control, { onNote }) {
     modeManualBtn.disabled = !(active && robotMode !== 0 && !moving);
     modeAutoBtn.disabled = !(active && robotMode !== 1);
     modeManualBtn.classList.toggle('danger-pulse', robotMode === 0);
-    modeNow.textContent = robotMode === 0 ? '수동 (직접교시 가능)' : robotMode === 1 ? '자동' : '확인 중';
+    modeNow.textContent = robotMode === 0 ? '직접교시 (손 조작)' : robotMode === 1 ? 'PC 원격제어' : '확인 중';
 
-    // 감속은 다른 명령 실행 중에도 할 수 있어야 하므로 busy와 무관
+    // 감속은 다른 명령 실행 중·E-STOP 잠금 중에도 미리 설정할 수 있도록 허용
     speedIn.disabled = !writable;
     speedApply.disabled = !writable || speedBusy;
 
     if (!writable) {
       armHint.textContent = '상단 [제어권 획득] 후 사용할 수 있습니다.';
+    } else if (estopLatched) {
+      armHint.textContent = '비상정지(E-STOP) 잠금 상태 — 원인 확인 후 [비상정지 해제] 또는 [안전정지·서보 리셋]을 눌러주세요.';
+    } else if (opMode === 'auto') {
+      armHint.textContent = '자동 공정 실행 중에는 수동 제어를 사용할 수 없습니다.';
     } else if (!armed) {
       armHint.textContent = '실수 방지를 위해 [수동 제어 활성화]를 체크하면 조그·그리퍼·홈 버튼이 열립니다.';
     } else if (busy) {
@@ -103,8 +136,53 @@ export function initManual(control, { onNote }) {
     }
   }
 
+  clearEstopBtn.onclick = async () => {
+    if (!writable || busy || !estopLatched) return;
+    if (!window.confirm('주변 위험 요소를 모두 제거하셨습니까?\n서버 비상정지(E-STOP) 잠금을 해제합니다.')) {
+      return;
+    }
+    busy = true;
+    renderButtons();
+    try {
+      const r = await fetch('/api/estop/clear', {
+        method: 'POST',
+        headers: control.headers(),
+      });
+      const res = await r.json();
+      const msg = res.message || res.error || (r.ok ? '해제 완료' : '실패');
+      setStatus(msg, !r.ok || !res.ok);
+      onNote?.(msg, !r.ok || !res.ok);
+    } catch (e) {
+      setStatus(`해제 요청 오류: ${e}`, true);
+    } finally {
+      busy = false;
+      renderButtons();
+    }
+  };
+
+  servoOffBtn.onclick = async () => {
+    if (!writable) return;
+    if (!window.confirm('2단계 하드 차단(SS1): 급정지 후 서보 전원을 차단(STATE_SAFE_OFF)합니다.\n외부 스크립트까지 드라이버 단에서 완전히 정지됩니다. 진행할까요?')) {
+      return;
+    }
+    armed = false;
+    renderButtons();
+    try {
+      const r = await fetch('/api/manual/servo_off', {
+        method: 'POST',
+        headers: control.headers(),
+      });
+      const res = await r.json();
+      const msg = res.message || res.error || (r.ok ? '서보 차단 완료' : '실패');
+      setStatus(msg, !r.ok || !res.ok);
+      onNote?.(msg, !r.ok || !res.ok);
+    } catch (e) {
+      setStatus(`서보 차단 요청 오류: ${e}`, true);
+    }
+  };
+
   resetBtn.onclick = () => {
-    if (!window.confirm('충돌·장애물 원인을 확인하고 제거하셨습니까?\n안전정지(SAFE_STOP/SAFE_OFF) 리셋을 전송합니다.')) {
+    if (!window.confirm('충돌·장애물 원인을 확인하고 제거하셨습니까?\n안전정지(SAFE_STOP) 또는 서보 꺼짐(SAFE_OFF) 리셋을 전송합니다.')) {
       return;
     }
     callManual('reset_safety');
@@ -122,14 +200,14 @@ export function initManual(control, { onNote }) {
   };
 
   modeManualBtn.onclick = () => {
-    if (!window.confirm('수동 모드로 바꿉니다.\n로봇 손목의 직접교시 버튼을 누른 채 손으로 끌 수 있고, 그동안 PC 조그·홈은 막힙니다.\n주변에 사람이 다칠 위험이 없는지 확인하셨습니까?')) {
+    if (!window.confirm('직접교시(손 조작) 모드로 바꿉니다.\n로봇 손목의 직접교시 버튼을 누른 채 손으로 끌 수 있고, 그동안 PC 조그·홈은 막힙니다.\n주변에 사람이 다칠 위험이 없는지 확인하셨습니까?')) {
       return;
     }
     callManual('robot_mode', { mode: 'manual' });
   };
 
   modeAutoBtn.onclick = () => {
-    if (!window.confirm('자동 모드로 바꿉니다.\n직접교시 버튼에서 손을 떼고 로봇에서 떨어졌는지 확인하셨습니까?')) {
+    if (!window.confirm('PC 원격제어 모드로 바꿉니다.\n직접교시 버튼에서 손을 떼고 로봇에서 떨어졌는지 확인하셨습니까?')) {
       return;
     }
     callManual('robot_mode', { mode: 'auto' });
@@ -216,11 +294,15 @@ export function initManual(control, { onNote }) {
 
   function update(s) {
     if (!s) return;
-    const prev = [lastState, robotMode, moving].join();
+    const nextLatched = Boolean(s.operation?.estop_latched);
+    const nextOpMode = s.operation?.op_mode || 'manual';
+    const prev = [lastState, robotMode, moving, estopLatched, opMode].join();
     lastState = s.state;
     robotMode = s.info?.mode ?? null;
     moving = Boolean(s.moving);
-    if (prev !== [lastState, robotMode, moving].join()) renderButtons();
+    estopLatched = nextLatched;
+    opMode = nextOpMode;
+    if (prev !== [lastState, robotMode, moving, estopLatched, opMode].join()) renderButtons();
     const pct = s.operation?.speed_pct;
     speedNow.textContent = pct == null ? '미설정' : `${pct}%`;
     if (Array.isArray(s.audit)) renderAudit(s.audit);
