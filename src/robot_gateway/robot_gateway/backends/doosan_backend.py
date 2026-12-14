@@ -19,6 +19,8 @@ DO_OFF = 0
 RG2_CLOSE_DO = 1
 RG2_OPEN_DO = 2
 HOME_JOINTS_DEG = [0.0, 0.0, 90.0, 0.0, 90.0, 0.0]
+# SetRobotMode.srv: 0=ROBOT_MODE_MANUAL(직접교시 가능), 1=ROBOT_MODE_AUTONOMOUS
+ROBOT_MODES = {'manual': 0, 'auto': 1}
 
 
 class DoosanBackend(RobotBackend):
@@ -29,8 +31,9 @@ class DoosanBackend(RobotBackend):
         self.controller = controller
         self.timeout_sec = float(timeout_sec)
 
-        from dsr_msgs2.srv import (MoveJoint, MoveLine, MoveStop, ReleaseComplianceCtrl,
-                                   ReleaseForce, SetCtrlBoxDigitalOutput, SetRobotControl)
+        from dsr_msgs2.srv import (ChangeOperationSpeed, MoveJoint, MoveLine, MoveStop,
+                                   ReleaseComplianceCtrl, ReleaseForce, SetCtrlBoxDigitalOutput,
+                                   SetRobotControl, SetRobotMode)
         self._srvs = {
             'move_stop': (MoveStop, node.create_client(MoveStop, f'{controller}/motion/move_stop')),
             'release_force': (ReleaseForce, node.create_client(ReleaseForce, f'{controller}/force/release_force')),
@@ -42,6 +45,10 @@ class DoosanBackend(RobotBackend):
             'move_joint': (MoveJoint, node.create_client(MoveJoint, f'{controller}/motion/move_joint')),
             'set_do': (SetCtrlBoxDigitalOutput,
                        node.create_client(SetCtrlBoxDigitalOutput, f'{controller}/io/set_ctrl_box_digital_output')),
+            'set_robot_mode': (SetRobotMode,
+                               node.create_client(SetRobotMode, f'{controller}/system/set_robot_mode')),
+            'change_speed': (ChangeOperationSpeed,
+                             node.create_client(ChangeOperationSpeed, f'{controller}/motion/change_operation_speed')),
         }
 
     def _call(self, key, req, timeout=None):
@@ -144,6 +151,21 @@ class DoosanBackend(RobotBackend):
         req.sync_type = 0   # SYNC
         ok, msg = self._call('move_joint', req, timeout=25.0)
         return CommandResult(ok, '홈 위치 복귀 완료' if ok else f'홈 위치 복귀 실패: {msg}')
+
+    def set_robot_mode(self, mode: str) -> CommandResult:
+        srv_cls, _ = self._srvs['set_robot_mode']
+        req = srv_cls.Request()
+        req.robot_mode = ROBOT_MODES[mode]
+        ok, msg = self._call('set_robot_mode', req, timeout=5.0)
+        ko = '수동 (직접교시 가능)' if mode == 'manual' else '자동'
+        return CommandResult(ok, f'{ko} 모드로 전환' if ok else f'{ko} 모드 전환 실패: {msg}')
+
+    def set_speed(self, percent: int) -> CommandResult:
+        srv_cls, _ = self._srvs['change_speed']
+        req = srv_cls.Request()
+        req.speed = int(percent)
+        ok, msg = self._call('change_speed', req, timeout=3.0)
+        return CommandResult(ok, f'운전 속도 {percent}%' if ok else f'운전 속도 변경 실패: {msg}')
 
     def _set_do(self, index, value):
         srv_cls, _ = self._srvs['set_do']

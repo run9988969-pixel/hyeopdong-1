@@ -6,6 +6,9 @@ export function initManual(control, { onNote }) {
   let armed = false;
   let busy = false;
   let lastState = null;
+  let robotMode = null;   // 0=수동(직접교시), 1=자동
+  let moving = false;
+  let speedBusy = false;
 
   const armChk = $('manual-arm');
   const armHint = $('manual-arm-hint');
@@ -19,6 +22,13 @@ export function initManual(control, { onNote }) {
   const openBtn = $('manual-grip-open');
   const closeBtn = $('manual-grip-close');
   const auditList = $('audit-list');
+  const modeNow = $('manual-mode-now');
+  const modeManualBtn = $('manual-mode-manual');
+  const modeAutoBtn = $('manual-mode-auto');
+  const speedIn = $('manual-speed');
+  const speedVal = $('manual-speed-val');
+  const speedApply = $('manual-speed-apply');
+  const speedNow = $('manual-speed-now');
   const jogBtns = Array.from(document.querySelectorAll('[data-jog]'));
 
   function setStatus(msg, isErr = false) {
@@ -37,9 +47,21 @@ export function initManual(control, { onNote }) {
     resetBtn.disabled = !(writable && !busy);
     resetBtn.classList.toggle('danger-pulse', writable && isSafeStopped);
 
-    for (const el of [retractBtn, homeBtn, stepSel, rotSel, velIn, openBtn, closeBtn, ...jogBtns]) {
-      el.disabled = !active;
+    // 수동 모드(직접교시)에서는 PC에서 보내는 이동 명령을 막는다
+    const motionOk = active && robotMode !== 0;
+    for (const el of [retractBtn, homeBtn, stepSel, rotSel, velIn, ...jogBtns]) {
+      el.disabled = !motionOk;
     }
+    for (const el of [openBtn, closeBtn]) el.disabled = !active;
+
+    modeManualBtn.disabled = !(active && robotMode !== 0 && !moving);
+    modeAutoBtn.disabled = !(active && robotMode !== 1);
+    modeManualBtn.classList.toggle('danger-pulse', robotMode === 0);
+    modeNow.textContent = robotMode === 0 ? '수동 (직접교시 가능)' : robotMode === 1 ? '자동' : '확인 중';
+
+    // 감속은 다른 명령 실행 중에도 할 수 있어야 하므로 busy와 무관
+    speedIn.disabled = !writable;
+    speedApply.disabled = !writable || speedBusy;
 
     if (!writable) {
       armHint.textContent = '상단 [제어권 획득] 후 사용할 수 있습니다.';
@@ -99,6 +121,44 @@ export function initManual(control, { onNote }) {
     callManual('move_home', { safe_z: 120.0, vel_j: 25.0 });
   };
 
+  modeManualBtn.onclick = () => {
+    if (!window.confirm('수동 모드로 바꿉니다.\n로봇 손목의 직접교시 버튼을 누른 채 손으로 끌 수 있고, 그동안 PC 조그·홈은 막힙니다.\n주변에 사람이 다칠 위험이 없는지 확인하셨습니까?')) {
+      return;
+    }
+    callManual('robot_mode', { mode: 'manual' });
+  };
+
+  modeAutoBtn.onclick = () => {
+    if (!window.confirm('자동 모드로 바꿉니다.\n직접교시 버튼에서 손을 떼고 로봇에서 떨어졌는지 확인하셨습니까?')) {
+      return;
+    }
+    callManual('robot_mode', { mode: 'auto' });
+  };
+
+  speedIn.oninput = () => { speedVal.textContent = `${speedIn.value}%`; };
+
+  speedApply.onclick = async () => {
+    if (!writable || speedBusy) return;
+    speedBusy = true;
+    renderButtons();
+    try {
+      const r = await fetch('/api/manual/speed', {
+        method: 'POST',
+        headers: control.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ percent: Number(speedIn.value) }),
+      });
+      const res = await r.json();
+      const msg = res.message || res.error || (r.ok ? '완료' : '실패');
+      setStatus(msg, !r.ok || !res.ok);
+      onNote?.(msg, !r.ok || !res.ok);
+    } catch (e) {
+      setStatus(`명령 전송 오류: ${e}`, true);
+    } finally {
+      speedBusy = false;
+      renderButtons();
+    }
+  };
+
   openBtn.onclick = () => callManual('gripper', { action: 'open' });
   closeBtn.onclick = () => callManual('gripper', { action: 'close' });
 
@@ -156,9 +216,13 @@ export function initManual(control, { onNote }) {
 
   function update(s) {
     if (!s) return;
-    const prevState = lastState;
+    const prev = [lastState, robotMode, moving].join();
     lastState = s.state;
-    if (prevState !== lastState) renderButtons();
+    robotMode = s.info?.mode ?? null;
+    moving = Boolean(s.moving);
+    if (prev !== [lastState, robotMode, moving].join()) renderButtons();
+    const pct = s.operation?.speed_pct;
+    speedNow.textContent = pct == null ? '미설정' : `${pct}%`;
     if (Array.isArray(s.audit)) renderAudit(s.audit);
   }
 

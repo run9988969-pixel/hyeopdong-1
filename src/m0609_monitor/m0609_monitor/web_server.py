@@ -144,6 +144,7 @@ class Hub:
         d['rec'] = rec
         d['control'] = self.gate.status()
         d['audit'] = self.cmd.audit_log(15) if self.cmd is not None else []
+        d['operation'] = {'speed_pct': self.cmd.speed_pct if self.cmd is not None else None}
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
             self.seq, self.data = self.seq + 1, data
@@ -367,6 +368,14 @@ class Handler(BaseHTTPRequestHandler):
                         owner=who, current_z=cur_z,
                         safe_z=body.get('safe_z', 120.0), vel_j=body.get('vel_j', 25.0),
                     )
+                    data = {}
+                elif action == 'robot_mode':
+                    moving = bool(self.hub.last is not None and self.hub.last.moving)
+                    cmd_ok, msg = self.hub.cmd.set_robot_mode(
+                        owner=who, mode=body.get('mode', ''), moving=moving)
+                    data = {}
+                elif action == 'speed':
+                    cmd_ok, msg = self.hub.cmd.set_speed(owner=who, percent=body.get('percent'))
                     data = {}
                 elif action == 'gripper':
                     cmd_ok, msg, data = self.hub.cmd.gripper(owner=who, action=body.get('action', 'open'))

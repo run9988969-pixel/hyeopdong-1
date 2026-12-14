@@ -177,6 +177,34 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         st, _ = _http(f'{base}/api/manual/reset_safety', method='POST', body={}, headers=auth_h)
         assert st == 200 and src.estopped is False
 
+        # 운전 속도: 범위 검사 + 스트림에 적용 값 표시
+        st, _ = _http(f'{base}/api/manual/speed', method='POST', body={'percent': 150}, headers=auth_h)
+        assert st == 400
+        st, _ = _http(f'{base}/api/manual/speed', method='POST', body={'percent': 40}, headers=auth_h)
+        assert st == 200
+        hub.tick(send=True)
+        assert json.loads(hub.data)['operation']['speed_pct'] == 40
+
+        # 모드 전환: 데모 로봇이 움직이는 동안은 거부, E-STOP으로 멈춘 뒤에는 수동 전환 허용
+        src.reset_estop()
+        time.sleep(0.15)
+        hub.tick(send=True)
+        assert hub.last.moving is True
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'manual'}, headers=auth_h)
+        assert st == 400
+        _http(f'{base}/api/estop', method='POST', headers=auth_h)
+        time.sleep(0.6)
+        hub.tick(send=True)
+        assert hub.last.moving is False
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'manual'}, headers=auth_h)
+        assert st == 200
+        hub.tick(send=True)
+        assert json.loads(hub.data)['info']['mode'] == 0
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'auto'}, headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'x'}, headers=auth_h)
+        assert st == 400
+
         # 감사 로그 조회 확인
         st, raw = _http(f'{base}/api/audit')
         assert st == 200

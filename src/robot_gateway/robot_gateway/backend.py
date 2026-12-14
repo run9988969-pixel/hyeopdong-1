@@ -59,6 +59,14 @@ class RobotBackend(ABC):
     def gripper(self, action: str) -> CommandResult:
         """그리퍼 제어: action in ('open', 'close')."""
 
+    def set_robot_mode(self, mode: str) -> CommandResult:
+        """로봇 운전 모드 전환: mode in ('manual', 'auto'). 수동 모드에서 직접교시가 가능하다."""
+        return CommandResult(False, f'{self.name} 백엔드는 모드 전환을 지원하지 않습니다')
+
+    def set_speed(self, percent: int) -> CommandResult:
+        """전체 운전 속도 비율(1~100 %) 변경. 동작 중에도 적용된다."""
+        return CommandResult(False, f'{self.name} 백엔드는 속도 변경을 지원하지 않습니다')
+
     def reset_demo_estop(self) -> CommandResult:
         """데모 백엔드 전용 정지 해제 (실기 백엔드에서는 미지원)."""
         return CommandResult(False, '실기 백엔드에서는 지원하지 않습니다')

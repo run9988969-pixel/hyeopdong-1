@@ -10,6 +10,8 @@ MAX_ROT_STEP_DEG = 30.0
 MIN_VEL_MM_S = 5.0
 MAX_VEL_MM_S = 100.0
 MAX_RETRACT_MM = 150.0
+ROBOT_MODES = ('manual', 'auto')
+MIN_SPEED_PCT, MAX_SPEED_PCT = 1, 100
 
 
 class RobotGateway:
@@ -22,6 +24,11 @@ class RobotGateway:
         self._audit_lock = threading.Lock()
         self._audit = deque(maxlen=max_audit)
         self._busy_action = None
+        self._speed_pct = None      # 마지막으로 성공한 운전 속도 (드라이버에 조회 서비스가 없음)
+
+    @property
+    def speed_pct(self):
+        return self._speed_pct
 
     @property
     def busy(self):
@@ -57,6 +64,20 @@ class RobotGateway:
     def reset_demo_estop(self, owner='hmi') -> CommandResult:
         res = self.backend.reset_demo_estop()
         return self._record(owner, 'demo_resume', res)
+
+    def set_speed(self, owner='hmi', percent=100) -> CommandResult:
+        """동작 중에도 감속할 수 있어야 하므로 모션 락을 기다리지 않는다."""
+        try:
+            pct = int(round(float(percent)))
+        except (TypeError, ValueError):
+            return self._record(owner, 'set_speed', CommandResult(False, f'잘못된 속도 값: {percent}'))
+        if not MIN_SPEED_PCT <= pct <= MAX_SPEED_PCT:
+            return self._record(owner, 'set_speed', CommandResult(
+                False, f'운전 속도는 {MIN_SPEED_PCT}~{MAX_SPEED_PCT}% 범위여야 합니다'))
+        res = self.backend.set_speed(pct)
+        if res.ok:
+            self._speed_pct = pct
+        return self._record(owner, 'set_speed', res)
 
     # ---- 직렬 실행 명령 (한 번에 1개만) -----------------------------------
     def _run_serialized(self, owner, action, fn) -> CommandResult:
@@ -103,6 +124,16 @@ class RobotGateway:
             owner, 'move_home',
             lambda: self.backend.move_home(current_z=current_z, safe_z=float(safe_z), vel_j=vel_j),
         )
+
+    def set_robot_mode(self, owner='hmi', mode='auto', moving=False) -> CommandResult:
+        """움직이는 중이거나 다른 명령 실행 중에는 모드를 바꾸지 않는다."""
+        m = str(mode).strip().lower()
+        if m not in ROBOT_MODES:
+            return self._record(owner, 'robot_mode', CommandResult(False, f'지원하지 않는 모드: {mode}'))
+        if moving:
+            return self._record(owner, f'robot_mode:{m}', CommandResult(
+                False, '로봇이 움직이는 중에는 모드를 바꿀 수 없습니다'))
+        return self._run_serialized(owner, f'robot_mode:{m}', lambda: self.backend.set_robot_mode(m))
 
     def gripper(self, owner='hmi', action='open') -> CommandResult:
         act = str(action).strip().lower()
