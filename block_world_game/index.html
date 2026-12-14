@@ -63,9 +63,24 @@ th,td{padding:3px 4px;text-align:right;border-bottom:1px solid var(--line)}th:fi
 #pbInfo .bad{color:#d93025}
 .pbBtns{display:flex;gap:6px;flex-wrap:wrap}.pbBtns button{flex:1 1 auto}
 body.playing #tray,body.playing #side{display:none}
-#fpPad{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:grid;grid-template-columns:repeat(3,52px);gap:6px;z-index:6;touch-action:none;user-select:none;-webkit-user-select:none}
-#fpPad[hidden]{display:none}
-#fpPad button{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);min-height:48px;font-size:18px}
+/* 1인칭: 패널을 숨기고 조준점·블록 칸·이동 버튼만 */
+body.fp #tray,body.fp #side{display:none}
+#cross{position:fixed;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);pointer-events:none;z-index:6}
+#cross::before,#cross::after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
+#cross::before{left:10px;top:0;width:2px;height:22px}#cross::after{top:10px;left:0;height:2px;width:22px}
+#hotbar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;padding:6px;border-radius:14px;background:rgba(15,20,28,.62);z-index:6}
+#hotbar button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:72px;min-height:64px;padding:4px;border:2px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:#fff;font-size:11px}
+#hotbar button[aria-pressed=true]{border-color:#fff;background:rgba(255,255,255,.22)}
+#hotbar button svg{width:38px;height:26px}
+#hotbar kbd{position:absolute;left:4px;top:3px;color:#fff;border-color:rgba(255,255,255,.4)}
+#hotbar .hbc{width:58px}#hotbar .hbc i{display:block;width:26px;height:26px;border-radius:6px;border:2px solid #fff}
+#fpTop{position:fixed;top:12px;right:12px;display:flex;gap:6px;z-index:7}
+#fpTop button{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#fpMsg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);margin-top:56px;max-width:min(440px,90vw);padding:10px 14px;border-radius:12px;background:rgba(15,20,28,.78);color:#fff;font-size:13px;line-height:1.6;text-align:center;pointer-events:none;z-index:6}
+#fpMsg kbd{color:#fff;border-color:rgba(255,255,255,.45)}
+#fpPad{position:fixed;left:14px;bottom:96px;display:grid;grid-template-columns:repeat(3,54px);gap:6px;z-index:6;touch-action:none;user-select:none;-webkit-user-select:none}
+#fpPad button{background:rgba(15,20,28,.55);color:#fff;border-color:rgba(255,255,255,.3);min-height:50px;font-size:18px}
+#cross[hidden],#hotbar[hidden],#fpTop[hidden],#fpMsg[hidden],#fpPad[hidden]{display:none}
 @media(max-width:760px){
   #tray{top:auto;bottom:0;left:0;right:0;width:auto;max-height:42vh;border-radius:14px 14px 0 0}
   #side{width:190px;max-height:40vh;font-size:12px}
@@ -100,8 +115,7 @@ body.playing #tray,body.playing #side{display:none}
     <button id="vTop">위에서</button>
     <button id="vFp" aria-pressed="false" title="1인칭 (F)">1인칭</button>
   </div>
-  <p class="keys" id="fpHelp" hidden>1인칭: 드래그로 둘러보기 · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Q</kbd><kbd>E</kbd> 내려가기/올라가기 · 휠 앞뒤 · <kbd>Shift</kbd> 빠르게</p>
-  <p class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 종류 · <kbd>R</kbd> 회전 · <kbd>D</kbd> 삭제 모드 · <kbd>F</kbd> 1인칭<br><kbd>Shift</kbd>+클릭 삭제 · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd><br>드래그 회전 · 휠 확대 · 우클릭 드래그 이동</p>
+  <p class="keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 종류 · <kbd>R</kbd> 회전 · <kbd>D</kbd> 삭제 모드 · <kbd>F</kbd> 1인칭 (걸어 다니며 쌓기)<br><kbd>Shift</kbd>+클릭 삭제 · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd><br>드래그 회전 · 휠 확대 · 우클릭 드래그 이동</p>
 </section>
 
 <aside id="side" class="card">
@@ -137,8 +151,12 @@ body.playing #tray,body.playing #side{display:none}
   </div>
 </section>
 
+<div id="cross" hidden></div>
+<div id="hotbar" hidden aria-label="블록 칸"></div>
+<div id="fpTop" hidden><button id="fpDelB" aria-pressed="false">삭제 모드</button><button id="fpOut">나가기 (F)</button></div>
+<div id="fpMsg" hidden></div>
 <div id="fpPad" hidden aria-label="1인칭 이동">
-  <button data-k="q" aria-label="내려가기">▼</button><button data-k="w" aria-label="앞으로">↑</button><button data-k="e" aria-label="올라가기">▲</button>
+  <span></span><button data-k="w" aria-label="앞으로">↑</button><button data-k=" " aria-label="점프">⤒</button>
   <button data-k="a" aria-label="왼쪽">←</button><button data-k="s" aria-label="뒤로">↓</button><button data-k="d" aria-label="오른쪽">→</button>
 </div>
 
@@ -470,7 +488,8 @@ function pick(e){
   ndc.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);
   ray.setFromCamera(ndc,camera);
   const list=[plate,...[...meshes.values()].filter(m=>m.visible)];
-  return ray.intersectObjects(list,false)[0]||null;
+  const h=ray.intersectObjects(list,false)[0]||null;
+  return FP&&h&&h.distance>FP_REACH?null:h;
 }
 function hover(e){
   if(PB)return;
@@ -508,15 +527,16 @@ function act(){
   else{const c=cur.c;commit([{t:'add',b:{id:nextId,type:c.type,color:c.color,x:c.x,y:c.y,layer:c.layer,z:c.z,h:c.h,s:c.s,hs:c.hs,rot:c.rot,w:c.w,d:c.d}}])}
 }
 let down=null,lastE=null;
-canvas.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,b:e.button}});
-canvas.addEventListener('pointermove',e=>{lastE=e;if(FP&&down&&down.b===0&&e.buttons&1){fpLook(e);return}if(e.buttons)return;hover(e)});
+canvas.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,b:e.button};if(FP)fpDown(e)});
+canvas.addEventListener('pointermove',e=>{lastE=e;if(FP){FP.mx=e.clientX;if(fpLocked()||e.pointerType==='mouse'||(down&&e.buttons&1))fpLook(e);return}if(e.buttons)return;hover(e)});
 canvas.addEventListener('pointerup',e=>{
+  if(FP){fpUp(e);down=null;return}
   if(down&&down.b===0&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<6){hover(e);act();hover(e)}
   down=null;
 });
-canvas.addEventListener('pointerleave',()=>{if(!PB)hideAll()});
+canvas.addEventListener('pointerleave',()=>{if(FP)FP.mx=null;else if(!PB)hideAll()});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
-const rehover=()=>{if(lastE)hover(lastE)};
+const rehover=()=>{if(FP){fpAim();return}if(lastE)hover(lastE)};
 
 // ── 패널 ──
 const ico={
@@ -533,6 +553,7 @@ function syncUI(){
   $('rotv').textContent=sel.rot+'°';$('rotB').disabled=TYPES[sel.type].rots.length<2;
   $('mPlace').setAttribute('aria-pressed',mode==='place');$('mDel').setAttribute('aria-pressed',mode==='del');
   $('undo').disabled=!undoS.length;$('redo').disabled=!redoS.length;
+  hotbarSync();
 }
 const setType=t=>{sel.type=t;if(!TYPES[t].rots.includes(sel.rot))sel.rot=0;mode='place';syncUI();rehover()};
 const rotate=()=>{const rs=TYPES[sel.type].rots;sel.rot=rs[(rs.indexOf(sel.rot)+1)%rs.length];syncUI();rehover()};
@@ -559,7 +580,7 @@ addEventListener('keydown',e=>{
   else if(k==='shift')rehover();
   else if(k==='f')FP?go('all'):fpEnter();
 });
-addEventListener('keyup',e=>{if(FP)fpKey(e,false);if(e.key==='Shift'&&lastE)hover({clientX:lastE.clientX,clientY:lastE.clientY,shiftKey:false})});
+addEventListener('keyup',e=>{if(FP){fpKey(e,false);return}if(e.key==='Shift'&&lastE)hover({clientX:lastE.clientX,clientY:lastE.clientY,shiftKey:false})});
 
 // 통계
 function stats(){
@@ -739,48 +760,177 @@ $('pbSpd').addEventListener('click',()=>{PB.sp=(PB.sp+1)%SPEEDS.length;$('pbSpd'
 let tw=null;
 const views={all:{p:[420,420,560],t:[0,40,0]},top:{p:[0,1000,1],t:[0,0,0]}};
 function go(k){if(FP)fpExit();const v=views[k];tw={p0:camera.position.clone(),t0:controls.target.clone(),p1:new THREE.Vector3(...v.p),t1:new THREE.Vector3(...v.t),s:matchMedia('(prefers-reduced-motion: reduce)').matches?-1e9:performance.now()}}
-// ── 1인칭 ──
-// 판 위를 걸어 다니듯 보기. 드래그 = 둘러보기, 클릭 = 지금처럼 설치·삭제 (6 px 안쪽 움직임만 클릭으로 봄)
-// 단위 mm. 눈높이 시작 60 mm (2×2 3층 정도), 속도 150 mm/s (Shift 3배)
+// ── 1인칭 (걸어 다니며 쌓기) ──
+// 플레이어가 판 위를 걷고 뛰면서 화면 가운데 조준점으로 블록을 놓음.
+// 마우스는 화면에 고정(포인터 잠금)해서 움직이면 둘러보기. 잠금이 막힌 화면·터치에서는 드래그로 둘러보기.
+// 좌클릭 = 설치(삭제 모드면 삭제), 우클릭 = 삭제, 1·2·3 = 블록 칸, 휠 = 칸 바꾸기, C = 색, R = 회전
+// 단위 mm. 플레이어 키 48 mm(블록 2.5층), 눈 42 mm, 폭 11 mm(한 칸 안), 점프 30 mm(블록 한 층 + 돌기를 넘음)
 let FP=null;
-const FP_SPEED=150,FP_LOOK=.005,FP_ROOM=N*P/2+400;
+const PL_R=5.5,PL_H=48,PL_EYE=42,GRAV=900,JUMP_V=Math.sqrt(2*GRAV*30),WALK=90,RUN=170,FP_LOOK=.0026,FP_REACH=220,FP_ROOM=N*P/2+300,EPS=.01;
 const fpDir=()=>new THREE.Vector3(-Math.sin(FP.yaw)*Math.cos(FP.pitch),Math.sin(FP.pitch),-Math.cos(FP.yaw)*Math.cos(FP.pitch));
+const fpLocked=()=>document.pointerLockElement===canvas;
+const touchy=()=>matchMedia('(pointer: coarse)').matches;
+// 충돌 상자: 판(돌기 포함), 블록(돌기 포함, 지붕은 상자로 단순화)
+const blockTopY=b=>baseZ(b.z)+(TYPES[b.type].roof?SH:H)+STUD_H;
+function solidsNear(x0,x1,z0,z1){
+  const out=[{x0:-N*P/2,x1:N*P/2,z0:-N*P/2,z1:N*P/2,y0:0,y1:PLATE_T+STUD_H}],seen=new Set();
+  const i0=Math.floor(x0/P+N/2),i1=Math.floor(x1/P+N/2),j0=Math.floor(z0/P+N/2),j1=Math.floor(z1/P+N/2);
+  for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++)for(const b of at(i,j))if(!seen.has(b.id)){seen.add(b.id);
+    out.push({x0:cell(b.x),x1:cell(b.x)+b.w*P,z0:cell(b.y),z1:cell(b.y)+b.d*P,y0:baseZ(b.z),y1:blockTopY(b)})}
+  return out;
+}
+const pBox=F=>({x0:F.x-PL_R,x1:F.x+PL_R,z0:F.z-PL_R,z1:F.z+PL_R,y0:F.y,y1:F.y+PL_H});
+const hit=(a,b)=>a.x0<b.x1&&b.x0<a.x1&&a.z0<b.z1&&b.z0<a.z1&&a.y0<b.y1&&b.y0<a.y1;
+const hits=F=>{const pb=pBox(F);return solidsNear(pb.x0,pb.x1,pb.z0,pb.z1).filter(s=>hit(pb,s))};
 function fpEnter(){
-  if(FP)return;tw=null;controls.enabled=false;
-  FP={yaw:0,pitch:-.18,keys:new Set(),fast:false,last:performance.now()};
-  camera.position.set(0,90,N*P/2+220);camera.fov=60;camera.updateProjectionMatrix();
-  $('vFp').setAttribute('aria-pressed','true');$('fpHelp').hidden=false;
-  $('fpPad').hidden=!matchMedia('(pointer: coarse)').matches;
-  canvas.focus();toast('1인칭: 드래그로 둘러보기 · WASD 이동 · Q/E 높이');
+  if(FP)return;if(PB)pbClose();tw=null;controls.enabled=false;closeModal();
+  FP={yaw:0,pitch:-.25,keys:new Set(),F:new THREE.Vector3(0,0,N*P/2+40),vy:0,ground:true,last:performance.now(),aimT:0,skipUp:false,noLock:touchy()};
+  camera.fov=70;camera.near=1;camera.updateProjectionMatrix();
+  document.body.classList.add('fp');for(const id of['cross','hotbar','fpTop'])$(id).hidden=false;
+  $('fpPad').hidden=!touchy();$('vFp').setAttribute('aria-pressed','true');
+  hideAll();hotbarSync();fpMsg();canvas.focus();
 }
 function fpExit(){
   if(!FP)return;
   controls.target.copy(camera.position).addScaledVector(fpDir(),200);
-  FP=null;controls.enabled=true;camera.fov=35;camera.updateProjectionMatrix();
-  $('vFp').setAttribute('aria-pressed','false');$('fpHelp').hidden=true;$('fpPad').hidden=true;
+  FP=null;if(fpLocked())document.exitPointerLock();
+  controls.enabled=true;camera.fov=35;camera.near=5;camera.updateProjectionMatrix();
+  document.body.classList.remove('fp');for(const id of['cross','hotbar','fpTop','fpMsg','fpPad'])$(id).hidden=true;
+  $('vFp').setAttribute('aria-pressed','false');hideAll();
 }
-function fpLook(e){FP.yaw-=e.movementX*FP_LOOK;FP.pitch=Math.max(-1.5,Math.min(1.5,FP.pitch-e.movementY*FP_LOOK))}
-const FP_KEYS=new Set(['w','a','s','d','q','e']);
+function fpMsg(){
+  const m=$('fpMsg');if(!FP){m.hidden=true;return}
+  if(fpLocked()){m.hidden=true;return}
+  m.hidden=false;
+  m.innerHTML=FP.noLock
+    ?'마우스를 움직이면 시선이 따라가요 (화면 양옆 끝에 두면 계속 돌아요) · 클릭 = 설치 · 우클릭 = 삭제<br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 블록 · <kbd>C</kbd> 색 · <kbd>R</kbd> 회전'
+    :'<b>클릭하면 시작</b> (마우스가 화면에 고정돼요 · <kbd>Esc</kbd>로 풀기)<br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>Shift</kbd> 달리기<br>좌클릭 설치 · 우클릭 삭제 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>/휠 블록 · <kbd>C</kbd> 색 · <kbd>R</kbd> 회전 · <kbd>F</kbd> 나가기';
+  clearTimeout(fpMsg.t);if(FP.noLock)fpMsg.t=setTimeout(()=>{$('fpMsg').hidden=true},7000);
+}
+document.addEventListener('pointerlockchange',()=>{if(FP){FP.keys.clear();fpMsg()}});
+document.addEventListener('pointerlockerror',()=>{if(FP){FP.noLock=true;fpMsg();toast('마우스 고정이 막혀 있어요. 드래그로 둘러보세요')}});
+function fpLook(e){FP.yaw-=e.movementX*FP_LOOK;FP.pitch=Math.max(-1.55,Math.min(1.55,FP.pitch-e.movementY*FP_LOOK))}
+function fpDown(e){
+  if(!fpLocked()&&!FP.noLock){
+    FP.skipUp=true;
+    try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{FP&&(FP.noLock=true,fpMsg())})}catch{FP.noLock=true;fpMsg()}
+  }
+}
+function fpUp(e){
+  if(FP.skipUp){FP.skipUp=false;return}
+  if(fpLocked())fpClick(e.button);
+  else if(down&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<6)fpClick(down.b);
+}
+// 조준점(화면 가운데)으로 기존 설치 판정을 그대로 씀
+function fpAim(del){
+  if(!FP)return;const r=canvas.getBoundingClientRect();
+  const cx=r.left+r.width/2,cy=r.top+r.height/2;
+  hover({clientX:cx,clientY:cy,shiftKey:del??mode==='del'});
+  // 내 몸과 겹치는 자리면 놓을 수 없음: 미리보기를 숨기고(화면을 덮지 않게) 이유만 표시
+  if(cur&&!cur.del&&hit(pBox(FP.F),blockBox(cur.c))){
+    ghost.visible=false;showFingers(null);
+    if(cur.ok){cur.ok=false;showTip({clientX:cx,clientY:cy},'내가 서 있는 자리에는 놓을 수 없어요','#d93025')}
+  }
+}
+function blockBox(c){return {x0:cell(c.x),x1:cell(c.x)+c.w*P,z0:cell(c.y),z1:cell(c.y)+c.d*P,y0:baseZ(c.z),y1:baseZ(c.z)+(TYPES[c.type].roof?SH:H)+STUD_H}}
+function fpClick(btn){
+  if(btn!==0&&btn!==2)return;
+  const del=btn===2||mode==='del';fpAim(del);
+  if(!cur)return;
+  if(!cur.ok){if(cur.c)toast(plan0why());return}
+  act();FP.swing=performance.now();fpAim();
+}
+const plan0why=()=>$('tip').textContent||'여기에는 놓을 수 없어요';
+const FP_KEYS=new Set(['w','a','s','d',' ']);
 function fpKey(e,on){
-  FP.fast=e.shiftKey;
+  FP.run=e.shiftKey;
   if(e.ctrlKey||e.metaKey||e.altKey)return false;
-  const k=e.key.toLowerCase();if(!FP_KEYS.has(k))return false;
+  const k=e.key.toLowerCase();
+  if(on&&k==='c'&&!e.repeat){const ks=Object.keys(COLORS);sel.color=ks[(ks.indexOf(sel.color)+1)%ks.length];syncUI();fpAim();e.preventDefault();return true}
+  if(!FP_KEYS.has(k))return false;
+  if(on&&k===' ')FP.jumpAt=performance.now();
   on?FP.keys.add(k):FP.keys.delete(k);e.preventDefault();return true;
 }
-function fpMove(now){
-  const dt=Math.min(.1,(now-FP.last)/1000);FP.last=now;
-  const K=FP.keys,f=(K.has('w')?1:0)-(K.has('s')?1:0),r=(K.has('d')?1:0)-(K.has('a')?1:0),u=(K.has('e')?1:0)-(K.has('q')?1:0);
-  const v=FP_SPEED*(FP.fast?3:1)*dt,p=camera.position;
-  p.x+=(-Math.sin(FP.yaw)*f+Math.cos(FP.yaw)*r)*v;p.z+=(-Math.cos(FP.yaw)*f-Math.sin(FP.yaw)*r)*v;p.y+=u*v;
-  p.x=Math.max(-FP_ROOM,Math.min(FP_ROOM,p.x));p.z=Math.max(-FP_ROOM,Math.min(FP_ROOM,p.z));p.y=Math.max(PLATE_T+STUD_H+4,Math.min(1500,p.y));
-  camera.lookAt(p.clone().add(fpDir()));
+// ── 1인칭 팔: 장난감 인형 팔(소매 + C자 손)이 지금 고른 블록을 들고 있음 ──
+// 장면과 따로 그려서(깊이 초기화 후) 벽에 가까이 가도 팔이 파묻히지 않음. 단위 mm, 카메라 기준 위치
+const armScene=new THREE.Scene();
+armScene.add(new THREE.HemisphereLight(0xffffff,0x8a7a66,.9));
+{const l=new THREE.DirectionalLight(0xfff1dc,1.6);l.position.set(-1,2,1.5);armScene.add(l)}
+armScene.environment=scene.environment;
+const arm=new THREE.Group();armScene.add(arm);
+const armRig=new THREE.Group();arm.add(armRig);
+{
+  const sleeve=new THREE.Mesh(new RoundedBoxGeometry(9,9,30,2,2.2),new THREE.MeshPhysicalMaterial({color:0x2f6fd0,roughness:.35,clearcoat:.4}));
+  sleeve.position.set(0,0,8);armRig.add(sleeve);
+  const cuff=new THREE.Mesh(new THREE.CylinderGeometry(3,3,4,16),new THREE.MeshPhysicalMaterial({color:0xf2c230,roughness:.35,clearcoat:.4}));
+  cuff.rotation.x=Math.PI/2;cuff.position.set(0,0,-9);armRig.add(cuff);
+  // C자 손: 반쯤 열린 고리
+  const hand=new THREE.Mesh(new THREE.TorusGeometry(4.2,1.8,10,20,Math.PI*1.45),new THREE.MeshPhysicalMaterial({color:0xf2c230,roughness:.35,clearcoat:.4}));
+  hand.rotation.set(0,Math.PI/2,Math.PI*.78);hand.position.set(0,0,-14);armRig.add(hand);
 }
-canvas.addEventListener('wheel',e=>{if(!FP)return;e.preventDefault();const d=fpDir();d.y=0;if(d.lengthSq()<1e-6)return;d.normalize();camera.position.addScaledVector(d,-e.deltaY*.25)},{passive:false});
+const held=new THREE.Mesh(blockGeo('2x2',0),mat(COLORS.red.hex));
+held.scale.setScalar(.32);held.position.set(-1,1.5,-20);held.rotation.set(.35,-.5,0);armRig.add(held);
+function armSync(){held.geometry=blockGeo(sel.type,sel.rot);held.material=mat(COLORS[sel.color].hex)}
+function armPose(now){
+  arm.position.copy(camera.position);arm.quaternion.copy(camera.quaternion);
+  const w=FP.walk||0,bx=Math.sin(w/14)*1.1,by=-Math.abs(Math.cos(w/14))*1.0;
+  const sw=FP.swing?Math.max(0,1-(now-FP.swing)/260):0,k=Math.sin(sw*Math.PI);
+  armRig.position.set(19+bx,-17+by-k*2,-40+k*6);
+  armRig.rotation.set(-.18-k*.7,.22,.05);
+}
+function fpMove(now){
+  const dt=Math.min(.05,(now-FP.last)/1000);FP.last=now;
+  const F=FP.F,K=FP.keys;
+  // 블록이 몸 안에 생기면(되돌리기 등) 그 위로 올림
+  {const hs=hits(F);if(hs.length){F.y=Math.max(...hs.map(s=>s.y1))+EPS;FP.vy=0}}
+  const f=(K.has('w')?1:0)-(K.has('s')?1:0),r=(K.has('d')?1:0)-(K.has('a')?1:0);
+  let mx=-Math.sin(FP.yaw)*f+Math.cos(FP.yaw)*r,mz=-Math.cos(FP.yaw)*f-Math.sin(FP.yaw)*r;
+  const len=Math.hypot(mx,mz);if(len>0){mx/=len;mz/=len}
+  const v=(FP.run?RUN:WALK)*dt;
+  // 수평: 축마다 움직이고 부딪히면 되돌림. 5 mm 이하 턱은 그냥 올라섬
+  for(const[ax,d]of[['x',mx*v],['z',mz*v]]){
+    if(!d)continue;F[ax]+=d;
+    for(const s of hits(F)){
+      if(s.y1-F.y<=5&&FP.ground){const G=F.clone();G.y=s.y1+EPS;if(!hits(G).length){F.y=G.y;continue}}
+      const lo=ax==='x'?s.x0:s.z0,hi=ax==='x'?s.x1:s.z1;F[ax]=d>0?lo-PL_R-EPS:hi+PL_R+EPS;
+    }
+  }
+  // 점프·중력
+  // 짧게 눌러도 놓치지 않게 0.15초 안의 누름은 기억했다가 착지하면 점프
+  if(FP.ground&&(K.has(' ')||now-(FP.jumpAt||-1e9)<150)){FP.vy=JUMP_V;FP.ground=false;FP.jumpAt=0}
+  FP.vy-=GRAV*dt;F.y+=FP.vy*dt;FP.ground=false;
+  for(const s of hits(F)){if(FP.vy<=0){F.y=s.y1+EPS;FP.ground=true}else F.y=s.y0-PL_H-EPS;FP.vy=0}
+  if(F.y<=0){F.y=0;FP.vy=0;FP.ground=true}
+  F.x=Math.max(-FP_ROOM,Math.min(FP_ROOM,F.x));F.z=Math.max(-FP_ROOM,Math.min(FP_ROOM,F.z));
+  camera.position.set(F.x,F.y+PL_EYE,F.z);
+  // 마우스가 화면 양옆 끝(6%)에 있으면 그쪽으로 계속 돎 (마우스 고정이 안 될 때)
+  if(!fpLocked()&&FP.mx!=null){
+    const r=canvas.getBoundingClientRect(),e=r.width*.06,l=(r.left+e-FP.mx)/e,rt=(FP.mx-(r.right-e))/e;
+    if(l>0)FP.yaw+=Math.min(1,l)*1.8*dt;else if(rt>0)FP.yaw-=Math.min(1,rt)*1.8*dt;
+  }
+  camera.lookAt(camera.position.clone().add(fpDir()));
+  FP.walk=(FP.walk||0)+(FP.ground&&len>0?(FP.run?RUN:WALK)*dt:0);
+  if(now-FP.aimT>90){FP.aimT=now;fpAim()}
+}
+canvas.addEventListener('wheel',e=>{if(!FP)return;e.preventDefault();const ks=Object.keys(TYPES),i=ks.indexOf(sel.type);setType(ks[(i+(e.deltaY>0?1:ks.length-1))%ks.length])},{passive:false});
 addEventListener('blur',()=>{if(FP)FP.keys.clear()});
 $('vFp').addEventListener('click',()=>FP?go('all'):fpEnter());
+$('fpOut').addEventListener('click',()=>go('all'));
+$('fpDelB').addEventListener('click',()=>{setMode(mode==='del'?'place':'del')});
+// 블록 칸 (1·2·3)
+$('hotbar').innerHTML=Object.entries(TYPES).map(([k,t],i)=>`<button data-t="${k}" aria-pressed="false"><kbd>${i+1}</kbd>${ico[k]}<span>${t.name}</span></button>`).join('')+'<button class="hbc" id="hbC" title="색 바꾸기 (C)"><i></i><span>C 색</span></button>';
+$('hotbar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='hbC'){const ks=Object.keys(COLORS);sel.color=ks[(ks.indexOf(sel.color)+1)%ks.length];syncUI();fpAim()}else setType(b.dataset.t)});
+function hotbarSync(){
+  const hb=$('hotbar');if(!hb)return;const c=COLORS[sel.color].css;
+  for(const b of hb.querySelectorAll('button[data-t]')){b.setAttribute('aria-pressed',b.dataset.t===sel.type);b.style.color=c;b.querySelector('span').style.color='#fff';
+    b.title=TYPES[b.dataset.t].name+(b.dataset.t===sel.type&&TYPES[sel.type].rots.length>1?` · ${sel.rot}°`:'')}
+  const i=hb.querySelector('#hbC i');if(i)i.style.background=c;
+  if(typeof armSync==='function')armSync();
+  const d=$('fpDelB');if(d)d.setAttribute('aria-pressed',mode==='del');
+}
 for(const b of $('fpPad').querySelectorAll('button')){
   const k=b.dataset.k,off=()=>FP&&FP.keys.delete(k);
-  b.addEventListener('pointerdown',e=>{e.preventDefault();FP&&FP.keys.add(k)});
+  b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(!FP)return;FP.keys.add(k);if(k===' ')FP.jumpAt=performance.now()});
   for(const ev of['pointerup','pointerleave','pointercancel'])b.addEventListener(ev,off);
 }
 $('vAll').addEventListener('click',()=>go('all'));$('vTop').addEventListener('click',()=>go('top'));
@@ -794,6 +944,7 @@ renderer.setAnimationLoop(now=>{
   if(PB&&PB.anim){const a=PB.anim,m=meshes.get(a.id),t=Math.min(1,(now-a.s)/DROP_MS),dy=(1-ease(t))*DROP_MM;
     if(m)m.position.y=a.y+dy;for(const f of fingers)if(f.visible)f.position.y=f.userData.y0+dy;if(t>=1)PB.anim=null}
   FP?fpMove(now):controls.update();renderer.render(scene,camera);
+  if(FP){armPose(now);renderer.autoClear=false;renderer.clearDepth();renderer.render(armScene,camera);renderer.autoClear=true}
 });
 
 // 불러오기 (이 브라우저에 임시 저장된 건축물)
