@@ -22,7 +22,7 @@
 
 | 파일 | 역할 | Git 추적 |
 | :--- | :--- | :---: |
-| `common.env` | 팀 공통 기본값 (`DOMAIN_ID`, `SERVER_IP`, `PORT`, `SERVER_ID`, `ROBOT_IP`, `ws_dsr`/`venv` 경로) | O |
+| `common.env` | 팀 공통 기본값 (`DOMAIN_ID`, `SERVER_IP`, `PORT`, `SERVER_ID`, `ROBOT_IP`, `ws_dsr` 경로) | O |
 | `local.env` | 내 PC 전용 오버라이드 설정 (필요 시 직접 생성) | X (`.gitignore`) |
 | `_lib.sh` | 내부 공통 함수 (옵션 파싱, Wi-Fi 자동 탐지, XML 생성 등 — 직접 실행 X) | O |
 | `run_discovery_server.sh` | **[메인 PC 터미널 1]** FastDDS Discovery Server 실행 | O |
@@ -57,7 +57,7 @@ ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 p
   - `ROS_DISCOVERY_SERVER` (`<자동탐지_Wi-Fi_IP>:<PORT>`, `server-id`만큼 앞 `;` 자동 패딩)
   - `ROS_SUPER_CLIENT=TRUE`, `ROS_LOCALHOST_ONLY` 해제
   - `FASTRTPS_DEFAULT_PROFILES_FILE=/tmp/fastdds_hyeopdong_server_<Wi-Fi_IP>.xml` (`127.0.0.1` + 본인 Wi-Fi IP만 허용 → 유선/Docker/Tailscale 제외)
-  - `rokey_venv` + `/opt/ros/jazzy` + `ws_dsr` + `dsr_common2/imp` `PYTHONPATH` 로드 (`--no-dsr`로 생략 가능)
+  - `/opt/ros/jazzy` + `ws_dsr` + `dsr_common2/imp` `PYTHONPATH` 로드 (`--no-dsr`로 생략 가능)
 
 ---
 
@@ -86,7 +86,7 @@ ros2 run rokey pick_place
   - `ROS_SUPER_CLIENT=TRUE`, `ROS_LOCALHOST_ONLY` 해제
   - `ip route get <메인PC_IP>`로 **메인 PC로 나가는 내 노트북 Wi-Fi IP 자동 탐지**
   - `FASTRTPS_DEFAULT_PROFILES_FILE=/tmp/fastdds_hyeopdong_client_<내_Wi-Fi_IP>.xml` (`127.0.0.1` + 내 Wi-Fi IP만 허용)
-  - `rokey_venv` + `/opt/ros/jazzy` + `ws_dsr` 로드 (`--no-dsr`로 생략 가능)
+  - `/opt/ros/jazzy` + `ws_dsr` 로드 (`--no-dsr`로 생략 가능)
   - 메인 PC `ping` 도달 여부 자동 점검 (`--no-ping`으로 생략 가능)
 
 ---
@@ -101,7 +101,7 @@ bash settings/net/run_discovery_server.sh --ip 172.24.1.204 --port 11811 --serve
 source settings/net/env_server.sh --ip 172.24.1.204 --domain 55 --server-id 4
 source settings/net/env_client.sh --ip 172.24.1.204 --domain 55 --server-id 4
 ```
-- 주요 옵션: `--ip`, `--port`, `--domain`, `--server-id`, `--local-ip`, `--ws-dsr`, `--venv`, `--no-ping`, `--no-dsr`, `--help`
+- 주요 옵션: `--ip`, `--port`, `--domain`, `--server-id`, `--local-ip`, `--ws-dsr`, `--no-ping`, `--no-dsr`, `--help`
 
 ### 방법 B. `settings/net/local.env`에 내 PC 기본값 고정 (Git 미추적)
 ```bash

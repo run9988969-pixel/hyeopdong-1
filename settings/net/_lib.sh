@@ -10,9 +10,8 @@ _hyeopdong_print_usage() {
   --server-id <ID>     FastDDS Discovery Server ID, 0 이상 정수 (기본: ${HYEOPDONG_SERVER_ID})
   --local-ip <IP>      (클라이언트/서버) 바인딩할 내 PC IP 수동 지정
   --ws-dsr <PATH>      ws_dsr 워크스페이스 경로 (기본: ${HYEOPDONG_WS_DSR})
-  --venv <PATH>        Python venv 경로 (기본: ${HYEOPDONG_VENV})
   --no-ping            (클라이언트) 서버 ping 점검 생략
-  --no-dsr             ws_dsr / venv 로드 생략 (DDS 환경변수만 설정)
+  --no-dsr             ws_dsr 로드 생략 (DDS 환경변수만 설정)
   -h, --help           도움말 출력
 EOF
 }
@@ -54,8 +53,6 @@ _hyeopdong_load_config() {
         HYEOPDONG_LOCAL_IP="$2"; shift 2 ;;
       --ws-dsr)
         HYEOPDONG_WS_DSR="$2"; shift 2 ;;
-      --venv)
-        HYEOPDONG_VENV="$2"; shift 2 ;;
       --no-ping)
         HYEOPDONG_NO_PING=1; shift ;;
       --no-dsr)
@@ -146,10 +143,6 @@ EOF
 _hyeopdong_load_dsr() {
   if [ "${HYEOPDONG_NO_DSR}" -eq 1 ]; then
     return 0
-  fi
-  if [ -f "${HYEOPDONG_VENV}/bin/activate" ]; then
-    # shellcheck disable=SC1091
-    source "${HYEOPDONG_VENV}/bin/activate"
   fi
   if [ -f /opt/ros/jazzy/setup.bash ]; then
     # shellcheck disable=SC1091
