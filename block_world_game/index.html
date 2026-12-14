@@ -528,13 +528,13 @@ function act(){
 }
 let down=null,lastE=null;
 canvas.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,b:e.button};if(FP)fpDown(e)});
-canvas.addEventListener('pointermove',e=>{lastE=e;if(FP){if(fpLocked()||(down&&e.buttons&1))fpLook(e);return}if(e.buttons)return;hover(e)});
+canvas.addEventListener('pointermove',e=>{lastE=e;if(FP){FP.mx=e.clientX;if(fpLocked()||e.pointerType==='mouse'||(down&&e.buttons&1))fpLook(e);return}if(e.buttons)return;hover(e)});
 canvas.addEventListener('pointerup',e=>{
   if(FP){fpUp(e);down=null;return}
   if(down&&down.b===0&&Math.hypot(e.clientX-down.x,e.clientY-down.y)<6){hover(e);act();hover(e)}
   down=null;
 });
-canvas.addEventListener('pointerleave',()=>{if(!PB&&!FP)hideAll()});
+canvas.addEventListener('pointerleave',()=>{if(FP)FP.mx=null;else if(!PB)hideAll()});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 const rehover=()=>{if(FP){fpAim();return}if(lastE)hover(lastE)};
 
@@ -803,7 +803,7 @@ function fpMsg(){
   if(fpLocked()){m.hidden=true;return}
   m.hidden=false;
   m.innerHTML=FP.noLock
-    ?'드래그로 둘러보기 · 탭/클릭 = 설치 · 우클릭 = 삭제<br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 블록 · <kbd>C</kbd> 색 · <kbd>R</kbd> 회전'
+    ?'마우스를 움직이면 시선이 따라가요 (화면 양옆 끝에 두면 계속 돌아요) · 클릭 = 설치 · 우클릭 = 삭제<br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 블록 · <kbd>C</kbd> 색 · <kbd>R</kbd> 회전'
     :'<b>클릭하면 시작</b> (마우스가 화면에 고정돼요 · <kbd>Esc</kbd>로 풀기)<br><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>Shift</kbd> 달리기<br>좌클릭 설치 · 우클릭 삭제 · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>/휠 블록 · <kbd>C</kbd> 색 · <kbd>R</kbd> 회전 · <kbd>F</kbd> 나가기';
   clearTimeout(fpMsg.t);if(FP.noLock)fpMsg.t=setTimeout(()=>{$('fpMsg').hidden=true},7000);
 }
@@ -838,7 +838,7 @@ function fpClick(btn){
   const del=btn===2||mode==='del';fpAim(del);
   if(!cur)return;
   if(!cur.ok){if(cur.c)toast(plan0why());return}
-  act();fpAim();
+  act();FP.swing=performance.now();fpAim();
 }
 const plan0why=()=>$('tip').textContent||'여기에는 놓을 수 없어요';
 const FP_KEYS=new Set(['w','a','s','d',' ']);
@@ -850,6 +850,33 @@ function fpKey(e,on){
   if(!FP_KEYS.has(k))return false;
   if(on&&k===' ')FP.jumpAt=performance.now();
   on?FP.keys.add(k):FP.keys.delete(k);e.preventDefault();return true;
+}
+// ── 1인칭 팔: 장난감 인형 팔(소매 + C자 손)이 지금 고른 블록을 들고 있음 ──
+// 장면과 따로 그려서(깊이 초기화 후) 벽에 가까이 가도 팔이 파묻히지 않음. 단위 mm, 카메라 기준 위치
+const armScene=new THREE.Scene();
+armScene.add(new THREE.HemisphereLight(0xffffff,0x8a7a66,.9));
+{const l=new THREE.DirectionalLight(0xfff1dc,1.6);l.position.set(-1,2,1.5);armScene.add(l)}
+armScene.environment=scene.environment;
+const arm=new THREE.Group();armScene.add(arm);
+const armRig=new THREE.Group();arm.add(armRig);
+{
+  const sleeve=new THREE.Mesh(new RoundedBoxGeometry(9,9,30,2,2.2),new THREE.MeshPhysicalMaterial({color:0x2f6fd0,roughness:.35,clearcoat:.4}));
+  sleeve.position.set(0,0,8);armRig.add(sleeve);
+  const cuff=new THREE.Mesh(new THREE.CylinderGeometry(3,3,4,16),new THREE.MeshPhysicalMaterial({color:0xf2c230,roughness:.35,clearcoat:.4}));
+  cuff.rotation.x=Math.PI/2;cuff.position.set(0,0,-9);armRig.add(cuff);
+  // C자 손: 반쯤 열린 고리
+  const hand=new THREE.Mesh(new THREE.TorusGeometry(4.2,1.8,10,20,Math.PI*1.45),new THREE.MeshPhysicalMaterial({color:0xf2c230,roughness:.35,clearcoat:.4}));
+  hand.rotation.set(0,Math.PI/2,Math.PI*.78);hand.position.set(0,0,-14);armRig.add(hand);
+}
+const held=new THREE.Mesh(blockGeo('2x2',0),mat(COLORS.red.hex));
+held.scale.setScalar(.32);held.position.set(-1,1.5,-20);held.rotation.set(.35,-.5,0);armRig.add(held);
+function armSync(){held.geometry=blockGeo(sel.type,sel.rot);held.material=mat(COLORS[sel.color].hex)}
+function armPose(now){
+  arm.position.copy(camera.position);arm.quaternion.copy(camera.quaternion);
+  const w=FP.walk||0,bx=Math.sin(w/14)*1.1,by=-Math.abs(Math.cos(w/14))*1.0;
+  const sw=FP.swing?Math.max(0,1-(now-FP.swing)/260):0,k=Math.sin(sw*Math.PI);
+  armRig.position.set(19+bx,-17+by-k*2,-40+k*6);
+  armRig.rotation.set(-.18-k*.7,.22,.05);
 }
 function fpMove(now){
   const dt=Math.min(.05,(now-FP.last)/1000);FP.last=now;
@@ -876,7 +903,13 @@ function fpMove(now){
   if(F.y<=0){F.y=0;FP.vy=0;FP.ground=true}
   F.x=Math.max(-FP_ROOM,Math.min(FP_ROOM,F.x));F.z=Math.max(-FP_ROOM,Math.min(FP_ROOM,F.z));
   camera.position.set(F.x,F.y+PL_EYE,F.z);
+  // 마우스가 화면 양옆 끝(6%)에 있으면 그쪽으로 계속 돎 (마우스 고정이 안 될 때)
+  if(!fpLocked()&&FP.mx!=null){
+    const r=canvas.getBoundingClientRect(),e=r.width*.06,l=(r.left+e-FP.mx)/e,rt=(FP.mx-(r.right-e))/e;
+    if(l>0)FP.yaw+=Math.min(1,l)*1.8*dt;else if(rt>0)FP.yaw-=Math.min(1,rt)*1.8*dt;
+  }
   camera.lookAt(camera.position.clone().add(fpDir()));
+  FP.walk=(FP.walk||0)+(FP.ground&&len>0?(FP.run?RUN:WALK)*dt:0);
   if(now-FP.aimT>90){FP.aimT=now;fpAim()}
 }
 canvas.addEventListener('wheel',e=>{if(!FP)return;e.preventDefault();const ks=Object.keys(TYPES),i=ks.indexOf(sel.type);setType(ks[(i+(e.deltaY>0?1:ks.length-1))%ks.length])},{passive:false});
@@ -892,6 +925,7 @@ function hotbarSync(){
   for(const b of hb.querySelectorAll('button[data-t]')){b.setAttribute('aria-pressed',b.dataset.t===sel.type);b.style.color=c;b.querySelector('span').style.color='#fff';
     b.title=TYPES[b.dataset.t].name+(b.dataset.t===sel.type&&TYPES[sel.type].rots.length>1?` · ${sel.rot}°`:'')}
   const i=hb.querySelector('#hbC i');if(i)i.style.background=c;
+  if(typeof armSync==='function')armSync();
   const d=$('fpDelB');if(d)d.setAttribute('aria-pressed',mode==='del');
 }
 for(const b of $('fpPad').querySelectorAll('button')){
@@ -910,6 +944,7 @@ renderer.setAnimationLoop(now=>{
   if(PB&&PB.anim){const a=PB.anim,m=meshes.get(a.id),t=Math.min(1,(now-a.s)/DROP_MS),dy=(1-ease(t))*DROP_MM;
     if(m)m.position.y=a.y+dy;for(const f of fingers)if(f.visible)f.position.y=f.userData.y0+dy;if(t>=1)PB.anim=null}
   FP?fpMove(now):controls.update();renderer.render(scene,camera);
+  if(FP){armPose(now);renderer.autoClear=false;renderer.clearDepth();renderer.render(armScene,camera);renderer.autoClear=true}
 });
 
 // 불러오기 (이 브라우저에 임시 저장된 건축물)
