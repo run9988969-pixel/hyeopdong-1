@@ -1,0 +1,12 @@
+## 결함 주입 1: 움직이는 중 모드 전환 차단 제거
+FAILED test/test_gateway.py::test_gateway_robot_mode_and_speed
+1 failed, 4 passed in 0.04s
+## 결함 주입 2: 속도 범위 검사 제거
+FAILED test/test_gateway.py::test_gateway_robot_mode_and_speed
+1 failed, 4 passed in 0.04s
+## 결함 주입 3: 모드 전환을 모션 락 없이 실행
+FAILED test/test_gateway.py::test_gateway_speed_not_blocked_by_running_motion
+1 failed, 4 passed in 0.04s
+## 원복 후
+gateway.py 원본과 동일
+5 passed in 0.02s

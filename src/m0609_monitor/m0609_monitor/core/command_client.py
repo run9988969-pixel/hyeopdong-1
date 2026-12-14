@@ -76,3 +76,15 @@ class CommandClient:
     def gripper(self, owner=None, action='open'):
         res = self.gateway.gripper(owner=owner or self.owner_id, action=action)
         return res.ok, res.message, res.data
+
+    def set_robot_mode(self, owner=None, mode='auto', moving=False):
+        res = self.gateway.set_robot_mode(owner=owner or self.owner_id, mode=mode, moving=moving)
+        return res.ok, res.message
+
+    def set_speed(self, owner=None, percent=100):
+        res = self.gateway.set_speed(owner=owner or self.owner_id, percent=percent)
+        return res.ok, res.message
+
+    @property
+    def speed_pct(self):
+        return self.gateway.speed_pct

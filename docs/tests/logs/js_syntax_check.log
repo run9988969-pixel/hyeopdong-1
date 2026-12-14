@@ -1,0 +1,6 @@
+# 실행: 2026-12-14 10:32:54 · gjs gjs 1.80.2 · 검사 스크립트 docs/tests/logs/js_syntax_check.gjs.js
+app.js: syntax OK
+scene.js: syntax OK
+panels/control.js: syntax OK
+panels/manual.js: syntax OK
+panels/teach.js: syntax OK

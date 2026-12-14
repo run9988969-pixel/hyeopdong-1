@@ -10,6 +10,8 @@ class MockBackend(RobotBackend):
         self.gripper_state = 'open'
         self.pose = [367.3, 3.8, 214.1, 142.4, 180.0, 172.8]
         self.safety_stopped = False
+        self.mode = 'auto'
+        self.speed = 100
 
     def estop(self) -> CommandResult:
         self.safety_stopped = True
@@ -54,6 +56,18 @@ class MockBackend(RobotBackend):
             pre = f'Z {current_z:.0f}→{safe_z:.0f}mm 안전 후퇴 후 '
         self.pose = [367.3, 3.8, 214.1, 142.4, 180.0, 172.8]
         return CommandResult(True, f'{pre}홈 위치 이동 완료 (Mock, {vel_j:.0f} deg/s)')
+
+    def set_robot_mode(self, mode: str) -> CommandResult:
+        self.mode = mode
+        store = getattr(self.demo_source, 'store', None)
+        if store is not None and hasattr(store, 'on_info'):
+            store.on_info(mode=0 if mode == 'manual' else 1)
+        ko = '수동 (직접교시 가능)' if mode == 'manual' else '자동'
+        return CommandResult(True, f'{ko} 모드로 전환 (Mock)')
+
+    def set_speed(self, percent: int) -> CommandResult:
+        self.speed = int(percent)
+        return CommandResult(True, f'운전 속도 {self.speed}% (Mock)')
 
     def gripper(self, action: str) -> CommandResult:
         self.gripper_state = action

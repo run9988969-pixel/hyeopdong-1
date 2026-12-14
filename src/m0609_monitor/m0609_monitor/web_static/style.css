@@ -123,3 +123,5 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 
 @media(max-width:1100px){.workspace{grid-template-columns:1fr}.view-col{min-height:360px}#scene{height:44vh;min-height:280px;flex:none}.dual-row{grid-template-columns:1fr}}
 @media(max-width:640px){.workspace{padding:8px}.split{grid-template-columns:1fr}.jog-grid{grid-template-columns:repeat(2,1fr)}.right{margin-left:0;width:100%;justify-content:space-between}button{min-height:38px}}
+.speed-row{align-items:center}
+.speed-row input[type=range]{flex:1;min-width:160px}

@@ -94,6 +94,25 @@
 
         <div class="manual-block">
           <div class="teach-subhead">
+            <strong>운전 모드 · 속도</strong>
+            <small>현재 모드: <b id="manual-mode-now">–</b></small>
+          </div>
+          <div class="manual-btn-row">
+            <button id="manual-mode-manual" disabled>수동 모드 (직접교시)</button>
+            <button id="manual-mode-auto" disabled>자동 모드</button>
+          </div>
+          <small id="manual-mode-hint" class="teach-status">수동 모드에서는 로봇 손목의 직접교시 버튼으로 손으로 끌 수 있습니다. 조그·홈은 자동 모드에서 사용합니다.</small>
+          <div class="manual-btn-row speed-row">
+            <label for="manual-speed">운전 속도</label>
+            <input id="manual-speed" type="range" min="1" max="100" step="1" value="100" disabled>
+            <b id="manual-speed-val">100%</b>
+            <button id="manual-speed-apply" disabled>적용</button>
+            <small>적용된 값: <span id="manual-speed-now">미설정</span></small>
+          </div>
+        </div>
+
+        <div class="manual-block">
+          <div class="teach-subhead">
             <strong>스텝 조그 (Base 좌표계 · 1클릭 1스텝)</strong>
             <div class="teach-actions">
               <label>직선

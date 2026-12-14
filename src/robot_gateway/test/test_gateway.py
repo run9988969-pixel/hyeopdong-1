@@ -83,3 +83,64 @@ def test_gateway_estop_bypasses_motion_lock():
 
     release_move.set()
     t.join(timeout=2.0)
+
+
+def test_gateway_robot_mode_and_speed():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # 모드 전환: 잘못된 값, 움직이는 중에는 거부
+    assert gw.set_robot_mode(owner='kyo', mode='turbo').ok is False
+    assert gw.set_robot_mode(owner='kyo', mode='manual', moving=True).ok is False
+    assert backend.mode == 'auto'
+    assert gw.set_robot_mode(owner='kyo', mode='manual').ok is True
+    assert backend.mode == 'manual'
+    assert gw.set_robot_mode(owner='kyo', mode='AUTO').ok is True
+    assert backend.mode == 'auto'
+
+    # 속도: 범위 밖·숫자 아님은 거부하고 마지막 성공 값만 기억
+    assert gw.speed_pct is None
+    assert gw.set_speed(owner='kyo', percent=0).ok is False
+    assert gw.set_speed(owner='kyo', percent=101).ok is False
+    assert gw.set_speed(owner='kyo', percent='fast').ok is False
+    assert gw.speed_pct is None
+    assert gw.set_speed(owner='kyo', percent=30).ok is True
+    assert gw.speed_pct == 30 and backend.speed == 30
+    assert gw.audit_log(limit=1)[0]['action'] == 'set_speed'
+
+
+def test_gateway_speed_not_blocked_by_running_motion():
+    started = threading.Event()
+    release_move = threading.Event()
+
+    class SlowBackend(MockBackend):
+        def step_jog(self, *a, **k):
+            started.set()
+            release_move.wait(2)
+            return CommandResult(True, 'jog done')
+
+    gw = RobotGateway(SlowBackend())
+    t = threading.Thread(target=lambda: gw.step_jog(owner='a', dx=5.0))
+    t.start()
+    assert started.wait(1)
+    # 동작 중: 감속은 바로 적용, 모드 전환은 거부
+    assert gw.set_speed(owner='b', percent=20).ok is True
+    assert gw.set_robot_mode(owner='b', mode='manual').ok is False
+    release_move.set()
+    t.join(2)
+
+
+def test_base_backend_reports_unsupported():
+    class Minimal(RobotBackend):
+        name = 'minimal'
+        def estop(self): return CommandResult(True, '')
+        def reset_safety(self, robot_state=None): return CommandResult(True, '')
+        def step_jog(self, *a, **k): return CommandResult(True, '')
+        def retract_z(self, *a, **k): return CommandResult(True, '')
+        def move_home(self, *a, **k): return CommandResult(True, '')
+        def gripper(self, action): return CommandResult(True, '')
+
+    gw = RobotGateway(Minimal())
+    assert gw.set_robot_mode(mode='manual').ok is False
+    assert gw.set_speed(percent=50).ok is False
+    assert gw.speed_pct is None
