@@ -71,6 +71,23 @@ class RobotBackend(ABC):
         """전체 운전 속도 비율(1~100 %) 변경. 동작 중에도 적용된다."""
         return CommandResult(False, f'{self.name} 백엔드는 속도 변경을 지원하지 않습니다')
 
+    def move_line(self, pos, vel=60.0, acc=80.0, coord_ref='base', mode='abs', user_coord_id=None) -> CommandResult:
+        """범용 직선 이동(6축 [X,Y,Z,A,B,C], mm/deg). coord_ref: base|tool|user, mode: abs|rel."""
+        return CommandResult(False, f'{self.name} 백엔드는 move_line을 지원하지 않습니다')
+
+    def move_joint(self, pos_deg, vel=30.0, acc=40.0, mode='abs') -> CommandResult:
+        """범용 관절 이동(6축 [J1..J6], deg). mode: abs|rel."""
+        return CommandResult(False, f'{self.name} 백엔드는 move_joint를 지원하지 않습니다')
+
+    def move_joint_path(self, waypoints_deg, vel=30.0, acc=40.0) -> CommandResult:
+        """관절 웨이포인트 배열 실행(MoveIt·RRT·커스텀 궤적 공통 실행용)."""
+        return CommandResult(False, f'{self.name} 백엔드는 move_joint_path를 지원하지 않습니다')
+
+    def force_control(self, enable=True, f_target=None, f_dir=None, stiffness=None,
+                      coord_ref='base', user_coord_id=None, mod=0) -> CommandResult:
+        """순응·힘제어 시작(enable=True) 및 해제(enable=False)."""
+        return CommandResult(False, f'{self.name} 백엔드는 force_control을 지원하지 않습니다')
+
     def reset_demo_estop(self) -> CommandResult:
         """데모 백엔드 전용 정지 해제 (실기 백엔드에서는 미지원)."""
         return CommandResult(False, '실기 백엔드에서는 지원하지 않습니다')

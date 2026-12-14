@@ -284,3 +284,55 @@ def test_store_comm_metrics_exact(robot):
     assert s.comm['loss_pct'] == 50.0
     assert s.comm['poll_count'] == 4
     assert s.comm['rtt_history'] == [10.0, 20.0]
+
+
+def test_http_gateway_client_auto_session_and_estop_abort(tmp_path, robot):
+    from robot_gateway import GatewayClient, GatewayLockedError
+
+    st_path = tmp_path / 'station.yaml'
+    cfg = {**config.DEFAULTS, 'station_config': str(st_path), 'log_dir': str(tmp_path / 'logs')}
+    store = Store(robot, cfg, demo=True)
+    src = DemoSource(store, cfg)
+    cmd = CommandClient(src, cfg)
+    gate = ControlGate(enabled=True, pin='5678', admin_pin='95678', allow_local_auto=False)
+    hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
+    Handler.hub = hub
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    base = f'http://127.0.0.1:{server.server_address[1]}'
+
+    src.start()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        time.sleep(0.05)
+        hub.tick(send=True)
+        cli = GatewayClient(base, pin='5678', operator='team_a')
+
+        # 제어권 없이도 상태·station 조회 가능
+        st = cli.get_state()
+        assert st['connected'] is True and 'posx' in st and 'operation' in st
+        station = cli.get_station()
+        assert station['data']['version'] == 2
+
+        # AUTO 세션: MoveIt 궤적 + move_line + 힘제어 + 그리퍼 실행, HMI 수동 조그는 AUTO 중 423 차단
+        with cli.auto_session('pick_test'):
+            assert cli.move_line([310, -20, 150, 0, 180, 0], vel=50, coord_ref='base').ok is True
+            assert cli.move_joint([0, 0, 90, 0, 90, 0]).ok is True
+            assert cli.move_joint_path([[0, 0, 90, 0, 90, 0], [10, 0, 85, 0, 90, 5]]).ok is True
+            assert cli.force_control(enable=True, f_target=[0, 0, -10, 0, 0, 0], f_dir=[0, 0, 1, 0, 0, 0]).ok is True
+            assert cli.gripper('close').ok is True
+            assert cli.force_control(enable=False).ok is True
+
+            # E-STOP 발동 → 다음 명령에서 즉시 GatewayLockedError(423) 발생!
+            assert cli.estop().ok is True
+            with pytest.raises(GatewayLockedError) as exc_info:
+                cli.move_line([320, 0, 150, 0, 180, 0])
+            assert exc_info.value.status_code == 423
+
+        # 세션 종료 시 제어권·AUTO Lease 자동 정리 확인
+        assert cli.token is None
+        assert cmd.gateway.op_mode == 'manual'
+    finally:
+        hub.close()
+        server.shutdown()
+        server.server_close()
+        src.stop()

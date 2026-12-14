@@ -10,8 +10,15 @@ MAX_ROT_STEP_DEG = 30.0
 MIN_VEL_MM_S = 5.0
 MAX_VEL_MM_S = 100.0
 MAX_RETRACT_MM = 150.0
+MAX_PRIM_LIN_VEL = 250.0
+MAX_PRIM_LIN_ACC = 500.0
+MAX_PRIM_JNT_VEL = 120.0
+MAX_PRIM_JNT_ACC = 200.0
+MAX_WAYPOINTS = 100
 ROBOT_MODES = ('manual', 'auto')
 COORD_REFS = ('base', 'tool')
+PRIM_COORD_REFS = ('base', 'tool', 'user')
+MOVE_MODES = ('abs', 'rel')
 MIN_SPEED_PCT, MAX_SPEED_PCT = 1, 100
 
 
@@ -188,7 +195,8 @@ class RobotGateway:
         return self._record(owner, 'set_speed', res)
 
     # ---- 직렬 실행 명령 (한 번에 1개만) -----------------------------------
-    def _run_serialized(self, owner, action, fn, *, allow_when_estopped=False, allow_when_auto=False) -> CommandResult:
+    def _run_serialized(self, owner, action, fn, *, allow_when_estopped=False,
+                        allow_when_auto=False, caller='manual') -> CommandResult:
         with self._state_lock:
             if not allow_when_estopped and self._estop_latched:
                 return self._record(owner, action, CommandResult(
@@ -196,7 +204,14 @@ class RobotGateway:
                     '비상정지(E-STOP) 잠금 상태입니다 — 원인 확인 후 [비상정지 해제]를 눌러주세요',
                     data={'locked': True},
                 ))
-            if not allow_when_auto and self._op_mode == 'auto':
+            if caller == 'auto':
+                if self._op_mode != 'auto':
+                    return self._record(owner, action, CommandResult(
+                        False, '자동 공정(AUTO) 권한을 먼저 획득해야 합니다', data={'locked': True}))
+                if self._auto_owner not in (None, owner):
+                    return self._record(owner, action, CommandResult(
+                        False, f'다른 자동 공정({self._auto_owner})이 권한을 점유 중입니다', data={'locked': True}))
+            elif not allow_when_auto and self._op_mode == 'auto':
                 return self._record(owner, action, CommandResult(
                     False,
                     f'자동 공정({self._auto_owner}) 실행 중에는 수동 제어를 사용할 수 없습니다',
@@ -278,8 +293,115 @@ class RobotGateway:
                 False, '로봇이 움직이는 중에는 모드를 바꿀 수 없습니다'))
         return self._run_serialized(owner, f'robot_mode:{m}', lambda: self.backend.set_robot_mode(m))
 
-    def gripper(self, owner='hmi', action='open') -> CommandResult:
+    def gripper(self, owner='hmi', action='open', caller='manual') -> CommandResult:
         act = str(action).strip().lower()
         if act not in ('open', 'close'):
             return self._record(owner, 'gripper', CommandResult(False, f'지원하지 않는 그리퍼 명령: {action}'))
-        return self._run_serialized(owner, f'gripper:{act}', lambda: self.backend.gripper(act))
+        return self._run_serialized(owner, f'gripper:{act}', lambda: self.backend.gripper(act), caller=caller)
+
+    # ---- 범용 실행 프리미티브 (단위테스트 · 스킬 · MoveIt 궤적 공통) -------
+    @staticmethod
+    def _vec6(values, name):
+        try:
+            vec = [float(v) for v in values]
+        except (TypeError, ValueError):
+            raise ValueError(f'{name}은(는) 6개 숫자 배열이어야 합니다')
+        if len(vec) != 6:
+            raise ValueError(f'{name}은(는) 정확히 6개 값이어야 합니다 ({len(vec)}개 입력)')
+        return vec
+
+    def move_line(self, owner='fsm', pos=None, vel=60.0, acc=80.0, coord_ref='base',
+                  mode='abs', user_coord_id=None, caller='auto') -> CommandResult:
+        try:
+            vec = self._vec6(pos, 'pos')
+        except ValueError as e:
+            return self._record(owner, 'move_line', CommandResult(False, str(e)))
+        ref = str(coord_ref or 'base').strip().lower()
+        if ref not in PRIM_COORD_REFS:
+            return self._record(owner, 'move_line', CommandResult(False, f'지원하지 않는 좌표계: {coord_ref}'))
+        mv_mode = str(mode or 'abs').strip().lower()
+        if mv_mode not in MOVE_MODES:
+            return self._record(owner, 'move_line', CommandResult(False, f'지원하지 않는 이동 모드: {mode}'))
+        ucid = None
+        if ref == 'user':
+            try:
+                ucid = int(user_coord_id)
+            except (TypeError, ValueError):
+                return self._record(owner, 'move_line', CommandResult(False, 'user 좌표계는 user_coord_id(101~200)가 필요합니다'))
+            if not 101 <= ucid <= 200:
+                return self._record(owner, 'move_line', CommandResult(False, 'user_coord_id는 101~200 범위여야 합니다'))
+        v = max(MIN_VEL_MM_S, min(MAX_PRIM_LIN_VEL, float(vel)))
+        a = max(10.0, min(MAX_PRIM_LIN_ACC, float(acc)))
+        return self._run_serialized(
+            owner, 'move_line',
+            lambda: self.backend.move_line(vec, vel=v, acc=a, coord_ref=ref, mode=mv_mode, user_coord_id=ucid),
+            caller=caller,
+        )
+
+    def move_joint(self, owner='fsm', pos_deg=None, vel=30.0, acc=40.0, mode='abs', caller='auto') -> CommandResult:
+        try:
+            vec = self._vec6(pos_deg, 'pos_deg')
+        except ValueError as e:
+            return self._record(owner, 'move_joint', CommandResult(False, str(e)))
+        mv_mode = str(mode or 'abs').strip().lower()
+        if mv_mode not in MOVE_MODES:
+            return self._record(owner, 'move_joint', CommandResult(False, f'지원하지 않는 이동 모드: {mode}'))
+        v = max(5.0, min(MAX_PRIM_JNT_VEL, float(vel)))
+        a = max(10.0, min(MAX_PRIM_JNT_ACC, float(acc)))
+        return self._run_serialized(
+            owner, 'move_joint',
+            lambda: self.backend.move_joint(vec, vel=v, acc=a, mode=mv_mode),
+            caller=caller,
+        )
+
+    def move_joint_path(self, owner='fsm', waypoints_deg=None, vel=30.0, acc=40.0, caller='auto') -> CommandResult:
+        if not isinstance(waypoints_deg, (list, tuple)) or not waypoints_deg:
+            return self._record(owner, 'move_joint_path', CommandResult(False, 'waypoints_deg는 1개 이상의 6축 관절 배열이어야 합니다'))
+        if len(waypoints_deg) > MAX_WAYPOINTS:
+            return self._record(owner, 'move_joint_path', CommandResult(
+                False, f'웨이포인트는 최대 {MAX_WAYPOINTS}개까지 지원합니다 ({len(waypoints_deg)}개)'))
+        try:
+            pts = [self._vec6(wp, f'waypoints_deg[{i}]') for i, wp in enumerate(waypoints_deg)]
+        except ValueError as e:
+            return self._record(owner, 'move_joint_path', CommandResult(False, str(e)))
+        v = max(5.0, min(MAX_PRIM_JNT_VEL, float(vel)))
+        a = max(10.0, min(MAX_PRIM_JNT_ACC, float(acc)))
+        return self._run_serialized(
+            owner, 'move_joint_path',
+            lambda: self.backend.move_joint_path(pts, vel=v, acc=a),
+            caller=caller,
+        )
+
+    def force_control(self, owner='fsm', enable=True, f_target=None, f_dir=None, stiffness=None,
+                      coord_ref='base', user_coord_id=None, mod=0, caller='auto') -> CommandResult:
+        on = bool(enable)
+        ref = str(coord_ref or 'base').strip().lower()
+        if ref not in PRIM_COORD_REFS:
+            return self._record(owner, 'force_control', CommandResult(False, f'지원하지 않는 좌표계: {coord_ref}'))
+        ucid = None
+        if ref == 'user':
+            try:
+                ucid = int(user_coord_id)
+            except (TypeError, ValueError):
+                return self._record(owner, 'force_control', CommandResult(False, 'user_coord_id(101~200)가 필요합니다'))
+            if not 101 <= ucid <= 200:
+                return self._record(owner, 'force_control', CommandResult(False, 'user_coord_id는 101~200 범위여야 합니다'))
+        ft = fd = stx = None
+        try:
+            if on:
+                if stiffness is not None:
+                    stx = self._vec6(stiffness, 'stiffness')
+                if f_target is not None:
+                    ft = self._vec6(f_target, 'f_target')
+                if f_dir is not None:
+                    fd = [1 if int(x) else 0 for x in self._vec6(f_dir, 'f_dir')]
+        except ValueError as e:
+            return self._record(owner, 'force_control', CommandResult(False, str(e)))
+        return self._run_serialized(
+            owner, 'force_on' if on else 'force_off',
+            lambda: self.backend.force_control(
+                enable=on, f_target=ft, f_dir=fd, stiffness=stx,
+                coord_ref=ref, user_coord_id=ucid, mod=1 if int(mod) else 0),
+            allow_when_estopped=not on,
+            caller=caller,
+        )

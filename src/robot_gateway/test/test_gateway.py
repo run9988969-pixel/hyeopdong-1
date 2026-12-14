@@ -227,3 +227,35 @@ def test_gateway_auto_lease_mediation_and_estop_revocation():
     assert gw.acquire_auto_lease(owner='block_fsm').ok is True
     assert gw.release_auto_lease(owner='block_fsm').ok is True
     assert gw.op_mode == 'manual'
+
+
+def test_gateway_generic_primitives_and_moveit_path():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # AUTO 권한 없이는 caller='auto' 거부
+    assert gw.move_line(owner='fsm', pos=[300, 0, 200, 0, 180, 0]).ok is False
+    assert gw.acquire_auto_lease(owner='fsm').ok is True
+
+    # move_line (Base / User 좌표계 + 잘못된 user_coord_id 차단)
+    r = gw.move_line(owner='fsm', pos=[300, 10, 150, 0, 180, 0], coord_ref='base', mode='abs')
+    assert r.ok is True and backend.pose[0] == 300.0
+    r_u = gw.move_line(owner='fsm', pos=[15.95, 31.9, 28.5, 0, 180, 0], coord_ref='user', user_coord_id=101)
+    assert r_u.ok is True and r_u.data['user_coord_id'] == 101
+    assert gw.move_line(owner='fsm', pos=[0]*6, coord_ref='user', user_coord_id=99).ok is False
+
+    # move_joint + move_joint_path (MoveIt 궤적 실행)
+    assert gw.move_joint(owner='fsm', pos_deg=[10, 0, 90, 0, 90, 0]).ok is True
+    waypoints = [[0, 0, 90, 0, 90, 0], [10, 5, 85, 0, 90, 10], [20, 10, 80, 0, 90, 20]]
+    rp = gw.move_joint_path(owner='fsm', waypoints_deg=waypoints, vel=40.0)
+    assert rp.ok is True and rp.data['waypoints'] == 3 and backend.joints == [20.0, 10.0, 80.0, 0.0, 90.0, 20.0]
+    assert gw.move_joint_path(owner='fsm', waypoints_deg=[]).ok is False
+
+    # force_control 활성 → E-STOP 발동 → force_control 해제(안전 정리는 래치 중에도 허용!)
+    assert gw.force_control(owner='fsm', enable=True, f_target=[0, 0, -10, 0, 0, 0], f_dir=[0, 0, 1, 0, 0, 0]).ok is True
+    assert backend.force_active is True
+    assert gw.gripper(owner='fsm', action='close', caller='auto').ok is True
+    assert gw.estop(owner='hmi').ok is True
+    assert gw.move_line(owner='fsm', pos=[300, 0, 200, 0, 180, 0]).ok is False  # E-STOP 차단
+    assert gw.force_control(owner='hmi', enable=False, caller='manual').ok is True  # 힘 해제는 허용
+    assert backend.force_active is False

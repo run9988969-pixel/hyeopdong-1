@@ -18,6 +18,7 @@ from .core.control_gate import ControlGate
 from .core.robot import Robot
 from .core.state import Store
 from .web.hub import Hub, STATIC, TYPES, build_model, event, num, nums, snapshot_dict
+from .web.routes_gateway import build_state_payload, handle_gateway_post
 from .web.routes_manual import handle_manual_post
 from .web.routes_station import handle_station_and_session_post
 
@@ -89,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._reply_json(200, self.hub.get_station(filename=fname))
                 except ValueError as e:
                     self._reply_json(400, {'ok': False, 'error': str(e)})
+            elif path == '/api/state':
+                self._reply_json(200, build_state_payload(self.hub))
             elif path == '/api/audit':
                 self._reply_json(200, {'entries': self.hub.cmd.audit_log(30) if self.hub.cmd else []})
             elif path in self.hub.files:
@@ -109,6 +112,8 @@ class Handler(BaseHTTPRequestHandler):
             if handle_station_and_session_post(self, path, token, is_local):
                 return
             if handle_manual_post(self, path, token, is_local):
+                return
+            if handle_gateway_post(self, path, token, is_local):
                 return
             self._reply(404, 'text/plain', b'not found')
         except (ConnectionError, TimeoutError):

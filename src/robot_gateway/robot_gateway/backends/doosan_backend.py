@@ -33,19 +33,26 @@ class DoosanBackend(RobotBackend):
         self.controller = controller
         self.timeout_sec = float(timeout_sec)
 
-        from dsr_msgs2.srv import (ChangeOperationSpeed, MoveJoint, MoveLine, MoveStop,
-                                   ReleaseComplianceCtrl, ReleaseForce, ServoOff,
-                                   SetCtrlBoxDigitalOutput, SetRobotControl, SetRobotMode)
+        from dsr_msgs2.srv import (ChangeOperationSpeed, MoveJoint, MoveLine, MoveSplineJoint,
+                                   MoveStop, ReleaseComplianceCtrl, ReleaseForce, ServoOff,
+                                   SetCtrlBoxDigitalOutput, SetDesiredForce, SetRobotControl,
+                                   SetRobotMode, TaskComplianceCtrl)
         self._srvs = {
             'move_stop': (MoveStop, node.create_client(MoveStop, f'{controller}/motion/move_stop')),
             'servo_off': (ServoOff, node.create_client(ServoOff, f'{controller}/system/servo_off')),
             'release_force': (ReleaseForce, node.create_client(ReleaseForce, f'{controller}/force/release_force')),
             'release_comp': (ReleaseComplianceCtrl,
                              node.create_client(ReleaseComplianceCtrl, f'{controller}/force/release_compliance_ctrl')),
+            'task_comp': (TaskComplianceCtrl,
+                          node.create_client(TaskComplianceCtrl, f'{controller}/force/task_compliance_ctrl')),
+            'set_force': (SetDesiredForce,
+                          node.create_client(SetDesiredForce, f'{controller}/force/set_desired_force')),
             'set_robot_control': (SetRobotControl,
                                   node.create_client(SetRobotControl, f'{controller}/system/set_robot_control')),
             'move_line': (MoveLine, node.create_client(MoveLine, f'{controller}/motion/move_line')),
             'move_joint': (MoveJoint, node.create_client(MoveJoint, f'{controller}/motion/move_joint')),
+            'move_spline_joint': (MoveSplineJoint,
+                                  node.create_client(MoveSplineJoint, f'{controller}/motion/move_spline_joint')),
             'set_do': (SetCtrlBoxDigitalOutput,
                        node.create_client(SetCtrlBoxDigitalOutput, f'{controller}/io/set_ctrl_box_digital_output')),
             'set_robot_mode': (SetRobotMode,
@@ -188,6 +195,92 @@ class DoosanBackend(RobotBackend):
         req.speed = int(percent)
         ok, msg = self._call('change_speed', req, timeout=3.0)
         return CommandResult(ok, f'운전 속도 {percent}%' if ok else f'운전 속도 변경 실패: {msg}')
+
+    @staticmethod
+    def _ref_code(coord_ref, user_coord_id=None):
+        if coord_ref == 'tool':
+            return 1
+        if coord_ref == 'user' and user_coord_id is not None:
+            return int(user_coord_id)
+        return 0
+
+    def move_line(self, pos, vel=60.0, acc=80.0, coord_ref='base', mode='abs', user_coord_id=None) -> CommandResult:
+        srv_cls, _ = self._srvs['move_line']
+        req = srv_cls.Request()
+        req.pos = [float(v) for v in pos]
+        req.vel = [float(vel), 30.0]
+        req.acc = [float(acc), 60.0]
+        req.time = 0.0
+        req.radius = 0.0
+        req.ref = self._ref_code(coord_ref, user_coord_id)
+        req.mode = 1 if mode == 'rel' else 0
+        req.blend_type = 0
+        req.sync_type = 0
+        ok, msg = self._call('move_line', req, timeout=30.0)
+        return CommandResult(ok, f'move_line 완료 ({coord_ref}/{mode})' if ok else f'move_line 실패: {msg}')
+
+    def move_joint(self, pos_deg, vel=30.0, acc=40.0, mode='abs') -> CommandResult:
+        srv_cls, _ = self._srvs['move_joint']
+        req = srv_cls.Request()
+        req.pos = [float(v) for v in pos_deg]
+        req.vel = float(vel)
+        req.acc = float(acc)
+        req.time = 0.0
+        req.radius = 0.0
+        req.mode = 1 if mode == 'rel' else 0
+        req.blend_type = 0
+        req.sync_type = 0
+        ok, msg = self._call('move_joint', req, timeout=30.0)
+        return CommandResult(ok, f'move_joint 완료 ({mode})' if ok else f'move_joint 실패: {msg}')
+
+    def move_joint_path(self, waypoints_deg, vel=30.0, acc=40.0) -> CommandResult:
+        if len(waypoints_deg) == 1:
+            return self.move_joint(waypoints_deg[0], vel=vel, acc=acc, mode='abs')
+        from std_msgs.msg import Float64MultiArray
+        srv_cls, _ = self._srvs['move_spline_joint']
+        req = srv_cls.Request()
+        req.pos = [Float64MultiArray(data=[float(v) for v in wp]) for wp in waypoints_deg]
+        req.pos_cnt = len(waypoints_deg)
+        req.vel = [float(vel)] * 6
+        req.acc = [float(acc)] * 6
+        req.time = 0.0
+        req.mode = 0
+        req.sync_type = 0
+        ok, msg = self._call('move_spline_joint', req, timeout=60.0)
+        return CommandResult(
+            ok,
+            f'move_joint_path 완료 ({len(waypoints_deg)}점)' if ok else f'move_joint_path 실패: {msg}',
+            data={'waypoints': len(waypoints_deg)},
+        )
+
+    def force_control(self, enable=True, f_target=None, f_dir=None, stiffness=None,
+                      coord_ref='base', user_coord_id=None, mod=0) -> CommandResult:
+        if not enable:
+            ok1, m1 = self._call('release_force', self._srvs['release_force'][0].Request(), timeout=5.0)
+            ok2, m2 = self._call('release_comp', self._srvs['release_comp'][0].Request(), timeout=5.0)
+            ok = ok1 and ok2
+            return CommandResult(ok, '힘·순응제어 해제 완료' if ok else f'힘·순응제어 해제 일부 실패: {m1}, {m2}')
+        ref = self._ref_code(coord_ref, user_coord_id)
+        comp_cls, _ = self._srvs['task_comp']
+        comp_req = comp_cls.Request()
+        comp_req.stx = list(stiffness) if stiffness is not None else [3000.0, 3000.0, 3000.0, 200.0, 200.0, 200.0]
+        comp_req.ref = ref
+        comp_req.time = 0.0
+        ok, msg = self._call('task_comp', comp_req, timeout=5.0)
+        if not ok:
+            return CommandResult(False, f'순응제어 시작 실패: {msg}')
+        if f_target is not None and f_dir is not None:
+            f_cls, _ = self._srvs['set_force']
+            f_req = f_cls.Request()
+            f_req.fd = [float(v) for v in f_target]
+            f_req.dir = [int(v) for v in f_dir]
+            f_req.ref = ref
+            f_req.time = 0.0
+            f_req.mod = int(mod)
+            ok, msg = self._call('set_force', f_req, timeout=5.0)
+            if not ok:
+                return CommandResult(False, f'목표 힘 설정 실패: {msg}')
+        return CommandResult(True, f'힘·순응제어 활성 ({coord_ref})')
 
     def _set_do(self, index, value):
         srv_cls, _ = self._srvs['set_do']
