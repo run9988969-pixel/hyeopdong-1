@@ -67,6 +67,14 @@ class RobotBackend(ABC):
         """전체 운전 속도 비율(1~100 %) 변경. 동작 중에도 적용된다."""
         return CommandResult(False, f'{self.name} 백엔드는 속도 변경을 지원하지 않습니다')
 
+    def current_joints(self):
+        """현재 관절각 [deg] 6개. 읽을 수 없으면 None (경로 실행 전 출발점 확인에 씀)."""
+        return None
+
+    def move_joint_path(self, path_deg, vel=20.0, acc=40.0) -> CommandResult:
+        """관절 경유점 목록(각 6개, deg)을 스플라인으로 따라간다. 검사는 RobotGateway 가 먼저 한다."""
+        return CommandResult(False, f'{self.name} 백엔드는 관절 경로 실행을 지원하지 않습니다')
+
     def reset_demo_estop(self) -> CommandResult:
         """데모 백엔드 전용 정지 해제 (실기 백엔드에서는 미지원)."""
         return CommandResult(False, '실기 백엔드에서는 지원하지 않습니다')

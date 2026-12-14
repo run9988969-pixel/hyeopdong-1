@@ -12,6 +12,13 @@ MAX_VEL_MM_S = 100.0
 MAX_RETRACT_MM = 150.0
 ROBOT_MODES = ('manual', 'auto')
 MIN_SPEED_PCT, MAX_SPEED_PCT = 1, 100
+# 관절 경로 (MoveIt 계획 결과 실행) 안전 한계
+PATH_MAX_POINTS = 100                 # dsr_msgs2 MoveSplineJoint 최대 경유점
+PATH_MAX_STEP_DEG = 20.0              # 이웃 경유점 사이 관절 변화 한계 (계획이 촘촘해야 스플라인이 벗어나지 않음)
+PATH_START_TOL_DEG = 2.0              # 첫 경유점이 현재 관절각과 이만큼 안이어야 함
+PATH_MAX_VEL_DEG_S, PATH_MAX_ACC_DEG_S2 = 60.0, 120.0
+# M0609 관절 범위 (deg): J3 만 ±150, 나머지 ±360
+JOINT_LIMITS_DEG = [(-360, 360), (-360, 360), (-150, 150), (-360, 360), (-360, 360), (-360, 360)]
 
 
 class RobotGateway:
@@ -125,6 +132,26 @@ class RobotGateway:
             lambda: self.backend.move_home(current_z=current_z, safe_z=float(safe_z), vel_j=vel_j),
         )
 
+    def follow_joint_path(self, owner='planner', path_deg=(), vel=20.0, acc=40.0) -> CommandResult:
+        """MoveIt 등 경로 계획기가 만든 관절 경로를 실행한다.
+        경유점 개수·관절 범위·이웃 간 변화·출발점(현재 관절각) 을 먼저 검사하고, 하나라도 어긋나면 움직이지 않는다."""
+        err = check_joint_path(path_deg)
+        if err:
+            return self._record(owner, 'joint_path', CommandResult(False, f'관절 경로 거부: {err}'))
+        path = [[float(v) for v in q] for q in path_deg]
+        vel = max(1.0, min(PATH_MAX_VEL_DEG_S, float(vel)))
+        acc = max(1.0, min(PATH_MAX_ACC_DEG_S2, float(acc)))
+
+        def run():
+            cur = self.backend.current_joints()
+            if cur is None:
+                return CommandResult(False, '관절 경로 거부: 현재 관절각을 읽을 수 없어 출발점을 확인할 수 없습니다')
+            d = max(abs(a - b) for a, b in zip(path[0], cur))
+            if d > PATH_START_TOL_DEG:
+                return CommandResult(False, f'관절 경로 거부: 출발점이 현재 자세와 {d:.1f}° 다릅니다 (허용 {PATH_START_TOL_DEG}°) → 다시 계획하세요')
+            return self.backend.move_joint_path(path, vel=vel, acc=acc)
+        return self._run_serialized(owner, 'joint_path', run)
+
     def set_robot_mode(self, owner='hmi', mode='auto', moving=False) -> CommandResult:
         """움직이는 중이거나 다른 명령 실행 중에는 모드를 바꾸지 않는다."""
         m = str(mode).strip().lower()
@@ -140,3 +167,25 @@ class RobotGateway:
         if act not in ('open', 'close'):
             return self._record(owner, 'gripper', CommandResult(False, f'지원하지 않는 그리퍼 명령: {action}'))
         return self._run_serialized(owner, f'gripper:{act}', lambda: self.backend.gripper(act))
+
+
+def check_joint_path(path_deg):
+    """관절 경로 형식·범위 검사. 문제가 있으면 이유 문자열, 없으면 None."""
+    import math
+    try:
+        path = [[float(v) for v in q] for q in path_deg]
+    except (TypeError, ValueError):
+        return '숫자가 아닌 값이 있습니다'
+    if not 2 <= len(path) <= PATH_MAX_POINTS:
+        return f'경유점은 2~{PATH_MAX_POINTS}개여야 합니다 (받은 {len(path)}개)'
+    for i, q in enumerate(path):
+        if len(q) != 6 or not all(math.isfinite(v) for v in q):
+            return f'{i + 1}번 경유점이 관절 6개 숫자가 아닙니다'
+        for j, (v, (lo, hi)) in enumerate(zip(q, JOINT_LIMITS_DEG)):
+            if not lo <= v <= hi:
+                return f'{i + 1}번 경유점 J{j + 1}={v:.1f}° 가 범위({lo}~{hi}°) 밖입니다'
+    for i, (a, b) in enumerate(zip(path, path[1:])):
+        d = max(abs(x - y) for x, y in zip(a, b))
+        if d > PATH_MAX_STEP_DEG:
+            return f'{i + 1}→{i + 2}번 경유점 사이 관절 변화 {d:.1f}° 가 한계({PATH_MAX_STEP_DEG}°)를 넘습니다'
+    return None

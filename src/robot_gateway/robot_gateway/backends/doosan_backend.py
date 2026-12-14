@@ -31,7 +31,7 @@ class DoosanBackend(RobotBackend):
         self.controller = controller
         self.timeout_sec = float(timeout_sec)
 
-        from dsr_msgs2.srv import (ChangeOperationSpeed, MoveJoint, MoveLine, MoveStop,
+        from dsr_msgs2.srv import (ChangeOperationSpeed, GetCurrentPosj, MoveJoint, MoveLine, MoveSplineJoint, MoveStop,
                                    ReleaseComplianceCtrl, ReleaseForce, SetCtrlBoxDigitalOutput,
                                    SetRobotControl, SetRobotMode)
         self._srvs = {
@@ -43,6 +43,9 @@ class DoosanBackend(RobotBackend):
                                   node.create_client(SetRobotControl, f'{controller}/system/set_robot_control')),
             'move_line': (MoveLine, node.create_client(MoveLine, f'{controller}/motion/move_line')),
             'move_joint': (MoveJoint, node.create_client(MoveJoint, f'{controller}/motion/move_joint')),
+            'move_spline_joint': (MoveSplineJoint,
+                                  node.create_client(MoveSplineJoint, f'{controller}/motion/move_spline_joint')),
+            'get_posj': (GetCurrentPosj, node.create_client(GetCurrentPosj, f'{controller}/aux_control/get_current_posj')),
             'set_do': (SetCtrlBoxDigitalOutput,
                        node.create_client(SetCtrlBoxDigitalOutput, f'{controller}/io/set_ctrl_box_digital_output')),
             'set_robot_mode': (SetRobotMode,
@@ -151,6 +154,36 @@ class DoosanBackend(RobotBackend):
         req.sync_type = 0   # SYNC
         ok, msg = self._call('move_joint', req, timeout=25.0)
         return CommandResult(ok, '홈 위치 복귀 완료' if ok else f'홈 위치 복귀 실패: {msg}')
+
+    def current_joints(self):
+        srv_cls, cli = self._srvs['get_posj']
+        if not cli.service_is_ready():
+            return None
+        done, box = threading.Event(), {}
+        fut = cli.call_async(srv_cls.Request())
+        fut.add_done_callback(lambda f: (box.update(res=f.result()), done.set()))
+        if not done.wait(timeout=3.0):
+            return None
+        res = box.get('res')
+        if res is None or not res.success:
+            return None
+        return [float(v) for v in res.pos]
+
+    def move_joint_path(self, path_deg, vel=20.0, acc=40.0) -> CommandResult:
+        from std_msgs.msg import Float64MultiArray
+        srv_cls, _ = self._srvs['move_spline_joint']
+        req = srv_cls.Request()
+        req.pos = [Float64MultiArray(data=[float(v) for v in q]) for q in path_deg]
+        req.pos_cnt = len(path_deg)
+        req.vel = [float(vel)] * 6
+        req.acc = [float(acc)] * 6
+        req.time = 0.0
+        req.mode = 0        # MOVE_MODE_ABSOLUTE
+        req.sync_type = 0   # SYNC: 끝날 때까지 기다림
+        # 느린 속도로 긴 경로를 가면 오래 걸리므로 넉넉히 기다린다
+        ok, msg = self._call('move_spline_joint', req, timeout=120.0)
+        n = len(path_deg)
+        return CommandResult(ok, f'관절 경로 {n}점 실행 완료' if ok else f'관절 경로 실행 실패: {msg}')
 
     def set_robot_mode(self, mode: str) -> CommandResult:
         srv_cls, _ = self._srvs['set_robot_mode']

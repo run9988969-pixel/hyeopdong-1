@@ -12,6 +12,8 @@ class MockBackend(RobotBackend):
         self.safety_stopped = False
         self.mode = 'auto'
         self.speed = 100
+        self.joints = [0.0, 0.0, 90.0, 0.0, 90.0, 0.0]
+        self.paths = []                         # 실행한 관절 경로 (시험 확인용)
 
     def estop(self) -> CommandResult:
         self.safety_stopped = True
@@ -73,3 +75,11 @@ class MockBackend(RobotBackend):
         self.gripper_state = action
         ko = '열기' if action == 'open' else '닫기'
         return CommandResult(True, f'그리퍼 {ko} 완료 (Mock)', data={'gripper': action})
+
+    def current_joints(self):
+        return list(self.joints)
+
+    def move_joint_path(self, path_deg, vel=20.0, acc=40.0) -> CommandResult:
+        self.paths.append([list(q) for q in path_deg])
+        self.joints = list(path_deg[-1])
+        return CommandResult(True, f'관절 경로 {len(path_deg)}점 실행 완료 (Mock, {vel:.0f} deg/s)')

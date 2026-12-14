@@ -144,3 +144,48 @@ def test_base_backend_reports_unsupported():
     assert gw.set_robot_mode(mode='manual').ok is False
     assert gw.set_speed(percent=50).ok is False
     assert gw.speed_pct is None
+
+
+def _path(start, n=5, step=3.0):
+    return [[a + (step * i if j == 0 else 0.0) for j, a in enumerate(start)] for i in range(n)]
+
+
+def test_follow_joint_path_runs_valid_path():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+    path = _path(backend.joints)
+    r = gw.follow_joint_path(owner='planner', path_deg=path, vel=200.0)
+    assert r.ok is True, r.message
+    assert backend.paths == [path]
+    assert backend.joints == path[-1]
+    assert gw.audit_log(limit=1)[0]['action'] == 'joint_path'
+
+
+def test_follow_joint_path_rejects_bad_paths():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+    start = backend.joints
+    bad = [
+        [start],                                                   # 경유점 1개
+        _path(start, n=101, step=0.1),                             # 100개 초과
+        [start, start[:5]],                                        # 관절 5개
+        [start, [*start[:2], 151.0, *start[3:]]],                  # J3 범위 밖
+        [start, [start[0] + 25.0, *start[1:]]],                    # 이웃 간 25° 점프
+        [start, [float('nan'), *start[1:]]],                       # NaN
+        _path([start[0] + 5.0, *start[1:]]),                       # 출발점이 현재와 5° 다름
+    ]
+    for p in bad:
+        r = gw.follow_joint_path(owner='planner', path_deg=p)
+        assert r.ok is False
+        assert r.message.startswith('관절 경로 거부')
+    assert backend.paths == []          # 하나도 실행되지 않음
+
+
+def test_follow_joint_path_needs_current_joints():
+    class NoJoints(MockBackend):
+        def current_joints(self):
+            return None
+    backend = NoJoints()
+    r = RobotGateway(backend).follow_joint_path(path_deg=_path(backend.joints))
+    assert r.ok is False and '현재 관절각' in r.message
+    assert backend.paths == []
