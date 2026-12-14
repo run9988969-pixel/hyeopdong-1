@@ -7,8 +7,9 @@
 ```text
 hyeopdong-1/
 ├── src/
-│   ├── robot_gateway/      # 범용 쓰기 관문 (Doosan/Mock 백엔드, E-STOP, 안전 복구, 스텝 조그, 그리퍼, 감사 로그)
+│   ├── robot_gateway/      # 범용 쓰기 관문 (Doosan/Mock 백엔드, E-STOP, 안전 복구, 스텝 조그, 그리퍼, 모드/속도, 감사 로그)
 │   └── m0609_monitor/      # 3D/웹 HMI (고정 3D + 모니터링/수동 제어·복구/좌표 티칭 탭 + PIN 우선순위 제어권)
+├── block_world_game/       # 블록 월드 설계 게임 (웹, 단일 HTML — JSON 도면 내보내기)
 ├── settings/
 │   └── net/                # 멀티 PC FastDDS Discovery Server 네트워크 스크립트
 ├── legacy/
@@ -34,4 +35,7 @@ ros2 run m0609_monitor monitor --web --host 0.0.0.0 --enable-control      # 메�
 # 4) 데스크톱 창(PyQt) 실행
 ros2 run m0609_monitor monitor --demo --enable-control                    # 데모 테스트
 ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 읽기 전용 (노드명 분리)
+
+# 5) 블록 월드 설계 게임 실행 (http://localhost:8000)
+cd block_world_game && python3 -m http.server 8000
 ```
