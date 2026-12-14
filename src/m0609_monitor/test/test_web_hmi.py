@@ -1,0 +1,216 @@
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from m0609_monitor.core import config
+from m0609_monitor.core.command_client import CommandClient
+from m0609_monitor.core.control_gate import ControlGate
+from m0609_monitor.core.demo_source import DemoSource
+from m0609_monitor.core.robot import Robot
+from m0609_monitor.core.state import Store
+from m0609_monitor.core.station_config import default_station, load_station
+from m0609_monitor.web_server import Handler, Hub
+
+
+@pytest.fixture(scope='module')
+def robot():
+    return Robot()
+
+
+def test_demo_source_estop_pauses_and_resumes(robot):
+    store = Store(robot, config.DEFAULTS, demo=True)
+    src = DemoSource(store, config.DEFAULTS)
+    cmd = CommandClient(src, config.DEFAULTS)
+    src.start()
+    try:
+        time.sleep(0.08)
+        ok, _ = cmd.estop()
+        assert ok is True
+        assert src.estopped is True
+        time.sleep(0.06)
+        s1 = store.snapshot()
+        assert s1.state == 6
+        q1 = dict(s1.q)
+        time.sleep(0.08)
+        assert store.snapshot().q == q1  # 정지 상태 유지
+
+        ok, _ = cmd.reset_demo_estop()
+        assert ok is True
+        assert src.estopped is False
+        time.sleep(0.06)
+        assert store.snapshot().state != 6
+    finally:
+        src.stop()
+
+
+def test_control_gate_priority_seq_and_idle_timeout():
+    # 비활성 시 모두 거부
+    off = ControlGate(enabled=False)
+    code, ok, tok, _, seq = off.acquire(pin='1234', operator='a', is_local=True)
+    assert code == 403 and not ok and tok is None and seq == 0
+
+    # 우선순위: 3순위 작업자끼리는 force=True여도 강제 인수 불가, 2순위 관리자만 비상 회수 가능
+    gate = ControlGate(enabled=True, pin='2468', admin_pin='9999', allow_local_auto=False)
+    assert '2468' in gate.hints()['operator_hint']
+    assert '9999' in gate.hints()['admin_hint']
+
+    code, ok, tok, _, _ = gate.acquire(pin='0000', operator='alice', role='operator')
+    assert code == 403 and not ok
+
+    code, ok, tok_a, _, seq1 = gate.acquire(pin='2468', operator='alice', role='operator')
+    assert code == 200 and ok and tok_a and seq1 == 1
+    assert gate.verify(tok_a)[0] is True
+
+    # 다른 작업자 bob은 force=True로 요청해도 409 차단!
+    code, ok, tok_b, _, seq_same = gate.acquire(pin='2468', operator='bob', role='operator', force=True)
+    assert code == 409 and not ok and tok_b is None and seq_same == 1
+
+    # 관리자는 force=False면 409 안내, force=True면 비상 회수 성공 + seq 증가 + alice 토큰 무효화
+    code, ok, _, _, _ = gate.acquire(pin='9999', operator='chief', role='admin', force=False)
+    assert code == 409 and not ok
+    code, ok, tok_adm, _, seq2 = gate.acquire(pin='9999', operator='chief', role='admin', force=True)
+    assert code == 200 and ok and tok_adm and seq2 == 2
+    assert gate.verify(tok_a)[0] is False
+    assert gate.verify(tok_adm)[0] is True
+
+    # 반납 시 seq 증가
+    ok, _, seq3 = gate.release(tok_adm)
+    assert ok is True and seq3 == 3 and gate.owner is None
+
+    # Idle timeout 자동 반납 확인
+    fast_gate = ControlGate(enabled=True, pin='1111', allow_local_auto=False, idle_timeout_sec=0.05)
+    _, ok, tok_t, _, _ = fast_gate.acquire(pin='1111', operator='temp')
+    assert ok is True
+    time.sleep(0.08)
+    assert fast_gate.owner is None
+    assert fast_gate.verify(tok_t)[0] is False
+
+
+def _http(url, method='GET', body=None, headers=None):
+    hdrs = dict(headers or {})
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode('utf-8')
+        hdrs.setdefault('Content-Type', 'application/json')
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
+    st_path = tmp_path / 'station.yaml'
+    cfg = {**config.DEFAULTS, 'station_config': str(st_path), 'log_dir': str(tmp_path / 'logs')}
+    store = Store(robot, cfg, demo=True)
+    src = DemoSource(store, cfg)
+    cmd = CommandClient(src, cfg)
+    gate = ControlGate(enabled=True, pin='4321', admin_pin='94321', allow_local_auto=False)
+    hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
+    Handler.hub = hub
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    port = server.server_address[1]
+    base = f'http://127.0.0.1:{port}'
+
+    src.start()
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        time.sleep(0.05)
+        hub.tick(send=True)
+
+        # 정적 모듈 파일 제공 확인
+        for p in ('/panels/control.js', '/panels/teach.js', '/panels/manual.js'):
+            st, _ = _http(f'{base}{p}')
+            assert st == 200
+
+        # /api/me 힌트 포함 확인
+        st, raw = _http(f'{base}/api/me')
+        assert st == 200
+        me = json.loads(raw)
+        assert '4321' in me['hints']['operator_hint']
+
+        # 잠금 전 station 저장 및 수동 조그는 403 거부
+        st, _ = _http(f'{base}/api/station', method='POST', body={'data': default_station()}, headers={'X-Monitor': '1'})
+        assert st == 403
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers={'X-Monitor': '1'})
+        assert st == 403
+
+        # 작업자 PIN → 200 + 토큰 획득 + seq=1
+        st, raw = _http(
+            f'{base}/api/control/acquire', method='POST',
+            body={'pin': '4321', 'operator': 'jsb', 'role': 'operator'}, headers={'X-Monitor': '1'},
+        )
+        assert st == 200
+        acq = json.loads(raw)
+        assert acq['seq'] == 1
+        auth_h = {'X-Monitor': '1', 'X-Control-Token': acq['token']}
+
+        # station.yaml 저장 성공 + 디스크 검증
+        payload = default_station()
+        payload['board']['points']['p00'] = [293.56, -247.24, 40.03, 154.43, 179.28, -174.72]
+        st, _ = _http(f'{base}/api/station', method='POST', body={'data': payload}, headers=auth_h)
+        assert st == 200
+        assert load_station(str(st_path))['board']['points']['p00'] == [293.56, -247.24, 40.03, 154.43, 179.28, -174.72]
+
+        # 수동 제어 API 전체 확인 (MockBackend 연동)
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'vel': 30.0}, headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 120.0}, headers=auth_h)
+        assert st == 400  # 한계 초과 거부
+        st, _ = _http(f'{base}/api/manual/retract_z', method='POST', body={'dz': 50.0}, headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/manual/gripper', method='POST', body={'action': 'close'}, headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/manual/move_home', method='POST', body={'safe_z': 120.0}, headers=auth_h)
+        assert st == 200
+
+        # E-STOP → 데모 정지, 안전정지 해제 → 복구
+        st, _ = _http(f'{base}/api/estop', method='POST', headers=auth_h)
+        assert st == 200 and src.estopped is True
+        st, _ = _http(f'{base}/api/manual/reset_safety', method='POST', body={}, headers=auth_h)
+        assert st == 200 and src.estopped is False
+
+        # 운전 속도: 범위 검사 + 스트림에 적용 값 표시
+        st, _ = _http(f'{base}/api/manual/speed', method='POST', body={'percent': 150}, headers=auth_h)
+        assert st == 400
+        st, _ = _http(f'{base}/api/manual/speed', method='POST', body={'percent': 40}, headers=auth_h)
+        assert st == 200
+        hub.tick(send=True)
+        assert json.loads(hub.data)['operation']['speed_pct'] == 40
+
+        # 모드 전환: 데모 로봇이 움직이는 동안은 거부, E-STOP으로 멈춘 뒤에는 수동 전환 허용
+        src.reset_estop()
+        time.sleep(0.15)
+        hub.tick(send=True)
+        assert hub.last.moving is True
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'manual'}, headers=auth_h)
+        assert st == 400
+        _http(f'{base}/api/estop', method='POST', headers=auth_h)
+        time.sleep(0.6)
+        hub.tick(send=True)
+        assert hub.last.moving is False
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'manual'}, headers=auth_h)
+        assert st == 200
+        hub.tick(send=True)
+        assert json.loads(hub.data)['info']['mode'] == 0
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'auto'}, headers=auth_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/manual/robot_mode', method='POST', body={'mode': 'x'}, headers=auth_h)
+        assert st == 400
+
+        # 감사 로그 조회 확인
+        st, raw = _http(f'{base}/api/audit')
+        assert st == 200
+        assert len(json.loads(raw)['entries']) >= 5
+    finally:
+        hub.close()
+        server.shutdown()
+        server.server_close()
+        src.stop()

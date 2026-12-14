@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>m0609_monitor</name>
+  <version>0.1.0</version>
+  <description>M0609 + RG2 read-only monitoring UI (PyQt5 + VTK)</description>
+  <maintainer email="user@todo.todo">user</maintainer>
+  <license>MIT</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>robot_gateway</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>dsr_msgs2</exec_depend>
+  <exec_depend>dsr_description2</exec_depend>
+  <exec_depend>m0609_rg2_bringup</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>python3-pyqt5</exec_depend>
+  <exec_depend>python3-vtk9</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

@@ -1,0 +1,320 @@
+// 웹 HMI 메인 진입점: 고정 3D 뷰 + 기능별 탭(모니터링 / 수동 제어·복구 / 좌표 티칭) 연결.
+import {initControl} from '/panels/control.js';
+import {initManual} from '/panels/manual.js';
+import {initTeach} from '/panels/teach.js';
+
+const $ = id => document.getElementById(id);
+const C = {ok: '#5fd376', warn: '#e0a020', stop: '#ff7374', unknown: '#e0a020', lost: '#97a1a7', info: '#9cc7ff',
+  real: '#ffb27a', blue: '#338ced', pink: '#e24d8b', grey: '#6b747b', low: '#d28e05'};
+const ICON = {ok: '●', warn: '▲', stop: '■', unknown: '▲', lost: '○'};
+const LOG = {info: ['●', '#7d888f'], warn: ['▲', C.warn], err: ['■', C.stop]};
+const SILENT_MS = 2000, SPAN = 30;
+
+function el(tag, text = '', cls = '') {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+const fix = (v, n = 1) => (Number(v.toFixed(n)) + 0).toFixed(n);
+const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+
+// ---- 탭 전환 ---------------------------------------------------------------
+let activeTab = 'monitor';
+const tabBtns = Array.from(document.querySelectorAll('[data-tab-btn]'));
+const tabPanes = Array.from(document.querySelectorAll('[data-tab-pane]'));
+
+function switchTab(name) {
+  activeTab = name;
+  for (const b of tabBtns) {
+    const on = b.dataset.tabBtn === name;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', String(on));
+  }
+  for (const p of tabPanes) {
+    p.hidden = p.dataset.tabPane !== name;
+  }
+  if (name === 'monitor' && last && model) drawChart(last.t, model.warn_force);
+}
+for (const b of tabBtns) b.onclick = () => switchTab(b.dataset.tabBtn);
+
+// ---- 부품 -----------------------------------------------------------------
+function rows(id, names, centered) {
+  return names.map(n => {
+    const track = el('div', '', centered ? 'track c' : 'track'), fill = el('i'), out = el('output', '–');
+    track.append(fill);
+    $(id).append(el('span', n), track, out);
+    return (v, label, color) => {
+      const x = Math.max(centered ? -1 : 0, Math.min(1, v));
+      fill.style.left = centered ? `${50 + Math.min(0, x) * 50}%` : '0';
+      fill.style.width = `${Math.abs(x) * (centered ? 50 : 100)}%`;
+      fill.style.background = color;
+      out.textContent = label;
+    };
+  });
+}
+
+const head = {};
+for (const [k, label] of [['ns', '네임스페이스'], ['link', '연결'], ['target', '대상'], ['mode', '모드'], ['speed', '운전 속도']]) {
+  const box = el('div');
+  head[k] = el('dd', '–');
+  box.append(el('dt', label), head[k]);
+  $('head').append(box);
+}
+const tcpCells = {};
+for (const [a, b] of [['X', 'A'], ['Y', 'B'], ['Z', 'C']])
+  for (const [n, unit] of [[a, 'mm'], [b, '°']]) {
+    const v = el('b', '–');
+    tcpCells[n] = t => { v.textContent = t === null ? '–' : `${t} ${unit}`; };
+    $('tcp').append(el('span', n), v);
+  }
+const AXES = [['Fx', 'N', 50], ['Fy', 'N', 50], ['Fz', 'N', 50], ['Mx', 'Nm', 10], ['My', 'Nm', 10], ['Mz', 'Nm', 10]];
+const DIRS = ['+X', '-X', '+Y', '-Y', '+Z', '-Z'], J = [1, 2, 3, 4, 5, 6].map(i => 'J' + i);
+const forceRows = rows('force', AXES.map(a => a[0]), true), reachRows = rows('reach', DIRS, false);
+const jointRows = rows('joints', J, true), torqueRows = rows('torque', J, true);
+
+// ---- 외력 그래프 ------------------------------------------------------------
+let hist = [];
+function addForce(s) {
+  if (!s.connected || !s.force_fresh) return;
+  const t = s.t - s.force_age, lastP = hist[hist.length - 1];
+  if (lastP && t < lastP[0] - 1) hist = [];
+  else if (lastP && t - lastP[0] < 0.02) return;
+  hist.push([t, s.force_mag]);
+  while (hist.length && s.t - hist[0][0] > SPAN + 1) hist.shift();
+}
+function drawChart(now, limit) {
+  const c = $('chart'), k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W) return;
+  if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
+  const g = c.getContext('2d'), L = 34, R = W - 8, T = 8, B = H - 20;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const m = Math.max(20, limit * 1.3, ...hist.map(p => p[1]));
+  const step = [5, 10, 20, 50, 100, 200, 500].find(s => m <= s * 4) || 1000, top = Math.ceil(m / step) * step;
+  const X = t => R - (now - t) / SPAN * (R - L), Y = v => B - v / top * (B - T);
+  g.font = '12px sans-serif';
+  g.lineWidth = 1;
+  g.textBaseline = 'middle';
+  for (let v = 0; v <= top; v += step) {
+    g.strokeStyle = '#33393d';
+    g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(R, Y(v)); g.stroke();
+    g.fillStyle = '#97a1a7'; g.textAlign = 'right'; g.fillText(v, L - 6, Y(v));
+  }
+  g.textAlign = 'left'; g.fillText(`${SPAN}초 전`, L, H - 8);
+  g.textAlign = 'right'; g.fillText('현재', R, H - 8);
+  g.strokeStyle = '#eb6263'; g.setLineDash([6, 4]);
+  g.beginPath(); g.moveTo(L, Y(limit)); g.lineTo(R, Y(limit)); g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = '#f0a3a3'; g.textAlign = 'left'; g.fillText(`경고 기준 ${limit} N`, L + 6, Y(limit) - 9);
+  g.save();
+  g.beginPath(); g.rect(L, 0, R - L, H); g.clip();
+  g.strokeStyle = C.pink; g.lineWidth = 2; g.lineJoin = 'round';
+  g.beginPath();
+  hist.forEach(([t, v], i) => i && t - hist[i - 1][0] < 1 ? g.lineTo(X(t), Y(v)) : g.moveTo(X(t), Y(v)));
+  g.stroke();
+  g.restore();
+}
+
+// ---- 화면 갱신 --------------------------------------------------------------
+let model = null, scene = null, last = null, lastAt = 0, recOn = false;
+let teachPanel = null;
+let manualPanel = null;
+const showNote = (msg, isErr) => { text('rec-note', msg); $('rec-note').className = isErr ? 'err' : ''; };
+
+const controlPanel = initControl({
+  onStatusChange: canWrite => {
+    teachPanel?.setWritable(canWrite);
+    manualPanel?.setWritable(canWrite);
+  },
+  onEstop: () => manualPanel?.disarm(),
+  onNote: showNote,
+});
+teachPanel = initTeach(controlPanel);
+manualPanel = initManual(controlPanel, { onNote: showNote });
+
+function refreshSafety(s) {
+  let t = {real: ['실제 로봇', '실물이 움직입니다', C.real], virtual: ['시뮬레이션', '실물은 움직이지 않습니다', C.info]}[s.connected ? s.system : null]
+    || ['확인 안 됨', '실제 로봇일 수 있습니다', C.warn];
+  if (s.demo) t = ['예시 데이터', '로봇과 연결되지 않은 화면입니다', C.info];
+  else if (!s.connected) t = ['없음', '로봇 값이 들어오지 않습니다', C.lost];
+  text('target', t[0]); text('target-note', t[1]);
+  $('target').style.color = head.target.style.color = t[2];
+  head.target.textContent = t[0];
+  head.link.textContent = s.connected ? '정상' : '끊김';
+  head.link.style.color = s.connected ? '' : C.stop;
+  head.mode.textContent = ['수동', '자동'][s.info.mode] ?? '–';
+  head.speed.textContent = ['일반', '감속'][s.info.speed_mode] ?? '–';
+
+  let name = s.state_ko, code = `${s.state_name} (${s.state})`;
+  if (s.grade === 'lost') { name = '연결 안 됨'; code = `/${model.ns}/joint_states 값을 기다리는 중`; }
+  else if (s.grade === 'unknown') {
+    name = s.moving ? '움직이는 중' : '상태 확인 중';
+    code = s.state === null ? '드라이버 응답을 기다리는 중' : `드라이버 응답 대기, 마지막 상태 ${s.state_age.toFixed(0)}초 전: ${s.state_ko}`;
+  } else if (!s.state_fresh) code += `, ${s.state_age.toFixed(0)}초 전 확인`;
+  text('icon', ICON[s.grade]); text('state', name); text('code', code);
+  $('icon').style.color = $('state').style.color = C[s.grade];
+  $('safety').classList.toggle('alert', s.grade === 'stop');
+
+  // 좌측 3D 하단 미니 바 갱신
+  text('mini-state', `${ICON[s.grade]} ${name}`);
+  $('mini-state').style.color = C[s.grade];
+
+  const p = s.last_stop, alarm = s.last_alarm ? `${s.last_alarm.clock}  ${s.last_alarm.text}` : '없음';
+  const facts = s.grade === 'stop' && p
+    ? [['멈춘 순간 외력', p.force === null ? '측정값 없음' : `${p.force} N`],
+      ['멈춘 위치', p.tcp ? `X ${p.tcp[0]} / Y ${p.tcp[1]} / Z ${p.tcp[2]} mm` : '측정값 없음'], ['알람', alarm]]
+    : [['마지막 멈춤', p ? `${p.clock}  ${p.name}` : '없음'], ['알람', alarm]];
+  const key = JSON.stringify([facts, s.events]);
+  if (refreshSafety.key !== key) {
+    refreshSafety.key = key;
+    $('facts').replaceChildren(...facts.map(([k, v]) => { const d = el('div', '', 'kv'); d.append(el('span', k), el('div', v)); return d; }));
+    $('events').replaceChildren(...s.events.map(e => {
+      const li = el('li'), i = el('span', LOG[e.level][0]);
+      i.style.color = LOG[e.level][1];
+      li.append(el('time', e.clock), i, el('span', e.text));
+      return li;
+    }));
+  }
+  let b = '';
+  if (s.grade === 'stop') b = `■ ${s.state_ko}` + (p ? ` (${p.clock})` : '');
+  else if (s.grade === 'lost') b = '○ 로봇과 연결되지 않음' + (s.tcp ? ', 화면은 마지막으로 받은 값' : '');
+  text('banner', b);
+  $('banner').className = s.grade === 'stop' ? 'stop' : '';
+  document.body.classList.toggle('lost', !s.connected);
+}
+
+function refreshValues(s) {
+  text('speed', `베이스 좌표계, 속도 ${s.speed.toFixed(0)} mm/s`);
+  'XYZ'.split('').forEach((n, i) => tcpCells[n](s.tcp ? fix(s.tcp[12 + i] * 1000) : null));
+  'ABC'.split('').forEach((n, i) => tcpCells[n](s.abc ? fix(s.abc[i]) : null));
+  text('mini-tcp', s.posx ? `X ${fix(s.posx[0])}  Y ${fix(s.posx[1])}  Z ${fix(s.posx[2])} mm` : '–');
+  text('mini-force', s.force ? `${s.force_mag.toFixed(1)} N` : '–');
+
+  const n = s.info.tcp_name;
+  text('tcp-name', !s.connected ? (s.tcp ? '마지막으로 받은 값' : '') : n ? `TCP 설정: ${n}` : n === ''
+    ? 'TCP 설정 없음: 플랜지(손목 끝) 기준' : 'TCP 설정 확인 중' + (s.tcp_calibrated ? '' : ': 지금은 플랜지(손목 끝) 기준'));
+
+  const r = s.reach;
+  if (r) {
+    text('ratio', `${(r.ratio * 100).toFixed(0)}%`);
+    text('dist', `팔을 편 정도, 어깨–손목 ${(r.distance * 1000).toFixed(0)} / ${(model.r_max * 1000).toFixed(0)} mm`);
+    DIRS.forEach((d, i) => {
+      const [m, floor] = r.margins[d], mm = m * 1000, low = mm < model.warn_margin;
+      reachRows[i](m / 0.6, (low ? '▲ ' : '') + (mm > 600 ? '600 mm 이상' : `${mm.toFixed(0)} mm${floor ? ' 바닥' : ''}`), low ? C.low : C.blue);
+    });
+  }
+
+  const fresh = s.connected && s.force_fresh;
+  text('fmag', s.force ? `${s.force_mag.toFixed(1)} N` : '–');
+  $('fmag').style.color = fresh ? '' : C.lost;
+  const note = !s.connected ? ['연결 안 됨', C.lost] : !s.force ? ['측정값을 기다리는 중', '']
+    : !fresh ? [`▲ ${s.force_age.toFixed(0)}초 전 값 (드라이버 응답 대기)`, C.warn]
+      : s.system === 'virtual' && !s.demo ? ['시뮬레이션 값이라 실제 외력이 아님', C.info]
+        : s.force_mag > model.warn_force ? ['합력 ▲ 경고 기준 초과', C.stop] : ['합력, 경고 기준 이내', ''];
+  text('fnote', note[0]);
+  $('fnote').style.color = note[1];
+  AXES.forEach(([, unit, full], i) => {
+    const v = s.force ? s.force[i] : null;
+    forceRows[i]((v ?? 0) / full, v === null ? '–' : `${v >= 0.05 ? '+' : ''}${fix(v)} ${unit}`, fresh ? C.pink : C.grey);
+  });
+
+  if (s.q.every(v => v !== null)) {
+    let best = null;
+    s.q.forEach((d, i) => {
+      const lim = model.limits[i], left = lim - Math.abs(d), low = left < 10;
+      jointRows[i](d / lim, `${low ? '▲' : ''}${fix(d)}° / ±${lim}°`, low ? C.low : C.blue);
+      if (!best || left < best[1]) best = [i, left];
+    });
+    text('jnote', `가장 가까운 한계: J${best[0] + 1}, ${best[1].toFixed(0)}° 남음`);
+  }
+  J.forEach((_, i) => {
+    const t = s.ext_torque ? s.ext_torque[i] : null;
+    torqueRows[i]((t ?? 0) / 30, t === null ? '–' : `${fix(t)} Nm`, s.ext_torque_fresh ? C.pink : C.grey);
+  });
+  text('tnote', !s.ext_torque ? '값 없음' : s.ext_torque_fresh ? '막대 ±30 Nm' : `▲ ${s.ext_torque_age.toFixed(0)}초 전 값`);
+}
+
+function refreshNodes(s) {
+  text('nnote', s.nodes ? `노드 ${s.nodes}개` : '찾는 중');
+  text('programs', s.programs.length ? s.programs.join(', ') : '없음');
+  $('programs').style.color = s.programs.length ? '' : C.lost;
+  const key = JSON.stringify(s.node_events);
+  if (refreshNodes.key === key) return;
+  refreshNodes.key = key;
+  $('nevents').replaceChildren(...s.node_events.map(e => { const li = el('li'); li.append(el('time', e.clock), el('span', e.text)); return li; }));
+}
+
+function refreshRec(r) {
+  recOn = r.on;
+  const p = n => String(n).padStart(2, '0');
+  text('rec', r.on ? `■ 기록 정지 ${p(Math.floor(r.sec / 60))}:${p(r.sec % 60)}` : '● 기록 시작');
+  $('rec').classList.toggle('on', r.on);
+  if (r.note) {
+    text('rec-note', r.note);
+    $('rec-note').className = r.error ? 'err' : '';
+  }
+}
+
+function onData(s) {
+  last = s;
+  lastAt = performance.now();
+  text('clock', s.clock);
+  refreshSafety(s);
+  refreshValues(s);
+  refreshRec(s.rec);
+  refreshNodes(s);
+  addForce(s);
+  if (activeTab === 'monitor') drawChart(s.t, model.warn_force);
+  controlPanel.update(s);
+  manualPanel.update(s);
+  teachPanel.update(s);
+  scene?.update(s);
+}
+
+function watchdog() {
+  if (performance.now() - lastAt < SILENT_MS) return;
+  text('banner', '○ 모니터 서버와 연결 끊김' + (last ? ', 화면은 마지막으로 받은 값' : ''));
+  $('banner').className = '';
+  text('icon', ICON.lost); text('state', '연결 안 됨'); text('code', '모니터 서버에서 값이 오지 않음');
+  $('icon').style.color = $('state').style.color = C.lost;
+  $('safety').classList.remove('alert');
+  head.link.textContent = '끊김';
+  head.link.style.color = C.stop;
+  document.body.classList.add('lost');
+  scene?.update(null);
+}
+
+const postRec = (what, body) => fetch(`/api/record/${what}`, {
+  method: 'POST', headers: controlPanel.headers({'Content-Type': 'application/json'}), body: JSON.stringify(body || {}),
+}).catch(() => {});
+$('rec').onclick = () => recOn ? postRec('stop') : postRec('start', {memo: $('memo').value});
+$('memo').onkeydown = e => { if (e.key === 'Enter' && recOn && $('memo').value.trim()) postRec('memo', {memo: $('memo').value}); };
+
+async function start() {
+  try {
+    model = await (await fetch('/api/model')).json();
+  } catch {
+    text('banner', '○ 모니터 서버와 연결되지 않음');
+    return setTimeout(start, 2000);
+  }
+  head.ns.textContent = '/' + model.ns;
+  controlPanel.refreshMe();
+  const connect = () => {
+    const es = new EventSource('/api/stream');
+    es.onmessage = e => onData(JSON.parse(e.data));
+    es.onerror = () => { es.close(); setTimeout(connect, 1500); };
+  };
+  connect();
+  setInterval(watchdog, 500);
+  try {
+    const {createScene} = await import('/scene.js');
+    scene = await createScene(model);
+    $('scene-note').hidden = true;
+    if (last) scene.update(last);
+  } catch (e) {
+    console.error(e);
+    text('scene-note', '이 브라우저에서는 3D 화면을 볼 수 없습니다. 나머지 값은 정상으로 나옵니다.');
+  }
+}
+start();

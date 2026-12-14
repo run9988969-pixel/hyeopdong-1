@@ -1,0 +1,64 @@
+--- a/doosan-robot2/dsr_controller2/src/dsr_controller2.cpp
++++ b/doosan-robot2/dsr_controller2/src/dsr_controller2.cpp
+@@ -2384,6 +2384,7 @@
+ 	error_log_pub_ = get_node()->create_publisher<dsr_msgs2::msg::RobotError>("error", 100);
+   disconnect_pub_ = get_node()->create_publisher<dsr_msgs2::msg::RobotDisconnection>("robot_disconnection", 100);
+ 
++  monitor_cb_group_ = get_node()->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+   cb_group_ = get_node()->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
+   // Subscription declarations
+   m_sub_alter_motion_stream           = get_node()->create_subscription<dsr_msgs2::msg::AlterMotionStream>(svc_prefix_ + "alter_motion_stream", 20, alter_cb);
+@@ -2400,12 +2401,12 @@
+   
+   
+   m_nh_srv_set_robot_mode             = get_node()->create_service<dsr_msgs2::srv::SetRobotMode>(svc_prefix_ + "system/set_robot_mode", set_robot_mode_cb);
+-  m_nh_srv_get_robot_mode             = get_node()->create_service<dsr_msgs2::srv::GetRobotMode>(svc_prefix_ + "system/get_robot_mode", get_robot_mode_cb);     
++  m_nh_srv_get_robot_mode             = get_node()->create_service<dsr_msgs2::srv::GetRobotMode>(svc_prefix_ + "system/get_robot_mode", get_robot_mode_cb, rclcpp::ServicesQoS(), monitor_cb_group_);     
+   m_nh_srv_set_robot_system           = get_node()->create_service<dsr_msgs2::srv::SetRobotSystem>(svc_prefix_ + "system/set_robot_system", set_robot_system_cb);         
+-  m_nh_srv_get_robot_system           = get_node()->create_service<dsr_msgs2::srv::GetRobotSystem>(svc_prefix_ + "system/get_robot_system", get_robot_system_cb);         
+-  m_nh_srv_get_robot_state            = get_node()->create_service<dsr_msgs2::srv::GetRobotState>(svc_prefix_ + "system/get_robot_state", get_robot_state_cb);        
++  m_nh_srv_get_robot_system           = get_node()->create_service<dsr_msgs2::srv::GetRobotSystem>(svc_prefix_ + "system/get_robot_system", get_robot_system_cb, rclcpp::ServicesQoS(), monitor_cb_group_);         
++  m_nh_srv_get_robot_state            = get_node()->create_service<dsr_msgs2::srv::GetRobotState>(svc_prefix_ + "system/get_robot_state", get_robot_state_cb, rclcpp::ServicesQoS(), monitor_cb_group_);        
+   m_nh_srv_set_robot_speed_mode       = get_node()->create_service<dsr_msgs2::srv::SetRobotSpeedMode>(svc_prefix_ + "system/set_robot_speed_mode", set_robot_speed_mode_cb);    
+-  m_nh_srv_get_robot_speed_mode       = get_node()->create_service<dsr_msgs2::srv::GetRobotSpeedMode>(svc_prefix_ + "system/get_robot_speed_mode", get_robot_speed_mode_cb);       
++  m_nh_srv_get_robot_speed_mode       = get_node()->create_service<dsr_msgs2::srv::GetRobotSpeedMode>(svc_prefix_ + "system/get_robot_speed_mode", get_robot_speed_mode_cb, rclcpp::ServicesQoS(), monitor_cb_group_);       
+   m_nh_srv_get_current_pose           = get_node()->create_service<dsr_msgs2::srv::GetCurrentPose>(svc_prefix_ + "system/get_current_pose", get_current_pose_cb);   
+   m_nh_srv_set_safe_stop_reset_type   = get_node()->create_service<dsr_msgs2::srv::SetSafeStopResetType>(svc_prefix_ + "system/set_safe_stop_reset_type", set_safe_stop_reset_type_cb);           
+   m_nh_srv_get_last_alarm             = get_node()->create_service<dsr_msgs2::srv::GetLastAlarm>(svc_prefix_ + "system/get_last_alarm", get_last_alarm_cb);   
+@@ -2455,7 +2456,7 @@
+   m_nh_srv_get_current_velj               = get_node()->create_service<dsr_msgs2::srv::GetCurrentVelj>(svc_prefix_ + "aux_control/get_current_velj", get_current_velj_cb);                                
+   m_nh_srv_get_desired_posj               = get_node()->create_service<dsr_msgs2::srv::GetDesiredPosj>(svc_prefix_ + "aux_control/get_desired_posj", get_desired_posj_cb);         
+   m_nh_srv_get_desired_velj               = get_node()->create_service<dsr_msgs2::srv::GetDesiredVelj>(svc_prefix_ + "aux_control/get_desired_velj", get_desired_velj_cb);                                   
+-  m_nh_srv_get_current_posx               = get_node()->create_service<dsr_msgs2::srv::GetCurrentPosx>(svc_prefix_ + "aux_control/get_current_posx", get_current_posx_cb);                               
++  m_nh_srv_get_current_posx               = get_node()->create_service<dsr_msgs2::srv::GetCurrentPosx>(svc_prefix_ + "aux_control/get_current_posx", get_current_posx_cb, rclcpp::ServicesQoS(), monitor_cb_group_);                               
+   m_nh_srv_get_current_tool_flange_posx   = get_node()->create_service<dsr_msgs2::srv::GetCurrentToolFlangePosx>(svc_prefix_ + "aux_control/get_current_tool_flange_posx", get_current_tool_flange_posx_cb);                 
+   m_nh_srv_get_current_velx               = get_node()->create_service<dsr_msgs2::srv::GetCurrentVelx>(svc_prefix_ + "aux_control/get_current_velx", get_current_velx_cb);                         
+   m_nh_srv_get_desired_posx               = get_node()->create_service<dsr_msgs2::srv::GetDesiredPosx>(svc_prefix_ + "aux_control/get_desired_posx", get_desired_posx_cb);     
+@@ -2464,7 +2465,7 @@
+   m_nh_srv_get_current_rotm               = get_node()->create_service<dsr_msgs2::srv::GetCurrentRotm>(svc_prefix_ + "aux_control/get_current_rotm", get_current_rotm_cb);                     
+   m_nh_srv_get_joint_torque               = get_node()->create_service<dsr_msgs2::srv::GetJointTorque>(svc_prefix_ + "aux_control/get_joint_torque", get_joint_torque_cb);                     
+   m_nh_srv_get_external_torque            = get_node()->create_service<dsr_msgs2::srv::GetExternalTorque>(svc_prefix_ + "aux_control/get_external_torque", get_external_torque_cb);                
+-  m_nh_srv_get_tool_force                 = get_node()->create_service<dsr_msgs2::srv::GetToolForce>(svc_prefix_ + "aux_control/get_tool_force", get_tool_force_cb);                               
++  m_nh_srv_get_tool_force                 = get_node()->create_service<dsr_msgs2::srv::GetToolForce>(svc_prefix_ + "aux_control/get_tool_force", get_tool_force_cb, rclcpp::ServicesQoS(), monitor_cb_group_);                               
+   m_nh_srv_get_solution_space             = get_node()->create_service<dsr_msgs2::srv::GetSolutionSpace>(svc_prefix_ + "aux_control/get_solution_space", get_solution_space_cb);       
+   m_nh_srv_get_orientation_error          = get_node()->create_service<dsr_msgs2::srv::GetOrientationError>(svc_prefix_ + "aux_control/get_orientation_error", get_orientation_error_cb);              
+   m_nh_srv_get_robot_link_info            = get_node()->create_service<dsr_msgs2::srv::GetRobotLinkInfo>(svc_prefix_ + "aux_control/get_robot_link_info", get_robot_link_info_cb);
+@@ -2515,7 +2516,7 @@
+   //  TCP
+   m_nh_srv_config_create_tcp      = get_node()->create_service<dsr_msgs2::srv::ConfigCreateTcp>(svc_prefix_ + "tcp/config_create_tcp", config_create_tcp_cb);    
+   m_nh_srv_config_delete_tcp      = get_node()->create_service<dsr_msgs2::srv::ConfigDeleteTcp>(svc_prefix_ + "tcp/config_delete_tcp", config_delete_tcp_cb);  
+-  m_nh_srv_get_current_tcp        = get_node()->create_service<dsr_msgs2::srv::GetCurrentTcp>(svc_prefix_ + "tcp/get_current_tcp", get_current_tcp_cb);       
++  m_nh_srv_get_current_tcp        = get_node()->create_service<dsr_msgs2::srv::GetCurrentTcp>(svc_prefix_ + "tcp/get_current_tcp", get_current_tcp_cb, rclcpp::ServicesQoS(), monitor_cb_group_);       
+   m_nh_srv_set_current_tcp        = get_node()->create_service<dsr_msgs2::srv::SetCurrentTcp>(svc_prefix_ + "tcp/set_current_tcp", set_current_tcp_cb);       
+ 
+   //  Tool
+--- a/doosan-robot2/dsr_controller2/include/dsr_controller2/dsr_controller2.hpp
++++ b/doosan-robot2/dsr_controller2/include/dsr_controller2/dsr_controller2.hpp
+@@ -590,6 +590,7 @@
+ 
+   // We may need to distinguish the callback group based on the traits of the services.
+   rclcpp::CallbackGroup::SharedPtr cb_group_;
++  rclcpp::CallbackGroup::SharedPtr monitor_cb_group_;
+ 
+   rclcpp::Subscription<dsr_msgs2::msg::AlterMotionStream>::SharedPtr   m_sub_alter_motion_stream;
+   rclcpp::Subscription<dsr_msgs2::msg::ServojStream>::SharedPtr        m_sub_servoj_stream;
