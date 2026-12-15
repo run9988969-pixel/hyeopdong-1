@@ -17,7 +17,7 @@
 | | [design/interface_spec.md](./design/interface_spec.md) | JSON/YAML 스키마 5종, HTTP/SSE REST API 및 상태코드, 두산 `dsr_msgs2` 서비스/토픽 일람 |
 | **③ 운영 · 테스트 · 개발 참고** | [unit_test_guide.md](./unit_test_guide.md) | 권장 L1~L4 테스트 피라미드, 로컬 SIL 격리, `SkillRunner` · `GatewayClient` 호환 가이드 |
 | | [dev_guide.md](./dev_guide.md) | 팀원·AI 에이전트용 개발·테스트·기록 참고 메모 |
-| | [../src/robot_gateway/README.md](../src/robot_gateway/README.md) | 웹 HMI 현장 버튼별 사용법 및 안전·직접교시 상태 전이도 |
+| | [../src/robot_gateway/README.md](../src/robot_gateway/README.md) | 상황별 웹 HMI 버튼 조작 흐름 및 PackML · DsrState 안전 상태 전이도 |
 | **④ 실기 테스트 기록** | [tests/admin_hmi_unit_test.md](./tests/admin_hmi_unit_test.md) | 관리자 HMI · 실물 로봇 연결 단위 테스트 기록 및 로그 |
 
 ---

@@ -2,7 +2,7 @@
 
 두산 협동로봇(M0609 + RG2) 기반 블록 조립 자동화 프로젝트(ROS 2 Jazzy Overlay 워크스페이스).
 
-> **작업 시작 전 참고**: 전체 문서 목차는 [docs/README.md](docs/README.md)에서 한눈에 볼 수 있습니다. 시스템 구조는 [docs/architecture.md](docs/architecture.md), 상세 설계·하드웨어/노드 관계도·인터페이스 명세는 [docs/design/](docs/README.md), 비상정지·서보 차단·직접교시 상태 변이는 [src/robot_gateway/README.md](src/robot_gateway/README.md)를 참고해 주세요.
+> **작업 시작 전 참고**: 전체 문서 목차는 [docs/README.md](docs/README.md)에서 한눈에 볼 수 있습니다. 시스템 구조는 [docs/architecture.md](docs/architecture.md), 상세 설계·하드웨어/노드 관계도·인터페이스 명세는 [docs/design/](docs/README.md), 상황별 HMI 버튼 조작 흐름 및 PackML·안전 상태 전이는 [src/robot_gateway/README.md](src/robot_gateway/README.md)를 참고해 주세요.
 
 ## 디렉터리 구조
 
