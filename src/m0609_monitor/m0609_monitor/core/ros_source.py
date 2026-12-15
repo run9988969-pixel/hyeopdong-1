@@ -7,7 +7,7 @@ from dsr_msgs2.msg import RobotDisconnection, RobotError
 from dsr_msgs2.srv import (GetCurrentPosx, GetCurrentTcp, GetExternalTorque, GetRobotMode,
                            GetRobotSpeedMode, GetRobotState, GetRobotSystem, GetToolForce)
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
-from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from sensor_msgs.msg import JointState
 
 from .nodes import NodeWatcher
@@ -186,7 +186,8 @@ class RosSource:
         )
 
     def start(self):
-        self.executor = MultiThreadedExecutor(num_threads=4)
+        # ROS 2 Jazzy rclpy MultiThreadedExecutor 100Hz GIL 스핀 버그 회피 (모든 콜백은 비차단 async)
+        self.executor = SingleThreadedExecutor()
         self.executor.add_node(self.node)
         self.thread = threading.Thread(target=self._spin, daemon=True)
         self.thread.start()

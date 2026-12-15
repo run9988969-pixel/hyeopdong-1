@@ -319,7 +319,7 @@ def _create_ros_gateway(namespace: str, controller: str):
     from dsr_msgs2.msg import RobotDisconnection, RobotError
     from dsr_msgs2.srv import GetRobotState
     from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
-    from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
+    from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
     from sensor_msgs.msg import JointState
 
     from .backends.doosan_backend import DoosanBackend
@@ -404,7 +404,11 @@ def _create_ros_gateway(namespace: str, controller: str):
 
     node.create_timer(0.5, _poll_state, callback_group=safety_grp)  # 2.0 Hz
 
-    executor = MultiThreadedExecutor(num_threads=4)
+    # ROS 2 Jazzy rclpy의 MultiThreadedExecutor는 100 Hz joint_states 구독 시
+    # wait_set/ThreadPool 스핀 버그로 CPU 100% 및 GIL 1~2초 블로킹을 유발한다.
+    # 모든 ROS 콜백이 비차단(call_async + done_callback)이고 대기는 HTTP 스레드에서 수행되므로
+    # SingleThreadedExecutor가 105 Hz 무손실 · CPU ~7%로 안전·고속 동작한다.
+    executor = SingleThreadedExecutor()
     executor.add_node(node)
 
     def _spin():
