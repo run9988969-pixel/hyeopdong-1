@@ -44,10 +44,39 @@ def _zyz_rot_matrix(a_deg: float, b_deg: float, c_deg: float):
     )
 
 
+def _rot_x(deg: float):
+    r = math.radians(deg)
+    c, s = math.cos(r), math.sin(r)
+    return ((1.0, 0.0, 0.0), (0.0, c, -s), (0.0, s, c))
+
+
+def _rot_y(deg: float):
+    r = math.radians(deg)
+    c, s = math.cos(r), math.sin(r)
+    return ((c, 0.0, s), (0.0, 1.0, 0.0), (-s, 0.0, c))
+
+
 def _rot_z(deg: float):
     r = math.radians(deg)
     c, s = math.cos(r), math.sin(r)
     return ((c, -s, 0.0), (s, c, 0.0), (0.0, 0.0, 1.0))
+
+
+def _rot_to_zyz(r) -> Tuple[float, float, float]:
+    """3x3 회전 행렬을 두산 ZYZ 오일러 각도(A, B, C deg)로 변환한다."""
+    cb = max(-1.0, min(1.0, r[2][2]))
+    b = math.acos(cb)
+    sb = math.sin(b)
+    if abs(sb) > 1e-6:
+        a = math.atan2(r[1][2], r[0][2])
+        c = math.atan2(r[2][1], -r[2][0])
+    elif cb > 0.0:  # B ≈ 0°
+        a = math.atan2(r[1][0], r[0][0])
+        c = 0.0
+    else:           # B ≈ 180°
+        a = math.atan2(-r[1][0], -r[0][0])
+        c = 0.0
+    return math.degrees(a), math.degrees(b), math.degrees(c)
 
 
 def _mat_mul(a, b):
@@ -596,31 +625,56 @@ class DoosanBackend(RobotBackend):
 
         return _verify
 
-    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
+    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base',
+                 drx=0.0, dry=0.0) -> CommandResult:
         srv_cls, _ = self._srvs['move_line']
         ref_code = 1 if coord_ref == 'tool' else 0
         ref_tag = 'TCP' if ref_code == 1 else 'Base'
         before = self.current_posx(ref=0)
+        dx, dy, dz = float(dx), float(dy), float(dz)
+        drx, dry, drz = float(drx), float(dry), float(drz)
         req = srv_cls.Request()
-        req.pos = [float(dx), float(dy), float(dz), 0.0, 0.0, float(drz)]
         req.vel = [float(vel), 20.0]
         req.acc = [60.0, 40.0]
         req.time = 0.0
         req.radius = 0.0
-        req.ref = ref_code
-        req.mode = 1        # DR_MV_MOD_REL
         req.blend_type = 0
+        if drx != 0.0 or dry != 0.0:
+            # 두산 REL movel의 (A,B,C)는 ZYZ 오일러각이므로 Rx/Ry 회전은 회전행렬 합성 후 ABS(Base)로 전송
+            if before is None or len(before) < 6:
+                return CommandResult(False, f'스텝 조그 [{ref_tag}] 실패: 현재 직교 좌표 조회 불가')
+            r_before = _zyz_rot_matrix(float(before[3]), float(before[4]), float(before[5]))
+            r_delta = _mat_mul(_mat_mul(_rot_x(drx), _rot_y(dry)), _rot_z(drz))
+            if ref_code == 1:
+                d_base = _mat_vec(r_before, (dx, dy, dz))
+                tx, ty, tz = before[0] + d_base[0], before[1] + d_base[1], before[2] + d_base[2]
+                r_target = _mat_mul(r_before, r_delta)
+            else:
+                tx, ty, tz = before[0] + dx, before[1] + dy, before[2] + dz
+                r_target = _mat_mul(r_delta, r_before)
+            ta, tb, tc = _rot_to_zyz(r_target)
+            target_abs = [tx, ty, tz, ta, tb, tc]
+            req.pos = target_abs
+            req.ref = 0     # DR_BASE
+            req.mode = 0    # DR_MV_MOD_ABS
+            verify_fn = lambda: pose_reached(self.current_posx(ref=0), target_abs)
+        else:
+            req.pos = [dx, dy, dz, 0.0, 0.0, drz]
+            req.ref = ref_code
+            req.mode = 1    # DR_MV_MOD_REL
+            verify_fn = self._make_rel_line_verifier(before, dx, dy, dz, drz, ref_code=ref_code)
         res = self._exec_async_motion(
             'move_line',
             req,
             timeout=15.0,
             label=f'스텝 조그 [{ref_tag}]',
-            verify_fn=self._make_rel_line_verifier(before, float(dx), float(dy), float(dz), float(drz), ref_code=ref_code),
+            verify_fn=verify_fn,
         )
         if res.ok:
+            rot_txt = f'dRx={drx:+.1f}, dRy={dry:+.1f}, dRz={drz:+.1f}°' if (drx or dry) else f'dRz={drz:+.1f}°'
             return CommandResult(
                 True,
-                f'스텝 조그 완료 [{ref_tag}] (dX={dx:+.1f}, dY={dy:+.1f}, dZ={dz:+.1f} mm, dRz={drz:+.1f}°)',
+                f'스텝 조그 완료 [{ref_tag}] (dX={dx:+.1f}, dY={dy:+.1f}, dZ={dz:+.1f} mm, {rot_txt})',
                 data={'coord_ref': coord_ref},
             )
         return res

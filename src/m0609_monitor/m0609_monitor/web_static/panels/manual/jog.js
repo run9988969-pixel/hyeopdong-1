@@ -1,11 +1,14 @@
 // 스텝 조그 + Hold-to-Run 연속 조그(80ms 하트비트 · 단조 seq) 서브모듈.
 const $ = id => document.getElementById(id);
 
-const STEPS = ['1', '5', '20', '50'];
+const STEPS = ['0.5', '1', '5', '10', '20', '50', '100'];
+const ROT_STEPS = ['1', '5', '15', '30', '45'];
 const HOLD_AXIS_MAP = {
   '+x': [6, +1], '-x': [6, -1],
   '+y': [7, +1], '-y': [7, -1],
   '+z': [8, +1], '-z': [8, -1],
+  '+rx': [9, +1], '-rx': [9, -1],
+  '+ry': [10, +1], '-ry': [10, -1],
   '+rz': [11, +1], '-rz': [11, -1],
 };
 
@@ -20,10 +23,39 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
   const refSel = $('manual-coord-ref');
   const refLabel = $('manual-ref-label');
   const stepSel = $('manual-step');
+  const stepValIn = $('manual-step-val');
   const rotSel = $('manual-rot-step');
+  const rotValIn = $('manual-rot-val');
   const velIn = $('manual-vel');
   const kbBadge = $('manual-kb-badge');
   const jogBtns = Array.from(document.querySelectorAll('[data-jog]'));
+
+  function bindPresetInput(sel, inp, presets, minV, maxV, fallback) {
+    if (!sel || !inp) return;
+    sel.onchange = () => {
+      if (sel.value !== 'custom') {
+        inp.value = sel.value;
+      } else {
+        inp.focus();
+        inp.select();
+      }
+    };
+    inp.oninput = () => {
+      const v = Number(inp.value);
+      if (!Number.isFinite(v)) return;
+      const match = presets.find(p => Math.abs(Number(p) - v) < 1e-6);
+      sel.value = match || 'custom';
+    };
+    inp.onblur = () => {
+      const v = Number(inp.value);
+      const clamped = Number.isFinite(v) ? Math.max(minV, Math.min(maxV, v)) : fallback;
+      inp.value = String(clamped);
+      const match = presets.find(p => Math.abs(Number(p) - clamped) < 1e-6);
+      sel.value = match || 'custom';
+    };
+  }
+  bindPresetInput(stepSel, stepValIn, STEPS, 0.1, 100.0, 5.0);
+  bindPresetInput(rotSel, rotValIn, ROT_STEPS, 0.5, 45.0, 5.0);
 
   // 페이지 새로고침(F5) 후에도 단조 증가 유지
   let jogSeq = Math.floor(Date.now());
@@ -43,17 +75,23 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
 
   function sendStepAxis(axis) {
     if (!safety.isMotionReady()) return;
-    const step = Number(stepSel.value) || 5.0;
-    const rstep = Number(rotSel.value) || 5.0;
+    const rawStep = Number(stepValIn ? stepValIn.value : stepSel.value);
+    const step = Number.isFinite(rawStep) && rawStep > 0 ? Math.min(100.0, rawStep) : 5.0;
+    const rawRot = Number(rotValIn ? rotValIn.value : rotSel.value);
+    const rstep = Number.isFinite(rawRot) && rawRot > 0 ? Math.min(45.0, rawRot) : 5.0;
     const vel = Number(velIn.value) || 30.0;
     const coord_ref = refSel.value === 'tool' ? 'tool' : 'base';
-    const p = { dx: 0, dy: 0, dz: 0, drz: 0, vel, coord_ref };
+    const p = { dx: 0, dy: 0, dz: 0, drx: 0, dry: 0, drz: 0, vel, coord_ref };
     if (axis === '+x') p.dx = step;
     else if (axis === '-x') p.dx = -step;
     else if (axis === '+y') p.dy = step;
     else if (axis === '-y') p.dy = -step;
     else if (axis === '+z') p.dz = step;
     else if (axis === '-z') p.dz = -step;
+    else if (axis === '+rx') p.drx = rstep;
+    else if (axis === '-rx') p.drx = -rstep;
+    else if (axis === '+ry') p.dry = rstep;
+    else if (axis === '-ry') p.dry = -rstep;
     else if (axis === '+rz') p.drz = rstep;
     else if (axis === '-rz') p.drz = -rstep;
     safety.callManual('step_jog', p);
@@ -128,19 +166,24 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
 
   function syncDisabled(motionOk, reason = '') {
     if (!motionOk) stopHold();
-    const controls = modeSel ? [modeSel, refSel, stepSel, rotSel, velIn, ...jogBtns] : [refSel, stepSel, rotSel, velIn, ...jogBtns];
+    const baseCtrls = [refSel, stepSel, stepValIn, rotSel, rotValIn, velIn, ...jogBtns].filter(Boolean);
+    const controls = modeSel ? [modeSel, ...baseCtrls] : baseCtrls;
     for (const el of controls) {
       el.disabled = !motionOk;
       if (!motionOk && reason) el.title = `비활성: ${reason}`;
       else el.removeAttribute('title');
     }
     if (kbBadge) {
-      kbBadge.textContent = motionOk ? '⌨ 키보드 활성 (WASD/QE/ZC · R/G 그리퍼 · Space=E-STOP)' : '⌨ 키보드 대기';
+      kbBadge.textContent = motionOk ? '⌨ 키보드 활성 (왼손 WASD/QE/ZC · 오른손 IK/JL/UO · Space=E-STOP)' : '⌨ 키보드 대기';
       kbBadge.className = motionOk ? 'kb-badge on' : 'kb-badge';
     }
   }
 
-  const KEY_MAP = { w: '+x', s: '-x', a: '+y', d: '-y', e: '+z', q: '-z', c: '+rz', z: '-rz' };
+  const KEY_MAP = {
+    w: '+x', s: '-x', a: '+y', d: '-y', e: '+z', q: '-z',
+    c: '+rz', z: '-rz',
+    i: '+rx', k: '-rx', l: '+ry', j: '-ry', o: '+rz', u: '-rz',
+  };
 
   document.addEventListener('keydown', e => {
     if (!isManualTabActive?.()) return;
@@ -172,10 +215,13 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     }
     if (k === '[' || k === ']') {
       e.preventDefault();
-      const idx = STEPS.indexOf(stepSel.value);
-      const next = Math.max(0, Math.min(STEPS.length - 1, (idx < 0 ? 1 : idx) + (k === ']' ? 1 : -1)));
+      const cur = Number(stepValIn ? stepValIn.value : stepSel.value) || 5.0;
+      let idx = STEPS.findIndex(s => Number(s) >= cur - 1e-6);
+      if (idx < 0) idx = STEPS.length - 1;
+      const next = Math.max(0, Math.min(STEPS.length - 1, idx + (k === ']' ? 1 : -1)));
       stepSel.value = STEPS[next];
-      safety.setStatus(`조그 스텝: ${stepSel.value} mm`, false);
+      if (stepValIn) stepValIn.value = STEPS[next];
+      safety.setStatus(`조그 스텝: ${STEPS[next]} mm`, false);
       return;
     }
     if (k === '-' || k === '=') {

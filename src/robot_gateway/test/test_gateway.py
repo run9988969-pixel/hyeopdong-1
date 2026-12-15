@@ -17,8 +17,8 @@ def test_gateway_mock_operations_and_audit():
     r_tcp = gw.step_jog(owner='jsb', dz=10.0, vel=25.0, coord_ref='tool')
     assert r_tcp.ok is True and r_tcp.data.get('coord_ref') == 'tool'
     assert gw.step_jog(owner='jsb', dx=5.0, coord_ref='world').ok is False
-    assert gw.step_jog(owner='jsb', dx=100.0).ok is False  # > 50mm 거부
-    assert gw.step_jog(owner='jsb', drz=45.0).ok is False  # > 30deg 거부
+    assert gw.step_jog(owner='jsb', dx=150.0).ok is False  # > 100mm 거부
+    assert gw.step_jog(owner='jsb', drz=60.0).ok is False  # > 45deg 거부
     assert gw.step_jog(owner='jsb').ok is False            # 0 이동 거부
 
     # 수직 후퇴 + 안전 홈 복귀 + 그리퍼 + 안전정지 리셋

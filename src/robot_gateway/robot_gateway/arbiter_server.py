@@ -243,6 +243,7 @@ def _dispatch_command(gw: RobotGateway, action: str, body: dict):
             owner=body.get('owner', 'hmi'),
             dx=body.get('dx', 0.0), dy=body.get('dy', 0.0),
             dz=body.get('dz', 0.0), drz=body.get('drz', 0.0),
+            drx=body.get('drx', 0.0), dry=body.get('dry', 0.0),
             vel=body.get('vel', 30.0), coord_ref=body.get('coord_ref', 'base'),
         )
     if action == 'jog_hold':

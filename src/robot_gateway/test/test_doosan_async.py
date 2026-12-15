@@ -242,3 +242,34 @@ def test_force_active_skips_false_success_position_rejection_and_tool_rel_transf
     )
     node.clients['aux_control/get_current_posx'].handler = node.handlers['aux_control/get_current_posx']
     assert be.step_jog(dz=10.0, coord_ref='tool').ok is True
+
+
+def test_step_jog_rx_ry_rotation_uses_exact_matrix_abs_move():
+    from robot_gateway.backends.doosan_backend import _mat_mul, _rot_geodesic_deg, _rot_x, _zyz_rot_matrix
+
+    sent = []
+    cur = [300.0, 0.0, 200.0, 90.0, 180.0, 120.0]
+
+    def on_move(req):
+        sent.append((req.mode, req.ref, list(req.pos)))
+        cur[:] = list(req.pos)
+        return _FakeFuture(SimpleNamespace(success=True))
+
+    node = _FakeNode({
+        'motion/move_line': on_move,
+        'motion/check_motion': lambda _r: _FakeFuture(SimpleNamespace(status=0, success=True)),
+        'aux_control/get_current_posx': lambda _r: _FakeFuture(
+            SimpleNamespace(task_pos_info=[SimpleNamespace(data=list(cur))], success=True)
+        ),
+    })
+    be = DoosanBackend(node, poll_interval_sec=0.01, grace_sec=0.03)
+    r_before = _zyz_rot_matrix(90.0, 180.0, 120.0)
+    res = be.step_jog(drx=10.0, coord_ref='tool')
+    assert res.ok is True
+    assert len(sent) == 1
+    mode, ref, pos = sent[0]
+    assert mode == 0 and ref == 0  # ABS / BASE
+    assert abs(pos[0] - 300.0) < 1e-3 and abs(pos[2] - 200.0) < 1e-3
+    r_after = _zyz_rot_matrix(pos[3], pos[4], pos[5])
+    r_expected = _mat_mul(r_before, _rot_x(10.0))
+    assert _rot_geodesic_deg(r_after, r_expected) < 0.05

@@ -75,17 +75,21 @@ class MockBackend(RobotBackend):
             self.demo_source.reset_estop()
         return CommandResult(True, '안전정지·서보 리셋 완료 (Mock → STANDBY)', data={'dsr_state': int(DsrState.STANDBY)})
 
-    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
+    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base',
+                 drx=0.0, dry=0.0) -> CommandResult:
         if self.is_cancelled():
             return CommandResult(False, '스텝 조그 중단됨', data={'locked': True})
         self.pose[0] = round(self.pose[0] + dx, 2)
         self.pose[1] = round(self.pose[1] + dy, 2)
         self.pose[2] = round(self.pose[2] + dz, 2)
+        self.pose[3] = round(self.pose[3] + drx, 2)
+        self.pose[4] = round(self.pose[4] + dry, 2)
         self.pose[5] = round(self.pose[5] + drz, 2)
         ref_tag = 'TCP' if coord_ref == 'tool' else 'Base'
         return CommandResult(
             True,
-            f'스텝 조그 완료 [{ref_tag}] (Mock: dX={dx:+.1f}, dY={dy:+.1f}, dZ={dz:+.1f} mm, dRz={drz:+.1f}° @ {vel:.0f} mm/s)',
+            f'스텝 조그 완료 [{ref_tag}] (Mock: dX={dx:+.1f}, dY={dy:+.1f}, dZ={dz:+.1f} mm, '
+            f'dRx={drx:+.1f}, dRy={dry:+.1f}, dRz={drz:+.1f}° @ {vel:.0f} mm/s)',
             data={'pose': list(self.pose), 'coord_ref': coord_ref},
         )
 

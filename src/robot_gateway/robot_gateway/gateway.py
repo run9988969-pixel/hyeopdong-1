@@ -12,8 +12,8 @@ from .path_safety import (PATH_MAX_ACC_DEG_S2, PATH_MAX_POINTS,
                           PATH_MAX_VEL_DEG_S, check_joint_path, sanitize_joint_path)
 from .watchdog import JogWatchdog
 
-MAX_LINEAR_STEP_MM = 50.0
-MAX_ROT_STEP_DEG = 30.0
+MAX_LINEAR_STEP_MM = 100.0
+MAX_ROT_STEP_DEG = 45.0
 MIN_VEL_MM_S = 5.0
 MAX_VEL_MM_S = 100.0
 MAX_RETRACT_MM = 150.0
@@ -603,8 +603,10 @@ class RobotGateway:
             self.release_force_if_active(best_effort=True, timeout=1.0, force_dirty_check=True)
         return res
 
-    def step_jog(self, owner='hmi', dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
-        dx, dy, dz, drz = float(dx), float(dy), float(dz), float(drz)
+    def step_jog(self, owner='hmi', dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base',
+                 drx=0.0, dry=0.0) -> CommandResult:
+        dx, dy, dz = float(dx), float(dy), float(dz)
+        drx, dry, drz = float(drx), float(dry), float(drz)
         ref = str(coord_ref or 'base').strip().lower()
         if ref not in COORD_REFS:
             return self._record(owner, 'step_jog', CommandResult(
@@ -612,14 +614,16 @@ class RobotGateway:
         if abs(dx) > MAX_LINEAR_STEP_MM or abs(dy) > MAX_LINEAR_STEP_MM or abs(dz) > MAX_LINEAR_STEP_MM:
             return self._record(owner, 'step_jog', CommandResult(
                 False, f'1회 직선 스텝은 최대 ±{MAX_LINEAR_STEP_MM:.0f} mm까지 허용됩니다'))
-        if abs(drz) > MAX_ROT_STEP_DEG:
+        if abs(drx) > MAX_ROT_STEP_DEG or abs(dry) > MAX_ROT_STEP_DEG or abs(drz) > MAX_ROT_STEP_DEG:
             return self._record(owner, 'step_jog', CommandResult(
                 False, f'1회 회전 스텝은 최대 ±{MAX_ROT_STEP_DEG:.0f}°까지 허용됩니다'))
-        if dx == 0 and dy == 0 and dz == 0 and drz == 0:
+        if dx == 0 and dy == 0 and dz == 0 and drx == 0 and dry == 0 and drz == 0:
             return self._record(owner, 'step_jog', CommandResult(False, '이동량이 0입니다'))
         vel = max(MIN_VEL_MM_S, min(MAX_VEL_MM_S, float(vel)))
 
         def _do_jog():
+            if drx != 0.0 or dry != 0.0:
+                return self.backend.step_jog(dx, dy, dz, drz, vel, coord_ref=ref, drx=drx, dry=dry)
             if ref == 'base':
                 try:
                     return self.backend.step_jog(dx, dy, dz, drz, vel, coord_ref=ref)

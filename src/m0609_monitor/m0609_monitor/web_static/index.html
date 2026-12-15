@@ -167,33 +167,57 @@
             </label>
             <label>직선
               <select id="manual-step" disabled>
+                <option value="0.5">0.5 mm</option>
                 <option value="1">1 mm</option>
                 <option value="5" selected>5 mm</option>
+                <option value="10">10 mm</option>
                 <option value="20">20 mm</option>
                 <option value="50">50 mm</option>
+                <option value="100">100 mm</option>
+                <option value="custom">직접 입력</option>
               </select>
+              <input id="manual-step-val" type="number" value="5" min="0.1" max="100" step="0.5" style="width:64px" title="직선 스텝 직접 입력 (0.1 ~ 100 mm)" disabled>
             </label>
             <label>회전
               <select id="manual-rot-step" disabled>
+                <option value="1">1°</option>
                 <option value="5" selected>5°</option>
                 <option value="15">15°</option>
+                <option value="30">30°</option>
+                <option value="45">45°</option>
+                <option value="custom">직접 입력</option>
               </select>
+              <input id="manual-rot-val" type="number" value="5" min="0.5" max="45" step="0.5" style="width:58px" title="회전 스텝 직접 입력 (0.5 ~ 45°)" disabled>
             </label>
             <label>속도
               <input id="manual-vel" type="number" value="30" min="5" max="100" step="5" style="width:68px" disabled>
             </label>
           </div>
-          <div class="jog-grid">
-            <button data-jog="-x" disabled>-X (S)</button>
-            <button data-jog="+x" disabled>+X (W)</button>
-            <button data-jog="-y" disabled>-Y (D)</button>
-            <button data-jog="+y" disabled>+Y (A)</button>
-            <button data-jog="-z" disabled>-Z 하강 (Q)</button>
-            <button data-jog="+z" disabled>+Z 상승 (E)</button>
-            <button data-jog="-rz" disabled>-Rz 회전 (Z)</button>
-            <button data-jog="+rz" disabled>+Rz 회전 (C)</button>
+          <div class="jog-pads">
+            <div class="jog-group">
+              <div class="jog-group-title">위치 이동 <small>왼손 QWE / ASD</small></div>
+              <div class="jog-pad">
+                <button data-jog="-z" class="jog-z" disabled><span class="jog-ax">↓ -Z</span><kbd>Q</kbd></button>
+                <button data-jog="+x" disabled><span class="jog-ax">↑ +X</span><kbd>W</kbd></button>
+                <button data-jog="+z" class="jog-z" disabled><span class="jog-ax">↑ +Z</span><kbd>E</kbd></button>
+                <button data-jog="+y" disabled><span class="jog-ax">← +Y</span><kbd>A</kbd></button>
+                <button data-jog="-x" disabled><span class="jog-ax">↓ -X</span><kbd>S</kbd></button>
+                <button data-jog="-y" disabled><span class="jog-ax">→ -Y</span><kbd>D</kbd></button>
+              </div>
+            </div>
+            <div class="jog-group">
+              <div class="jog-group-title">자세 회전 <small>오른손 UIO / JKL</small></div>
+              <div class="jog-pad">
+                <button data-jog="-rz" class="jog-z" disabled><span class="jog-ax">↺ -Rz</span><kbd>U</kbd></button>
+                <button data-jog="+rx" disabled><span class="jog-ax">⤴ +Rx</span><kbd>I</kbd></button>
+                <button data-jog="+rz" class="jog-z" disabled><span class="jog-ax">↻ +Rz</span><kbd>O</kbd></button>
+                <button data-jog="-ry" disabled><span class="jog-ax">↶ -Ry</span><kbd>J</kbd></button>
+                <button data-jog="-rx" disabled><span class="jog-ax">⤵ -Rx</span><kbd>K</kbd></button>
+                <button data-jog="+ry" disabled><span class="jog-ax">↷ +Ry</span><kbd>L</kbd></button>
+              </div>
+            </div>
           </div>
-          <small class="teach-status">키보드 단축키: <b>W/S</b>(±X) · <b>A/D</b>(±Y) · <b>Q/E</b>(±Z) · <b>Z/C</b>(±Rz) · <b>R/G</b>(그리퍼 열기/닫기) · <b>[ / ]</b>(스텝) · <b>- / =</b>(속도) · <b>Space</b>(E-STOP)</small>
+          <small class="teach-status">추가 단축키: <b>Z/C</b>(±Rz) · <b>R/G</b>(그리퍼 열기/닫기) · <b>[ / ]</b>(스텝) · <b>- / =</b>(속도) · <b>Space</b>(E-STOP)</small>
         </div>
 
         <div class="manual-block">

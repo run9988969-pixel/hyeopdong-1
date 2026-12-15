@@ -70,7 +70,7 @@ class RobotBackend(ABC):
         """안전정지(SAFE_STOP / SAFE_OFF / SAFE_STOP2 / SAFE_OFF2 / RECOVERY) 리셋 요청."""
 
     @abstractmethod
-    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
+    def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base', drx=0.0, dry=0.0) -> CommandResult:
         """지정 좌표계('base'=월드 | 'tool'=TCP) 기준 상대 스텝 이동 (mm, deg)."""
 
     def jog(self, axis: int, ref: int, speed_pct: float) -> CommandResult:

@@ -117,6 +117,16 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .manual-btn-row{display:flex;flex-wrap:wrap;gap:8px}
 .jog-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .jog-grid button{padding:8px 6px;font-weight:600}
+.jog-pads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.jog-group{border:1px solid var(--line);border-radius:6px;padding:8px;background:rgba(0,0,0,.22);display:flex;flex-direction:column;gap:6px}
+.jog-group-title{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;font-weight:700;color:var(--sub);padding:0 2px}
+.jog-group-title small{font-size:11px;font-weight:400;color:var(--dim)}
+.jog-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.jog-pad button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:7px 4px;font-weight:600;min-height:48px}
+.jog-pad button .jog-ax{font-size:13px;line-height:1.15;white-space:nowrap}
+.jog-pad button kbd{font:600 10.5px/1 monospace;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,.07);border:1px solid #4d565d;color:var(--sub)}
+.jog-pad button.jog-z:not(:disabled){border-color:#3a6491;background:#1c2834}
+.jog-pad button.jog-z:hover:not(:disabled){border-color:#69a7e8;background:#223446}
 .danger-pulse{background:#8f2425;border-color:var(--stop);color:#fff;font-weight:700}
 
 /* 티칭 패널 */
@@ -144,7 +154,7 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 
 @media(max-width:1100px){body{height:auto;overflow:auto}.workspace{grid-template-columns:1fr;overflow:visible}.view-col,.tab-col{height:auto;overflow:visible}#scene{height:40vh;min-height:260px;max-height:none;flex:none}.live-log-panel{flex:none}.live-log-list{max-height:200px}.dual-row{grid-template-columns:1fr}}
-@media(max-width:640px){.workspace{padding:8px}.split{grid-template-columns:1fr}.jog-grid{grid-template-columns:repeat(2,1fr)}.right{margin-left:0;width:100%;justify-content:space-between}button{min-height:38px}}
+@media(max-width:640px){.workspace{padding:8px}.split{grid-template-columns:1fr}.jog-grid{grid-template-columns:repeat(2,1fr)}.jog-pads{grid-template-columns:1fr}.right{margin-left:0;width:100%;justify-content:space-between}button{min-height:38px}}
 .speed-row{align-items:center}
 .speed-row input[type=range]{flex:1;min-width:160px}
 #manual-servo-off:not(:disabled){border-color:#c93b3b;color:#ff9b9b}

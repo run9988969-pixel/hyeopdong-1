@@ -207,9 +207,11 @@ class RemoteGatewayProxy:
             return CommandResult(False, str(data.get('error') or f'Arbiter 오류 ({code})'))
         return CommandResult(bool(data.get('ok')), str(data.get('message') or ''), dict(data.get('data') or {}))
 
-    def step_jog(self, owner='hmi', dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
+    def step_jog(self, owner='hmi', dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base',
+                 drx=0.0, dry=0.0) -> CommandResult:
         return self._cmd('step_jog', {
-            'owner': owner, 'dx': dx, 'dy': dy, 'dz': dz, 'drz': drz, 'vel': vel, 'coord_ref': coord_ref,
+            'owner': owner, 'dx': dx, 'dy': dy, 'dz': dz,
+            'drx': drx, 'dry': dry, 'drz': drz, 'vel': vel, 'coord_ref': coord_ref,
         }, motion=True)
 
     def jog_hold(self, owner='hmi', *, axis=6, ref=0, speed_pct=20.0, deadman_pressed=False, seq=0, session_key=None) -> CommandResult:
