@@ -271,6 +271,14 @@ export function initSafety(control, { onNote, onRender }) {
     } else {
       armHint.textContent = '수동 제어 활성 — 버튼 또는 키보드(WASD/QE/ZC · R/G 그리퍼 · Space=E-STOP)로 이동 가능';
     }
+    const teachJogEl = $('teach-jog-status');
+    const teachStrip = $('teach-jog-strip');
+    if (teachJogEl) {
+      teachJogEl.textContent = motionOk
+        ? '⌨ 키보드 조그 활성 — 이 탭에서도 WASD/QE/ZC(이동) · R/G(그리퍼) · Space(E-STOP)로 바로 움직이며 캡처할 수 있습니다.'
+        : `⌨ 키보드 조그 대기 (${mReason || '비활성'}) — 수동 제어 탭에서 [수동 제어 활성화] 후 사용하세요.`;
+    }
+    if (teachStrip) teachStrip.classList.toggle('on', motionOk);
     onRender?.({ writable, armed, busy, motionOk, estopLatched, opMode, mReason });
   }
 

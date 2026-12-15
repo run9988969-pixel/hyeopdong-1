@@ -24,7 +24,9 @@
 
 <nav class="tabs" role="tablist">
   <button class="tab-btn active" data-tab-btn="monitor" role="tab" aria-selected="true">모니터링</button>
-  <button class="tab-btn" data-tab-btn="manual" role="tab" aria-selected="false">수동 제어·티칭</button>
+  <button class="tab-btn" data-tab-btn="manual" role="tab" aria-selected="false">수동 제어</button>
+  <button class="tab-btn" data-tab-btn="teach" role="tab" aria-selected="false">좌표 티칭</button>
+  <button class="tab-btn" data-tab-btn="diag" role="tab" aria-selected="false">진단 · 시스템</button>
   <div class="comm-leds" id="comm-leds" title="통신 상태 요약 (웹서버 · 드라이버 서비스 · 토픽 스트림)">
     <span class="cled" id="led-web"><i></i>웹서버</span>
     <span class="cled" id="led-drv"><i></i>드라이버</span>
@@ -59,9 +61,9 @@
     </section>
   </section>
 
-  <!-- 우측: 선택한 탭만 표시 (2탭: 모니터링 / 수동 제어·티칭) -->
+  <!-- 우측: 목적별 4탭 (모니터링 / 수동 제어 / 좌표 티칭 / 진단·시스템) -->
   <section class="tab-col">
-    <!-- 탭 1: 모니터링 -->
+    <!-- 탭 1: 모니터링 (핵심 운전 지표만) -->
     <div class="tab-pane" data-tab-pane="monitor">
       <section class="panel safety" id="safety">
         <h2>안전 상태 <small>상태 표시</small></h2>
@@ -75,11 +77,6 @@
         <div id="tcp" class="tcpgrid"></div>
         <small id="tcp-name"></small>
       </section>
-      <section class="panel reach">
-        <h2>구동 한계 거리 <small>현재 자세를 유지할 때 남은 거리</small></h2>
-        <p class="line"><b id="ratio" class="big">–</b> <small id="dist"></small></p>
-        <div id="reach" class="rows"></div>
-      </section>
       <section class="panel force">
         <h2>외력 <small>TCP 기준, 베이스 좌표계</small></h2>
         <p class="line"><b id="fmag" class="big">–</b> <small id="fnote"></small></p>
@@ -89,25 +86,9 @@
         <section class="panel"><h2>관절 한계 <small id="jnote"></small></h2><div id="joints" class="rows"></div></section>
         <section class="panel"><h2>관절 외력 <small id="tnote"></small></h2><div id="torque" class="rows"></div></section>
       </div>
-      <section class="panel comm-panel" id="comm-panel">
-        <h2>통신 상태 진단 <small id="comm-summary">측정 중</small></h2>
-        <div class="comm-kpis">
-          <div class="ckpi"><span>드라이버 RTT</span><b id="comm-rtt">–</b></div>
-          <div class="ckpi"><span>응답 손실률</span><b id="comm-loss">–</b></div>
-          <div class="ckpi"><span>joint_states 주기</span><b id="comm-hz">–</b></div>
-          <div class="ckpi"><span>연결 끊김</span><b id="comm-disc">0회</b></div>
-        </div>
-        <canvas id="rtt-chart"></canvas>
-        <div class="comm-streams" id="comm-streams"></div>
-      </section>
-      <section class="panel nodes">
-        <h2>ROS 노드 <small id="nnote"></small></h2>
-        <div class="kv"><span>실행 중 프로그램</span><div id="programs">–</div></div>
-        <ul id="nevents"></ul>
-      </section>
     </div>
 
-    <!-- 탭 2: 수동 제어 · 안전 복구 · 좌표 티칭 통합 -->
+    <!-- 탭 2: 수동 제어 · 안전 복구 -->
     <div class="tab-pane" data-tab-pane="manual" hidden>
       <section class="panel manual-panel">
         <h2>수동 제어 · 안전 복구 <small>범용 robot_gateway</small></h2>
@@ -261,8 +242,15 @@
 
         <p id="manual-status" class="teach-status">대기 중</p>
       </section>
+    </div>
 
-      <!-- 통합 좌표 티칭 (station.yaml v2 — 제어권 없이도 캡처·저장 가능) -->
+    <!-- 탭 3: 좌표 티칭 (station.yaml v2 전용) -->
+    <div class="tab-pane" data-tab-pane="teach" hidden>
+      <div class="teach-jog-strip" id="teach-jog-strip">
+        <span id="teach-jog-status">⌨ 키보드 조그 대기 — 수동 제어 탭에서 [수동 제어 활성화] 후 WASD/QE/ZC로 바로 움직이며 캡처할 수 있습니다.</span>
+        <button type="button" id="teach-goto-manual">수동 제어 열기 →</button>
+      </div>
+      <!-- 통합 좌표 티칭 (station.yaml v2 — 캡처 미리보기는 제어권 없이 가능, 저장은 관리자 전용) -->
       <section class="panel teach" id="teach">
         <h2>좌표 티칭 (station.yaml v2) <small id="teach-badge">대기 중</small></h2>
         <div class="teach-toolbar">
@@ -368,7 +356,36 @@
           <!-- 리스트 / 그리드 보기 및 선택 삭제용 요약 카드 목록 -->
           <div id="teach-point-cards" class="pt-cards list" hidden></div>
         </div>
-        <p id="teach-status" class="teach-status">제어권 없이도 현재 TCP를 캡처·저장할 수 있습니다.</p>
+        <p id="teach-status" class="teach-status">제어권 없이도 현재 TCP를 캡처할 수 있습니다 (파일 저장은 관리자 PIN 필요).</p>
+      </section>
+    </div>
+
+    <!-- 탭 4: 진단 · 시스템 (구동 한계 · 통신 진단 · ROS 노드 · 감사 로그) -->
+    <div class="tab-pane" data-tab-pane="diag" hidden>
+      <section class="panel reach">
+        <h2>구동 한계 거리 <small>현재 자세를 유지할 때 남은 거리</small></h2>
+        <p class="line"><b id="ratio" class="big">–</b> <small id="dist"></small></p>
+        <div id="reach" class="rows"></div>
+      </section>
+      <section class="panel comm-panel" id="comm-panel">
+        <h2>통신 상태 진단 <small id="comm-summary">측정 중</small></h2>
+        <div class="comm-kpis">
+          <div class="ckpi"><span>드라이버 RTT</span><b id="comm-rtt">–</b></div>
+          <div class="ckpi"><span>응답 손실률</span><b id="comm-loss">–</b></div>
+          <div class="ckpi"><span>joint_states 주기</span><b id="comm-hz">–</b></div>
+          <div class="ckpi"><span>연결 끊김</span><b id="comm-disc">0회</b></div>
+        </div>
+        <canvas id="rtt-chart"></canvas>
+        <div class="comm-streams" id="comm-streams"></div>
+      </section>
+      <section class="panel nodes">
+        <h2>ROS 노드 <small id="nnote"></small></h2>
+        <div class="kv"><span>실행 중 프로그램</span><div id="programs">–</div></div>
+        <ul id="nevents"></ul>
+      </section>
+      <section class="panel audit-panel" id="audit-panel">
+        <h2>제어 감사 로그 <small id="audit-note">관리자(admin) 전용</small></h2>
+        <ul id="audit-list" class="audit-list"><li class="audit-empty">관리자 PIN 로그인 시 최근 제어 감사 로그가 표시됩니다.</li></ul>
       </section>
     </div>
   </section>

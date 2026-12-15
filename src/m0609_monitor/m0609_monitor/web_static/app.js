@@ -57,11 +57,13 @@ function switchTab(name) {
   if (jumpBtn) jumpBtn.hidden = !(lastBannerJump && $('banner-text')?.textContent && name !== 'manual');
   if (name === 'monitor' && last && model) {
     drawChart(last.t, model.warn_force);
+  } else if (name === 'diag' && last) {
     drawRttChart(last.comm?.rtt_history || []);
   }
 }
 for (const b of tabBtns) b.onclick = () => switchTab(b.dataset.tabBtn);
 if ($('banner-goto-manual')) $('banner-goto-manual').onclick = () => switchTab('manual');
+if ($('teach-goto-manual')) $('teach-goto-manual').onclick = () => switchTab('manual');
 
 // ---- 부품 -----------------------------------------------------------------
 function rows(id, names, centered) {
@@ -168,7 +170,7 @@ const controlPanel = initControl({
 manualPanel = initManual(controlPanel, {
   onNote: showNote,
   onEstopKey: () => { if (!$('estop').disabled) $('estop').click(); },
-  isManualTabActive: () => activeTab === 'manual',
+  isManualTabActive: () => activeTab === 'manual' || activeTab === 'teach',
 });
 
 function refreshSafety(s) {
@@ -294,12 +296,34 @@ function refreshValues(s) {
 
 function refreshNodes(s) {
   text('nnote', s.nodes ? `노드 ${s.nodes}개` : '찾는 중');
-  text('programs', s.programs.length ? s.programs.join(', ') : '없음');
-  $('programs').style.color = s.programs.length ? '' : C.lost;
-  const key = JSON.stringify(s.node_events);
+  const progs = s.programs || [];
+  text('programs', progs.length ? progs.join(', ') : (s.nodes ? '관리자(admin) 로그인 시 표시' : '없음'));
+  $('programs').style.color = progs.length ? '' : C.lost;
+  const key = JSON.stringify(s.node_events || []);
   if (refreshNodes.key === key) return;
   refreshNodes.key = key;
-  $('nevents').replaceChildren(...s.node_events.map(e => { const li = el('li'); li.append(el('time', e.clock), el('span', e.text)); return li; }));
+  $('nevents').replaceChildren(...(s.node_events || []).map(e => { const li = el('li'); li.append(el('time', e.clock), el('span', e.text)); return li; }));
+}
+
+function refreshAudit(s) {
+  const ul = $('audit-list');
+  if (!ul) return;
+  const rows = s.audit || [];
+  const key = JSON.stringify(rows);
+  if (refreshAudit.key === key) return;
+  refreshAudit.key = key;
+  if (!rows.length) {
+    text('audit-note', '관리자(admin) 전용');
+    ul.innerHTML = '<li class="audit-empty">관리자 PIN 로그인 시 최근 제어 감사 로그가 표시됩니다.</li>';
+    return;
+  }
+  text('audit-note', `최근 ${rows.length}건`);
+  ul.replaceChildren(...rows.map(a => {
+    const li = el('li');
+    const sym = el('span', a.ok ? '✓' : '✕', a.ok ? 'audit-ok' : 'audit-err');
+    li.append(el('time', a.clock || ''), sym, el('span', `[${a.owner || 'sys'}] ${a.action || ''}: ${a.message || ''}`));
+    return li;
+  }));
 }
 
 function refreshRec(r) {
@@ -434,7 +458,7 @@ function refreshComm(s) {
       }));
     }
   }
-  if (activeTab === 'monitor') drawRttChart(c.rtt_history || []);
+  if (activeTab === 'diag') drawRttChart(c.rtt_history || []);
 }
 
 function onData(s) {
@@ -445,6 +469,7 @@ function onData(s) {
   refreshValues(s);
   if (s.rec) refreshRec(s.rec);
   refreshNodes(s);
+  refreshAudit(s);
   refreshComm(s);
   refreshLiveLog(s);
   addForce(s);

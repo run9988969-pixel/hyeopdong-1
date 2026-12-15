@@ -48,14 +48,14 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 #rec-note{font-size:13px;color:var(--sub);overflow-wrap:anywhere}
 #rec-note.err{color:var(--stop)}
 
-.workspace{flex:1;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;padding:10px 12px;min-height:0;overflow:hidden}
+.workspace{flex:1;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:14px;padding:12px 14px;min-height:0;overflow:hidden}
 .workspace>*{min-width:0;min-height:0}
-.view-col{height:100%;display:flex;flex-direction:column;gap:8px;overflow:hidden}
-.tab-col{height:100%;display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding-right:4px}
-.tab-pane{display:flex;flex-direction:column;gap:10px;padding-bottom:16px}
-.dual-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.view-col{height:100%;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.tab-col{height:100%;display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding-right:6px}
+.tab-pane{display:flex;flex-direction:column;gap:12px;padding-bottom:20px}
+.dual-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 
-.panel{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 14px 12px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:12px 16px 14px}
 .panel.alert{border:2px solid #c62f30}
 .bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;flex:0 0 auto}
 .bar>div{display:flex;flex-wrap:wrap;gap:6px}
@@ -264,3 +264,6 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .cpill.ok{background:#19281d;color:var(--ok);border:1px solid #2c6e3b}
 .cpill.stale{background:#2f2614;color:var(--warn);border:1px solid #9c721c}
 .cpill.lost{background:#33191a;color:var(--stop);border:1px solid #8f2425}
+.teach-jog-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;border-radius:6px;background:var(--card);border:1px solid var(--line);font-size:13px;color:var(--sub)}
+.teach-jog-strip.on{background:#182430;border-color:#2a6099;color:var(--info);font-weight:600}
+.teach-jog-strip button{padding:4px 10px;font-size:12px;white-space:nowrap}
