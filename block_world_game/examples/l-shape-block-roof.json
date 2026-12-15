@@ -1,0 +1,204 @@
+{
+ "version": 1,
+ "robot_ready": true,
+ "ungrippable": [],
+ "violations": [],
+ "board": {
+  "cols": 24,
+  "rows": 24,
+  "pitch_mm": 15.95,
+  "layer_mm": 19,
+  "max_layer": 7,
+  "max_top_mm": 133
+ },
+ "blocks": [
+  {
+   "order": 1,
+   "id": 1,
+   "type": "2x2",
+   "color": "red",
+   "x": 0,
+   "y": 22,
+   "layer": 1,
+   "base_mm": 0,
+   "rotation": 0,
+   "grip": "y",
+   "press": [
+    [
+     0,
+     22
+    ],
+    [
+     0,
+     23
+    ],
+    [
+     1,
+     22
+    ],
+    [
+     1,
+     23
+    ]
+   ]
+  },
+  {
+   "order": 2,
+   "id": 2,
+   "type": "2x2",
+   "color": "red",
+   "x": 2,
+   "y": 22,
+   "layer": 1,
+   "base_mm": 0,
+   "rotation": 0,
+   "grip": "y",
+   "press": [
+    [
+     2,
+     22
+    ],
+    [
+     2,
+     23
+    ],
+    [
+     3,
+     22
+    ],
+    [
+     3,
+     23
+    ]
+   ]
+  },
+  {
+   "order": 3,
+   "id": 3,
+   "type": "3x2",
+   "color": "blue",
+   "x": 4,
+   "y": 22,
+   "layer": 1,
+   "base_mm": 0,
+   "rotation": 0,
+   "grip": "y",
+   "press": [
+    [
+     4,
+     22
+    ],
+    [
+     4,
+     23
+    ],
+    [
+     5,
+     22
+    ],
+    [
+     5,
+     23
+    ],
+    [
+     6,
+     22
+    ],
+    [
+     6,
+     23
+    ]
+   ]
+  },
+  {
+   "order": 4,
+   "id": 4,
+   "type": "2x2",
+   "color": "yellow",
+   "x": 0,
+   "y": 20,
+   "layer": 1,
+   "base_mm": 0,
+   "rotation": 0,
+   "grip": "x",
+   "press": [
+    [
+     0,
+     20
+    ],
+    [
+     0,
+     21
+    ],
+    [
+     1,
+     20
+    ],
+    [
+     1,
+     21
+    ]
+   ]
+  },
+  {
+   "order": 5,
+   "id": 5,
+   "type": "2x2",
+   "color": "yellow",
+   "x": 0,
+   "y": 18,
+   "layer": 1,
+   "base_mm": 0,
+   "rotation": 0,
+   "grip": "x",
+   "press": [
+    [
+     0,
+     18
+    ],
+    [
+     0,
+     19
+    ],
+    [
+     1,
+     18
+    ],
+    [
+     1,
+     19
+    ]
+   ]
+  },
+  {
+   "order": 6,
+   "id": 6,
+   "type": "2x2",
+   "color": "red",
+   "x": 0,
+   "y": 22,
+   "layer": 2,
+   "base_mm": 19,
+   "rotation": 0,
+   "grip": "y",
+   "press": [
+    [
+     0,
+     22
+    ],
+    [
+     0,
+     23
+    ],
+    [
+     1,
+     22
+    ],
+    [
+     1,
+     23
+    ]
+   ]
+  }
+ ]
+}
