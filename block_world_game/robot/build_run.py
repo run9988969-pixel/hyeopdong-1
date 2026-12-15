@@ -43,6 +43,13 @@ V_FAST, A_FAST = 80, 80
 V_SLOW, A_SLOW = 25, 25
 V_CREEP = 10
 
+# ---------- MoveIt 운반 (--moveit) ----------
+MOVEIT_VEL, MOVEIT_ACC = 20.0, 40.0     # movesj 관절 속도·가속도 (deg/s, deg/s²)
+MOVEIT_FIRST_TOL = 2.0                  # 계획 첫 점과 현재 관절각 차이 허용 (deg)
+MOVEIT_MAX_STEP = 20.0                  # 이웃 경유점 관절 변화 상한 (deg)
+MOVEIT_MAX_POINTS = 60
+HOME_DEG = [0.0, 0.0, 90.0, 0.0, 90.0, 0.0]   # 드라이런 출발 자세
+
 # ---------- 높이 (mm) ----------
 STUD_H = 4.5
 SAFE_MIN_U = 120.0       # 판 위 이동 최소 높이 (사용자 좌표계 z)
@@ -97,14 +104,34 @@ def wrap180(a):
 #  로봇 접근 계층: --dry 이면 출력만, 아니면 DSR_ROBOT2 호출
 # =========================================================
 class DryRobot:
-    def __init__(self):
+    def __init__(self, kin=None):
         self.z = {}
+        self.kin = kin                  # --moveit 드라이런: movel 목표를 IK 로 풀어 관절각을 따라감
+        self.q = list(HOME_DEG)
 
     def log(self, s):
         print('  · ' + s)
 
     def move(self, p, frame, v, label=''):
         self.log(f"movel {frame:4} [{', '.join(f'{x:8.2f}' for x in p)}] v={v} {label}")
+        if self.kin is not None:
+            if frame == 'base':
+                m = R.from_euler('ZYZ', p[3:6], degrees=True).as_matrix()
+                goal = np.eye(4)
+                goal[:3, :3], goal[:3, 3] = m, np.asarray(p[:3]) / 1000.0
+            else:
+                goal = self.kin.user_pose(p[0], p[1], p[2], p[5])
+            q = self.kin.ik(goal, np.deg2rad(self.q))
+            if q is None:
+                raise Abort(f'드라이런 IK 실패: {frame} {p[:3]}')
+            self.q = [float(v) for v in np.rad2deg(q)]
+
+    def joints(self):
+        return list(self.q)
+
+    def follow(self, path, label=''):
+        self.log(f'movesj {len(path)}점 {label}')
+        self.q = list(path[-1])
 
     def grip(self):
         self.log('그리퍼 닫기')
@@ -139,9 +166,9 @@ class DsrRobot:
         self.node = rclpy.create_node('block_world_run', namespace=ROBOT_ID)
         setattr(DR_init, '__dsr__node', self.node)
         import DSR_ROBOT2 as D        # 노드 등록 후 import
-        from DR_common2 import posx
+        from DR_common2 import posx, posj
         from dsr_msgs2.srv import MoveStop
-        self.D, self.posx, self.MoveStop = D, posx, MoveStop
+        self.D, self.posx, self.posj, self.MoveStop = D, posx, posj, MoveStop
         self.logger = self.node.get_logger()
         self.stop_cli = self.node.create_client(MoveStop, 'dsr_controller2/motion/move_stop')
         if not self.stop_cli.wait_for_service(timeout_sec=5.0):
@@ -161,6 +188,19 @@ class DsrRobot:
 
     def move(self, p, frame, v, label=''):
         self.D.movel(self.posx(*p), v=v, a=v, ref=self.ref(frame))
+
+    def joints(self):
+        q = self.D.get_current_posj()
+        if q is None or len(q) != 6:
+            raise Abort('현재 관절각을 읽지 못함')
+        return [float(v) for v in q]
+
+    def follow(self, path, label=''):
+        D = self.D
+        if D.get_robot_state() != 1:            # 1 = STANDBY
+            raise Abort(f'로봇이 대기 상태가 아니어서 {label} 이동을 중단')
+        if D.movesj([self.posj(*q) for q in path], vel=MOVEIT_VEL, acc=MOVEIT_ACC) != 0:
+            raise Abort(f'{label} 이동 실패 (movesj)')
 
     def _io(self, ch):
         D = self.D
@@ -243,8 +283,44 @@ class DsrRobot:
 # =========================================================
 #  조립 동작
 # =========================================================
+class Transit:
+    """--moveit: 레인 위로 가기(빈손)와 놓을 자리 위로 가기(블록 든 채)를 MoveIt 회피 경로로.
+    장애물 = 지금까지 놓인 블록 (--start 앞 순서 + 이번 실행에서 끼움 성공한 블록). 계획이 안 되면 False → 기존 경로."""
+
+    def __init__(self, rb, cfg_path, margin):
+        from avoid_path import AvoidPlannerProcess
+        self.rb = rb
+        self.placed = []
+        rb.log('MoveIt 계획 서버 시작 (도메인 187, 로봇과 분리)...')
+        self.planner = AvoidPlannerProcess(cfg_path, margin=margin)
+
+    def go(self, task, label, *, held, goal_lane=None):
+        rb = self.rb
+        q0 = rb.joints()
+        try:
+            ans = self.planner.plan(q0, task, self.placed, held=held, goal_lane=goal_lane)
+        except Exception as e:
+            ans = {'ok': False, 'error': f'계획 서버 오류: {e}'}
+        if not ans.get('ok'):
+            rb.log(f"⚠ MoveIt {label} 계획 실패: {ans.get('error')} → 기존 경로로")
+            return False
+        path, info = ans['path_deg'], ans['info']
+        first = max(abs(a - b) for a, b in zip(path[0], q0))
+        step = max(max(abs(a - b) for a, b in zip(p, q)) for p, q in zip(path, path[1:]))
+        if len(path) < 2 or len(path) > MOVEIT_MAX_POINTS or first > MOVEIT_FIRST_TOL or step > MOVEIT_MAX_STEP:
+            rb.log(f'⚠ MoveIt {label} 경로 검사 탈락 (점 {len(path)}, 첫 점 {first:.1f}°, 최대 변화 {step:.1f}°) → 기존 경로로')
+            return False
+        rb.log(f"MoveIt {label}: {info['how']} · 경유점 {info['points']}개 · TCP {info['tcp_path_mm']:.0f} mm · "
+               f"최고 사용자 z {info['max_tcp_z_user']:.0f} · 피할 블록 {info['placed']}개")
+        rb.follow(path, label)
+        return True
+
+    def close(self):
+        self.planner.close()
+
+
 class Builder:
-    def __init__(self, rb, cfg, step, dx=0.0, dy=0.0):
+    def __init__(self, rb, cfg, step, dx=0.0, dy=0.0, transit=None):
         self.rb, self.cfg, self.step = rb, cfg, step
         self.dx, self.dy = dx, dy                       # 놓기 오프셋 (사용자 좌표계 mm)
         self.g = cfg['grasp_from_top_mm']
@@ -252,6 +328,7 @@ class Builder:
         self.O_z = cfg['teach_points_base']['P3'][2]    # 사용자 z=0 의 베이스 높이 (판 기울기 0.23° 무시)
         self.contact0 = None        # 판 돌기 윗면 터치 높이 (사용자 z, 닫은 손가락)
         self.max_top = cfg['plate_top_z']
+        self.transit = transit
 
     def safe_u(self):
         return max(SAFE_MIN_U, self.max_top + SAFE_ABOVE_TOP + 40.0)
@@ -292,7 +369,11 @@ class Builder:
         safe_b = max(gz + LANE_LIFT, self.O_z + self.safe_u())
         rb.log(f"레인 {t['lane']} ({t['type']} {t['color']}) 집기")
         rb.grip()                                            # 누르기용으로 모음
-        rb.move([p[0], p[1], safe_b, *abc], 'base', V_FAST, '레인 위 (안전 높이)')
+        went = self.transit is not None and self.transit.go(
+            t, f"[{t['order']}] 집으러 (레인 {t['lane']})", held=False,
+            goal_lane={'posx': list(p), 'dz': above - gz})
+        if not went:
+            rb.move([p[0], p[1], safe_b, *abc], 'base', V_FAST, '레인 위 (안전 높이)')
         rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기')
         # 힘 제어는 느리므로 예상 접촉 10 mm 위까지는 천천히 movel (pick_place 와 같은 방식)
         rb.move([p[0], p[1], exp_contact + LANE_FORCE_START, *abc], 'base', V_CREEP, '누르기 시작 높이')
@@ -319,7 +400,8 @@ class Builder:
         rb.move([p[0], p[1], grip_z, *abc], 'base', V_CREEP, '잡는 높이')
         rb.grip()
         rb.move([p[0], p[1], grip_z + LANE_LIFT, *abc], 'base', V_CREEP, '들어 올리기')
-        rb.move([p[0], p[1], safe_b, *abc], 'base', V_SLOW)
+        if self.transit is None:
+            rb.move([p[0], p[1], safe_b, *abc], 'base', V_SLOW)
         return self.g
 
     # ---------- 방향 바꾸기 자리 ----------
@@ -357,7 +439,12 @@ class Builder:
         Z = Z_new
         X, Y = X + self.dx, Y + self.dy
         su = self.safe_u()
-        rb.move([X, Y, su, 0, 180, C], 'user', V_FAST, '놓을 자리 위')
+        went = False
+        if self.transit is not None:
+            goal = dict(t, place=[X, Y, Z, 0.0, 180.0, C], approach_z=approach)
+            went = self.transit.go(goal, f"[{t['order']}] 놓으러", held=True)
+        if not went:
+            rb.move([X, Y, su, 0, 180, C], 'user', V_FAST, '놓을 자리 위')
         rb.move([X, Y, approach, 0, 180, C], 'user', V_SLOW, '접근')
         rb.move([X, Y, Z + PLACE_START, 0, 180, C], 'user', V_SLOW, '흔들기 시작')
         if not rb.wiggle_place(Z + ENGAGE_MARGIN):
@@ -385,7 +472,11 @@ class Builder:
             if not ok:
                 rb.move([X, Y, su, 0, 180, C], 'user', V_SLOW)
                 raise Abort(f"순서 {t['order']} 칸 {i + 1} 끼움 실패")
-        rb.move([X, Y, su, 0, 180, C], 'user', V_SLOW)
+        if self.transit is not None:
+            rb.move([X, Y, approach, 0, 180, C], 'user', V_SLOW, '접근 높이로 (다음은 MoveIt)')
+            self.transit.placed.append(t)
+        else:
+            rb.move([X, Y, su, 0, 180, C], 'user', V_SLOW)
         self.max_top = max(self.max_top, t['block_top_z'])
 
 
@@ -401,6 +492,9 @@ def main():
     ap.add_argument('--dx', type=float, help='놓기 오프셋 x (사용자 mm, ③→① 쪽 +). 설정 place_offset 보다 우선')
     ap.add_argument('--dy', type=float, help='놓기 오프셋 y (사용자 mm, ③→④ 쪽 +). 설정 place_offset 보다 우선')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (끼움 높이 확인도 안 함)')
+    ap.add_argument('--moveit', action='store_true',
+                    help='집으러·놓으러 가는 구간을 MoveIt 회피 경로(movesj)로. 계획 실패 구간만 기존 안전 높이 경로')
+    ap.add_argument('--margin', type=float, default=10.0, help='--moveit 놓인 블록 부풀림 mm (기본 10)')
     a = ap.parse_args()
 
     cfg = json.loads(Path(a.config).read_text(encoding='utf-8'))
@@ -433,8 +527,17 @@ def main():
         if input("시작하려면 'start' 입력: ").strip() != 'start':
             sys.exit('취소')
 
-    rb = DryRobot() if a.dry else DsrRobot(cfg)
-    b = Builder(rb, cfg, step=a.step and not a.dry, dx=dx, dy=dy)
+    kin = None
+    if a.dry and a.moveit:
+        import plan_build
+        kin, _ = plan_build.model(cfg)
+    rb = DryRobot(kin) if a.dry else DsrRobot(cfg)
+    transit = None
+    if a.moveit:
+        transit = Transit(rb, a.config, a.margin)
+        transit.placed = [t for t in tasks if t['order'] < a.start]
+        rb.log(f'이미 놓였다고 보는 블록 {len(transit.placed)}개 (순서 1~{a.start - 1}) → MoveIt 장애물')
+    b = Builder(rb, cfg, step=a.step and not a.dry, dx=dx, dy=dy, transit=transit)
     # 이미 놓인 블록 높이 반영 (--start)
     for t in tasks:
         if t['order'] < a.start:
@@ -467,6 +570,8 @@ def main():
                 pass
         sys.exit(1)
     finally:
+        if transit is not None:
+            transit.close()
         rb.close()
 
 
