@@ -34,6 +34,8 @@ python3 -m http.server 8000
 | `index.html` | 게임 전체 (HTML·CSS·JS 한 파일) |
 | `examples/sample-house.json` | 예시 집 42개 블록. 게임의 'JSON 불러오기'로 열 수 있음 |
 | `examples/l-shape.json` | ㄱ자 모양 6개 블록. 좌표 방향(거울상) 확인용 |
+| `examples/sample-house-block-roof.json` | 예시 집의 지붕(경사 블록 4개)을 빨강 2×2 6개 계단 지붕으로 바꾼 것 (44개, 7층). 지붕 블록 잡기가 끝나기 전 실로봇 시험용 |
+| `examples/l-shape-block-roof.json` | ㄱ자의 맨 위 지붕을 빨강 2×2로 바꾼 것 (6개) |
 | `robot/build_run.py` | **실제 로봇 실행기**: 게임 JSON → 판 높이 측정 → 레인에서 누르고 집기 → 놓고 눌러 끼우기 |
 | `robot/plan_build.py`, `robot/run_plan.sh` | 경로 계획 (MoveIt 2 RRTConnect, 계획·충돌 검사만, 로봇은 안 움직임) |
 | `tools/convert_to_robot.py` | 게임 JSON → 로봇 작업 목록 (계산만) |
