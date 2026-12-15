@@ -132,7 +132,10 @@ flowchart TB
    - `base` (`ref = 0`, `DR_BASE`): 로봇 베이스 기준 월드 좌표계. 수직 후퇴(`+Z`), 판 기준점·레인 저장의 기본 기준.
    - `tool` (`ref = 1`, `DR_TOOL`): `GripperDA_v2` TCP 기준 좌표계. 수동 TCP 스텝 조그·그리퍼 축 정렬용.
    - `user` (`ref = 101..200`, `DR_USER`): 두산 제어기 사용자 좌표계. `station.yaml`의 `board_frame.mode = "controller_user"` 선택 시 사용하며, 제어기 재부팅 시 초기화될 수 있으므로 기동 시 `station.yaml` 기준점으로부터 재등록 가능하게 유지.
-2. **높이(`Z`) 계산 기준**: `slope` 블록(1.5층 = `28.5 mm`)으로 인한 반층(`9.5 mm`) 오프셋을 정확히 반영하기 위해, 층 번호 곱셈(`layer * 19`)이 아닌 **`base_mm` 절대 높이**를 기준으로 Z 좌표를 산출합니다.
+2. **보드 3D 변환($T_{\text{base}\leftarrow\text{board}}$) 및 높이(`Z`) 단일 기준**:
+   - `p00`, `p_x`, `p_y` 3점(동일 기준 높이에서 티칭)으로 Gram-Schmidt 직교정규화한 **단일 4×4 강체 변환행렬 $T_{\text{base}\leftarrow\text{board}}$**(Roll/Pitch/Yaw 3D 기울기 포함)가 DRCF User Frame 101 평면과 기하학적으로 동일합니다.
+   - `plate_top_z_mm`(`-9.95 mm`)는 이 평면 대비 판 윗면 Δz이며, `software_mapper` · `controller_user` · `moveit_planner`(`PlanningScene`) 3곳이 모두 동일한 $T_{\text{base}\leftarrow\text{board}}$와 실측 `GripperDA_v2` TCP(`[0, 0, 208.4 mm]`, `rz=30°`)를 공유합니다.
+   - `slope` 블록(1.5층 = `28.5 mm`)의 반층(`9.5 mm`) 오프셋 반영을 위해 층 번호 곱셈(`layer * 19`)이 아닌 **`plate_top_z_mm + base_mm` 절대 높이**를 기준으로 Z 좌표를 산출합니다.
 3. **안전 높이 및 작업 반경**:
    - `MoveHome` 실행 시 현재 TCP 높이가 `safe_z (120.0 mm)` 미만이면 먼저 Base `+Z` 수직 후퇴를 선행합니다.
    - `m0609_monitor`의 `Reach` 계산기는 `link_2(어깨)`–`link_5(손목)` 거리와 바닥(`floor_z_mm = 0 mm`) 여유를 실시간 감시해 작업 반경 경계(`warn_margin_mm = 100 mm`) 접근을 경고합니다.

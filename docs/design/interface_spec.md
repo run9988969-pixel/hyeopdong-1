@@ -62,7 +62,7 @@
 }
 ```
 - `fsm_state`: `IDLE` | `PLANNING` | `PICKING` | `REGRASPING` | `PLACING` | `VERIFYING` | `PAUSED_REFILL` | `PAUSED_VERIFY` | `WAITING_PICKUP` | `DONE` | `ABORTED`
-- `brick_steps.status` (State DB 내부): `PENDING` | `IN_PROGRESS` | `COMPLETED` | `UNKNOWN_INTERRUPTED` | `SKIPPED`
+- `brick_steps.status` (State DB 내부): `PENDING` | `IN_PROGRESS` | `COMPLETED` | `UNKNOWN_INTERRUPTED` | `SKIPPED` (`substep`: `PICKING` | `REGRASPING` | `TRANSPORT` | `PLACING` | `VERIFYING` 병행 기록)
 
 ### 1.4 `config/station.yaml` v2 (일반화 티칭 좌표 — 12/14 실측 보드 기준 반영)
 ```yaml
@@ -72,7 +72,7 @@ board_frame:
   mode: "software_mapper"      # "software_mapper" | "controller_user"
   user_coord_id: 101           # controller_user 모드일 때 DRCF 사용자 좌표계 ID (101~200)
   flip_y: true                 # 게임 Y축(화면 아래 +)과 로봇 +Y축 반전 보정
-  plate_top_z_mm: -9.95        # 사용자 좌표계 기준 판 윗면 높이 실측값
+  plate_top_z_mm: -9.95        # 3점(p00,p_x,p_y)이 정의하는 보드 평면(T_base<-board / User Frame 101) 대비 판 윗면 Δz 실측값
 points:
   # 판 기준점: 2x2 블록 중심 기준 (거리 22칸 = 350.9 mm, 실측 351 mm · 직각도 90±2° · 오른손 검증)
   - id: "p00"
@@ -167,7 +167,7 @@ points:
 | `POST /api/gateway/move_line` | `{"owner": "dev", "pos": [400,0,200,0,180,0], "vel": 60, "acc": 80, "coord_ref": "base", "mode": "abs", "user_coord_id": null}` | `vel ≤ 250 mm/s`, `acc ≤ 500`, `coord_ref`: `base`\|`tool`\|`user(101~200)` |
 | `POST /api/gateway/move_joint` | `{"owner": "dev", "pos_deg": [0,0,90,0,90,0], "vel": 30, "acc": 40, "mode": "abs"}` | `vel ≤ 120 deg/s`, `acc ≤ 200` |
 | `POST /api/gateway/move_joint_path` | `{"owner": "dev", "waypoints_deg": [[...],[...]], "vel": 20, "acc": 40}` | `vel ≤ 60 deg/s`, `acc ≤ 120 deg/s²`, `check_joint_path` (1~100점, M0609 URDF 관절한계, 이웃 ≤ 20°, 출발 오차 ≤ 2°) |
-| `POST /api/gateway/force` | `{"owner": "dev", "enable": true, "f_target": [0,0,-15,0,0,0], "f_dir": [0,0,1,0,0,0], "stiffness": [3000,3000,3000,200,200,200], "coord_ref": "base", "mod": 0}` | `enable=false`는 E-STOP 래치 중에도 해제 허용 |
+| `POST /api/gateway/force` | `{"owner": "dev", "enable": true, "f_target": [0,0,-15,0,0,0], "f_dir": [0,0,1,0,0,0], "stiffness": [3000,3000,3000,200,200,200], "coord_ref": "base", "mod": 0}` | `enable=false`는 E-STOP 래치 중에도 해제 허용. `f_target=null` 또는 `f_dir=[0,0,0,0,0,0]`은 순수 순응 모드(`TaskComplianceCtrl`만 활성). `HOLD`/Lease 만료 시 자동 역순 해제 |
 | `POST /api/gateway/gripper` | `{"owner": "dev", "action": "open"\|"close"}` | RG2 DO 1·2 엣지 트리거 안전 시퀀스 |
 
 #### ④ 수동 제어 · 복구 · 관리자 설정 · 계획/공정
@@ -180,7 +180,7 @@ points:
 | `POST /api/manual/robot_mode` / `speed` / `gripper` | `operator` / `admin` | `{"mode": "manual"\|"auto"}` / `{"percent": 50}` / `{"action": "open"\|"close"}` |
 | `POST /api/station` *(저장)* / `POST /api/admin/dev_mode` / `POST /api/admin/rules` | **`admin` 전용** | `{"filename": "station.yaml", "data": {...}}` / `{"enabled": true}` |
 | `POST /api/plan/check` / `POST /api/plan` | `user` / `operator` / `admin` | `MapDesign` JSON → `{"robot_ready": bool, "violations": [...], "plan": ...}` |
-| `POST /api/process/brick_decision` *(v2)* | `operator` / `admin` | `{"order_id": "ORD-001", "step_order": 4, "action": "RETRY"\|"SKIP"}` |
+| `POST /api/process/brick_decision` *(v2)* | `operator` / `admin` | `{"order_id": "ORD-001", "step_order": 4, "action": "RETRY"\|"SKIP", "gripper_cleared": true}` (`RETRY` 시 실물 `rg2_finger_joint` 개방 검증, 가상/미수신 시 `gripper_cleared=true` 필수) |
 
 ---
 
@@ -204,7 +204,7 @@ points:
 | `aux_control/get_external_torque` | `GetExternalTorque` | 10 Hz | `float64[6] ext_torque` (`J1..J6` 외력 토크 Nm) |
 | `aux_control/get_current_posx` | `GetCurrentPosx` | 5 Hz | `task_pos_info[0].data` (`[X,Y,Z,A,B,C]` — 정지 시 플랜지→TCP 오프셋 자동 보정) |
 | `aux_control/get_current_posj` | `GetCurrentPosj` | 온디맨드 | `float64[6] pos` (deg) — `check_joint_path` 출발 오차 `≤ 2°` 검증 |
-| `motion/check_motion` | `CheckMotion` | 20 Hz *(이동 중)* | `int8 status` (`0=IDLE, 1=INIT, 2=BUSY`) — 비동기 모션 완료 판정 |
+| `motion/check_motion` | `CheckMotion` | **10 Hz** *(이동 중)* | `int8 status` (`0=IDLE, 1=INIT, 2=BUSY`) — 비동기 모션 완료 판정 (`1/2` 미관측 시 알람·목표 오차 교차 검증) |
 | `system/get_robot_system` | `GetRobotSystem` | 0.2 Hz | `int8 robot_system` (`0=real, 1=virtual`) |
 | `tcp/get_current_tcp` | `GetCurrentTcp` | 0.2 Hz | `string info` (`GripperDA_v2`) |
 | `system/get_robot_mode` | `GetRobotMode` | 0.2 Hz | `int8 robot_mode` (`0=MANUAL, 1=AUTONOMOUS`) |
