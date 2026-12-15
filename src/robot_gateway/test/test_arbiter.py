@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from robot_gateway import DsrState, RobotGateway
-from robot_gateway.arbiter_server import ArbiterServer
+from robot_gateway.arbiter_server import ArbiterServer, ErrorLogWriter
 from robot_gateway.backends.mock_backend import FaultInjectableMockBackend
 
 from m0609_monitor.core import config
@@ -157,3 +157,31 @@ def test_env_host_local_script_isolates_dds():
         check=False,
     )
     assert proc.returncode == 0
+
+
+def test_error_log_writer_persists_jsonl_entries(tmp_path):
+    log_path = tmp_path / 'sub' / 'dsr_errors.jsonl'
+    writer = ErrorLogWriter(str(log_path), namespace='dsr01')
+    # 아직 기록 전에는 파일/폴더 미생성
+    assert not log_path.exists()
+
+    ok1 = writer.write(
+        level=3, group=4, code=1017,
+        msg1='1', msg2='0x7307', msg3='',
+        packml_state='ABORTED', dsr_state=None,
+    )
+    ok2 = writer.write(
+        level=2, group=2, code=3205,
+        msg1='singularity',
+        packml_state='IDLE', dsr_state=1,
+    )
+    assert ok1 is True and ok2 is True
+
+    lines = log_path.read_text(encoding='utf-8').splitlines()
+    assert len(lines) == 2
+    e1 = json.loads(lines[0])
+    assert e1['ns'] == 'dsr01' and e1['level'] == 3 and e1['group'] == 4 and e1['code'] == 1017
+    assert e1['msg1'] == '1' and e1['msg2'] == '0x7307' and e1['packml_state'] == 'ABORTED'
+    assert e1['dsr_state'] is None and 'ts' in e1 and 'unix_s' in e1
+    e2 = json.loads(lines[1])
+    assert e2['code'] == 3205 and e2['dsr_state'] == 1

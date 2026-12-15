@@ -5,13 +5,16 @@ PackML 상태 · E-STOP 래치 · 단일 Lease · ROS 2 드라이버 연결을 �
 보안 경계: 기본 바인딩은 127.0.0.1(루프백) 전용이며, LAN 외부 접근은 :8609 RBAC 관문만 허용한다.
 """
 import argparse
+from datetime import datetime
 import json
 import math
+import os
 import signal
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .backends.mock_backend import FaultInjectableMockBackend
@@ -19,6 +22,43 @@ from .gateway import RobotGateway
 
 LOOPBACK_HOSTS = ('127.0.0.1', 'localhost', '::1')
 ARM_JOINTS = ('joint_1', 'joint_2', 'joint_3', 'joint_4', 'joint_5', 'joint_6')
+DEFAULT_ERROR_LOG_PATH = '~/m0609_logs/dsr_errors.jsonl'
+
+
+class ErrorLogWriter:
+    """--debug 활성화 시 /<ns>/error 수신 이력을 JSONL 파일에 영구 누적 기록한다."""
+
+    def __init__(self, path: str, namespace: str = 'dsr01'):
+        self.path = Path(os.path.expanduser(path))
+        self.namespace = namespace
+        self._lock = threading.Lock()
+
+    def write(self, level: int, group: int, code: int,
+              msg1: str = '', msg2: str = '', msg3: str = '',
+              packml_state: str | None = None, dsr_state: int | None = None) -> bool:
+        entry = {
+            'ts': datetime.now().astimezone().isoformat(timespec='milliseconds'),
+            'unix_s': round(time.time(), 3),
+            'ns': self.namespace,
+            'level': int(level),
+            'group': int(group),
+            'code': int(code),
+            'msg1': str(msg1 or ''),
+            'msg2': str(msg2 or ''),
+            'msg3': str(msg3 or ''),
+            'packml_state': packml_state,
+            'dsr_state': dsr_state,
+        }
+        line = json.dumps(entry, ensure_ascii=False) + '\n'
+        try:
+            with self._lock:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with self.path.open('a', encoding='utf-8') as fp:
+                    fp.write(line)
+                    fp.flush()
+            return True
+        except OSError:
+            return False
 
 
 def _rec_dict(rec):
@@ -314,7 +354,7 @@ class ArbiterServer:
             self._wd_thread.join(timeout=1.0)
 
 
-def _create_ros_gateway(namespace: str, controller: str):
+def _create_ros_gateway(namespace: str, controller: str, error_logger: ErrorLogWriter | None = None):
     import rclpy
     from dsr_msgs2.msg import RobotDisconnection, RobotError
     from dsr_msgs2.srv import GetRobotState
@@ -353,15 +393,22 @@ def _create_ros_gateway(namespace: str, controller: str):
     )
     gw = RobotGateway(backend)
 
+    def _on_error(m):
+        lvl, grp, code = int(m.level), int(m.group), int(m.code)
+        msgs = (m.msg1, m.msg2, m.msg3)
+        backend.notify_error(lvl, grp, code, ', '.join(x for x in msgs if x))
+        gw.on_safety_alarm(lvl, grp, code, msgs)
+        if error_logger is not None:
+            st = gw.status()
+            error_logger.write(
+                level=lvl, group=grp, code=code,
+                msg1=m.msg1, msg2=m.msg2, msg3=m.msg3,
+                packml_state=st.get('packml_state'),
+                dsr_state=st.get('dsr_state'),
+            )
+
     node.create_subscription(JointState, 'joint_states', _on_joints, 10, callback_group=io_grp)
-    node.create_subscription(
-        RobotError, 'error',
-        lambda m: (
-            backend.notify_error(int(m.level), int(m.group), int(m.code), ', '.join(x for x in (m.msg1, m.msg2, m.msg3) if x)),
-            gw.on_safety_alarm(int(m.level), int(m.group), int(m.code), (m.msg1, m.msg2, m.msg3)),
-        ),
-        10, callback_group=safety_grp,
-    )
+    node.create_subscription(RobotError, 'error', _on_error, 10, callback_group=safety_grp)
     node.create_subscription(
         RobotDisconnection, 'robot_disconnection',
         lambda _m: gw.on_disconnected(),
@@ -443,13 +490,20 @@ def main():
     ap.add_argument('--mock', action='store_true', help='ROS 2 없이 FaultInjectableMockBackend로 실행')
     ap.add_argument('--ns', default='dsr01', help='로봇 네임스페이스 (기본 dsr01)')
     ap.add_argument('--controller', default='dsr_controller2', help='컨트롤러 이름 (기본 dsr_controller2)')
+    ap.add_argument('--debug', action='store_true',
+                    help=f'디버그 모드: /<ns>/error 수신 이력을 JSONL 파일({DEFAULT_ERROR_LOG_PATH})에 영구 저장')
+    ap.add_argument('--error-log-path', default=DEFAULT_ERROR_LOG_PATH,
+                    help=f'--debug 사용 시 에러 로그 저장 경로 (기본 {DEFAULT_ERROR_LOG_PATH})')
     args, _ = ap.parse_known_args()
+
+    ns = args.ns.strip('/')
+    error_logger = ErrorLogWriter(args.error_log_path, namespace=ns) if args.debug else None
 
     shutdown_ros = None
     if args.mock:
         gw = RobotGateway(FaultInjectableMockBackend())
     else:
-        gw, shutdown_ros = _create_ros_gateway(args.ns.strip('/'), args.controller)
+        gw, shutdown_ros = _create_ros_gateway(ns, args.controller, error_logger=error_logger)
 
     try:
         srv = ArbiterServer(gw, host=args.host, port=args.port, allow_non_loopback=args.allow_non_loopback)
@@ -462,8 +516,9 @@ def main():
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    mode_tag = 'Mock' if args.mock else f'ROS2 (/{args.ns}/{args.controller})'
-    print(f'm0609_arbiter 실행 중: {srv.url}  [{mode_tag}]  (끄기: Ctrl+C)', flush=True)
+    mode_tag = 'Mock' if args.mock else f'ROS2 (/{ns}/{args.controller})'
+    debug_tag = f'  [error-log: {error_logger.path}]' if error_logger is not None else ''
+    print(f'm0609_arbiter 실행 중: {srv.url}  [{mode_tag}]{debug_tag}  (끄기: Ctrl+C)', flush=True)
     try:
         while not stop.is_set():
             stop.wait(0.5)
