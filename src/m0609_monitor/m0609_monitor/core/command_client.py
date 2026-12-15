@@ -3,9 +3,13 @@
 기본 실행(읽기 전용)에서는 생성하지 않으며, --enable-control 옵션일 때만 활성화된다.
 내부적으로 기종 무관 패키지 `robot_gateway`의 RobotGateway + Backend(Doosan/Mock)를 사용한다.
 """
+import math
+
 from robot_gateway import CommandResult, RobotGateway
 from robot_gateway.backends.doosan_backend import DR_QSTOP, DoosanBackend
 from robot_gateway.backends.mock_backend import MockBackend
+
+from .robot import ARM
 
 __all__ = ['CommandClient', 'DR_QSTOP']
 
@@ -24,13 +28,47 @@ class CommandClient:
             self._backend = backend
             self._is_demo = False
         elif node is not None:
-            self._backend = DoosanBackend(node, controller=cfg['controller'])
+            self._backend = DoosanBackend(
+                node,
+                controller=cfg['controller'],
+                safety_cb_group=getattr(source, 'safety_cb_group', None),
+                io_cb_group=getattr(source, 'io_cb_group', None),
+                throttle_cb=getattr(source, 'set_poll_throttle', None),
+                joint_reader=self._read_store_joints_deg,
+            )
             self._is_demo = False
         else:
             self._backend = MockBackend(demo_source=source)
             self._is_demo = True
 
         self.gateway = RobotGateway(self._backend, on_event=self._log_event)
+
+        # 실기/가상 ROS 소스인 경우에만 드라이버 상태·안전알람·연결끊김 푸시를 게이트웨이에 연결
+        # (DemoSource의 30초 장식용 정지 애니메이션은 자동 래치하지 않음)
+        if not self._is_demo and hasattr(source, 'add_safety_listener'):
+            def _on_state(code):
+                if hasattr(self._backend, 'notify_dsr_state'):
+                    self._backend.notify_dsr_state(code)
+                self.gateway.on_robot_state_sample(code)
+
+            def _on_alarm(level, group, code, params):
+                detail = ', '.join(str(p) for p in params if p)
+                if hasattr(self._backend, 'notify_error'):
+                    self._backend.notify_error(level, group, code, detail)
+                self.gateway.on_safety_alarm(level, group, code, params)
+
+            def _on_disconnect():
+                self.gateway.on_disconnected()
+
+            source.add_safety_listener(on_state=_on_state, on_alarm=_on_alarm, on_disconnect=_on_disconnect)
+
+    def _read_store_joints_deg(self):
+        if self.store is None:
+            return None
+        with self.store._lock:
+            if not all(n in self.store._q for n in ARM):
+                return None
+            return [math.degrees(float(self.store._q[n])) for n in ARM]
 
     @property
     def is_demo(self):
@@ -40,6 +78,9 @@ class CommandClient:
         if self.store is not None and hasattr(self.store, '_log'):
             with self.store._lock:
                 self.store._log(level, text)
+
+    def tick_watchdog(self):
+        return self.gateway.tick_watchdog()
 
     def audit_log(self, limit=30):
         return self.gateway.audit_log(limit=limit)
@@ -57,6 +98,9 @@ class CommandClient:
     def clear_estop(self, owner=None):
         res = self.gateway.clear_estop(owner=owner or self.owner_id)
         return res.ok, res.message
+
+    def transition(self, owner=None, command='', reason=None, moving=False):
+        return self.gateway.transition(owner=owner or self.owner_id, command=command, reason=reason, moving=moving)
 
     def operation_status(self):
         return self.gateway.status()
