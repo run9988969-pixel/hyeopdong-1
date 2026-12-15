@@ -1,4 +1,10 @@
-"""3역할 RBAC(viewer / operator / admin + DEV) Read/Write 정책 모듈."""
+"""3역할 RBAC(viewer / operator / admin + DEV) Read/Write 정책 모듈.
+
+내부 HMI(:8609)는 팀원·운영자·관리자 전용 관제 화면이므로(외부 고객은 :8610 분리),
+로봇 안전·센서·통신 텔레메트리(force, ext_torque, reach, comm, events)는 읽기 전용(viewer)에도
+기본 개방하고, 민감 정보(감사 로그 audit, 실행 프로세스 명령 programs/node_events, planning_scene)와
+모든 쓰기 제어(Write)만 역할(PIN)으로 엄격히 제한한다.
+"""
 from typing import Optional
 
 
@@ -30,65 +36,22 @@ class RbacPolicy:
             return dict(payload)
 
         out = dict(payload)
-        if r == 'dev':
-            # DEV / AUTO 토큰: 제어 피드백용 force/ext_torque/comm 포함, 관리자 전용 audit/nodes 제외
-            if 'audit' in out:
-                out['audit'] = []
-            if 'nodes' in out:
-                out['nodes'] = 0
-            if 'programs' in out:
-                out['programs'] = []
-            if 'node_events' in out:
-                out['node_events'] = []
-            if 'planning_scene' in out:
-                out['planning_scene'] = None
-            return out
-
-        if r == 'operator':
-            # 작업자: force_mag/last_alarm/last_stop/events/rec 유지, 6축 상세·통신진단·노드·감사 제외
-            if 'force' in out:
-                out['force'] = None
-            if 'ext_torque' in out:
-                out['ext_torque'] = None
-            if 'ext_torque_fresh' in out:
-                out['ext_torque_fresh'] = False
-            if 'reach' in out:
-                out['reach'] = None
-            if 'comm' in out:
-                out['comm'] = {}
-            if 'nodes' in out:
-                out['nodes'] = 0
-            if 'programs' in out:
-                out['programs'] = []
-            if 'node_events' in out:
-                out['node_events'] = []
-            if 'audit' in out:
-                out['audit'] = []
-            if 'planning_scene' in out:
-                out['planning_scene'] = None
-            return out
-
-        # viewer (미인증): 기본 관전 필드(clock, connected, state, q, fk, tcp, posx, info, control, operation, progress)만 허용
+        # 관리자 전용 민감 필드(감사 로그 · 실행 프로세스 상세 · 경로 계획 장면)는 비관리자에게 공통 차단
         for key, empty in (
-            ('force', None),
-            ('force_mag', None),
-            ('force_fresh', False),
-            ('force_age', None),
-            ('ext_torque', None),
-            ('ext_torque_fresh', False),
-            ('ext_torque_age', None),
-            ('reach', None),
-            ('comm', {}),
-            ('events', []),
-            ('nodes', 0),
+            ('audit', []),
             ('programs', []),
             ('node_events', []),
-            ('audit', []),
-            ('last_alarm', None),
-            ('last_stop', None),
-            ('rec', None),
             ('planning_scene', None),
         ):
             if key in out:
                 out[key] = empty
+
+        if r in ('operator', 'dev'):
+            # operator / DEV / AUTO: 로봇 전체 텔레메트리 + 기록 상태(rec) 허용
+            return out
+
+        # viewer (미인증): 로봇 전체 텔레메트리(force/ext_torque/reach/comm/events/last_alarm/last_stop) 개방,
+        # 기록 상태(rec)만 비노출
+        if 'rec' in out:
+            out['rec'] = None
         return out

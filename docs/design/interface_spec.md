@@ -146,7 +146,7 @@ points:
 #### ① 조회 · 실시간 스트림 (Read)
 | 메서드 · 경로 | 허용 역할 | 설명 및 핵심 응답 |
 |---|---|---|
-| `GET /api/state` | `viewer` / `operator` / `admin` / `DEV` | `GatewayClient` 루프용 경량 상태 (`GET /api/stream`과 동일한 `RbacPolicy.filter_read` 적용 — 미인증 `viewer`는 기본 관전 필드만, 토큰 인증 시 `force`·`comm`·`packml_state`·`lease`·`safe_home_ok` 포함) |
+| `GET /api/state` | `viewer` / `operator` / `admin` / `DEV` | `GatewayClient` 루프용 경량 상태 (`GET /api/stream`과 동일한 `RbacPolicy.filter_read` 적용 — 로봇 텔레메트리 기본 개방, `audit`/`programs`/`node_events`/`planning_scene`은 `admin` 전용) |
 | `GET /api/stream` | `viewer` / `operator` / `admin` | 10 Hz SSE 스트림 *(역할별 RBAC Read 필터링 적용)* |
 | `GET /api/model` / `GET /mesh/{i}` | 전체 | 3D 링크·메쉬 인덱스·작업 반경 메타 / VTK 삼각화 바이너리 메쉬 |
 | `GET /api/station?file=<name>` | 전체 | 현재(또는 지정) `station.yaml` v2 조회 |

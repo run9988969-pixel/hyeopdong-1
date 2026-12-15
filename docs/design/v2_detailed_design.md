@@ -303,13 +303,13 @@ sequenceDiagram
 ### 4.1 3역할 RBAC 정책 모듈 (`src/m0609_monitor/m0609_monitor/core/rbac.py`)
 
 #### ① `GET /api/stream` 및 `GET /api/state` 공통 Read 필드 필터링
-클라이언트가 연결/요청 시 토큰으로 역할을 판별하고(미인증 시 `viewer`), `GET /api/stream`과 `GET /api/state` **양쪽 모두** 동일한 `RbacPolicy.filter_read(role, payload)`를 통과한 JSON만 내려줍니다. (`DEV` 유효 토큰은 `operator` 이상 상세 상태 조회 허용)
+`:8609`는 내부 팀원·운영자·관리자 전용 HMI이므로(외부 고객은 `:8610` 분리), **로봇 운전·안전·센서·통신 텔레메트리는 제어권(Lease)을 뺏지 않고도 관전(`viewer`)할 수 있게 기본 개방**하고, 관리자 전용 민감 정보(`audit`, 실행 프로세스 상세 `programs`/`node_events`, `planning_scene`)와 모든 쓰기 제어(Write)만 PIN 역할로 제한합니다.
 
-| 필드 그룹 | `viewer` (미인증) | `operator` | `admin` |
+| 필드 그룹 | `viewer` (미인증) | `operator` / `DEV` | `admin` |
 |---|:---:|:---:|:---:|
-| `clock, connected, demo, system, grade, state, state_ko, moving, q, fk, tcp, posx, info(mode/speed_mode), control(owner/role/seq), operation(packml_state/estop_latched/op_mode), progress(요약)` | O | O | O |
-| `force_mag, last_alarm, last_stop, events(INFO/WARN/ERROR), progress(현재 브릭 스텝·interrupted_block), rec` | X | O | O |
-| `force(6축), ext_torque, reach, comm(RTT/손실률/히스토리), nodes, programs, node_events, audit, planning_scene` | X | X | O |
+| `clock, connected, demo, system, grade, state, state_ko, moving, q, fk, tcp, posx, info, control, operation, force(합력·6축), ext_torque, reach, comm(Hz/RTT/스트림), events, last_alarm, last_stop, nodes(개수)` | O | O | O |
+| `rec` *(기록 제어 상태)* · 공정 상세 스텝 | X | O | O |
+| `audit` *(감사 로그)* · `programs` · `node_events` *(실행 프로세스 명령 상세)* · `planning_scene` | X | X | O |
 
 #### ② Write 엔드포인트 역할 매트릭스
 - `POST /api/estop`, `POST /api/manual/servo_off`: 로컬 PC(`is_local=True`) 또는 `operator` / `admin`

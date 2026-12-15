@@ -81,15 +81,27 @@ def test_rbac_read_filtering_on_state_and_stream_and_http11(tmp_path, robot):
         assert resp.getheader('Content-Length') is not None
         conn.close()
 
-        # 2) viewer(미인증): force, force_mag, ext_torque, comm 비노출
+        # 2) viewer(미인증): 내부 HMI 텔레메트리(force/ext_torque/comm/reach/events) 기본 개방,
+        #    관리자 전용 민감 필드(audit/programs/node_events) 및 rec 비노출
         d_viewer = json.loads(raw_v)
         assert d_viewer['connected'] is True
-        assert d_viewer['force'] is None
-        assert d_viewer['force_mag'] is None
-        assert d_viewer['ext_torque'] is None
-        assert d_viewer['comm'] == {}
+        assert d_viewer['force'] == [3.0, 4.0, 0.0, 0.0, 0.0, 0.0]
+        assert d_viewer['force_mag'] == pytest.approx(5.0)
+        assert d_viewer['comm']['rtt_ms'] == 12.0
+        assert not d_viewer.get('audit')
+        conn_v = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
+        conn_v.request('GET', '/api/stream')
+        resp_v = conn_v.getresponse()
+        sse_viewer = json.loads(resp_v.fp.readline().decode('utf-8')[6:])
+        conn_v.close()
+        assert sse_viewer['force'] == [3.0, 4.0, 0.0, 0.0, 0.0, 0.0]
+        assert sse_viewer['comm']['rtt_ms'] == 12.0
+        assert sse_viewer['audit'] == []
+        assert sse_viewer['programs'] == []
+        assert sse_viewer['node_events'] == []
+        assert sse_viewer['rec'] is None
 
-        # 3) operator 토큰: force_mag 노출, 6축 force/ext_torque/comm 비노출
+        # 3) operator 토큰: 전체 텔레메트리 + rec 유지, 관리자 전용 audit/programs 비노출
         st, raw, _ = _req(
             f'{base}/api/lease/acquire', method='POST',
             body={'pin': '1234', 'client_id': 'op1', 'auth_role': 'operator', 'lease_role': 'HMI_MANUAL'},
@@ -100,8 +112,9 @@ def test_rbac_read_filtering_on_state_and_stream_and_http11(tmp_path, robot):
         st, raw_op, _ = _req(f'{base}/api/state', headers={'X-Control-Token': tok_op})
         d_op = json.loads(raw_op)
         assert d_op['force_mag'] == pytest.approx(5.0)
-        assert d_op['force'] is None
-        assert d_op['comm'] == {}
+        assert d_op['force'] == [3.0, 4.0, 0.0, 0.0, 0.0, 0.0]
+        assert d_op['comm']['rtt_ms'] == 12.0
+        assert not d_op.get('audit')
 
         # 4) SSE /api/stream?token=... 도 동일한 RBAC 필터링 적용
         conn2 = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
@@ -111,11 +124,13 @@ def test_rbac_read_filtering_on_state_and_stream_and_http11(tmp_path, robot):
         assert line.startswith('data: ')
         sse_op = json.loads(line[6:])
         assert sse_op['force_mag'] == pytest.approx(5.0)
-        assert sse_op['force'] is None
+        assert sse_op['force'] == [3.0, 4.0, 0.0, 0.0, 0.0, 0.0]
+        assert sse_op['rec'] is not None
         assert sse_op['audit'] == []
+        assert sse_op['programs'] == []
         conn2.close()
 
-        # 5) admin 토큰: 전체 6축 force · ext_torque · comm 노출
+        # 5) admin 토큰: 전체 텔레메트리 + 감사 로그(audit) · ROS 노드 상세 노출
         st, raw, _ = _req(
             f'{base}/api/lease/acquire', method='POST',
             body={'pin': '9999', 'client_id': 'adm', 'auth_role': 'admin', 'lease_role': 'HMI_MANUAL', 'preempt': True},
@@ -127,6 +142,10 @@ def test_rbac_read_filtering_on_state_and_stream_and_http11(tmp_path, robot):
         d_adm = json.loads(raw_adm)
         assert d_adm['force'] == [3.0, 4.0, 0.0, 0.0, 0.0, 0.0]
         assert d_adm['comm']['rtt_ms'] == 12.0
+        st_aud, _raw_aud, _ = _req(f'{base}/api/audit', headers={'X-Control-Token': tok_adm})
+        assert st_aud == 200
+        st_aud_op, _, _ = _req(f'{base}/api/audit', headers={'X-Control-Token': tok_op})
+        assert st_aud_op == 403
     finally:
         hub.close()
         server.shutdown()
