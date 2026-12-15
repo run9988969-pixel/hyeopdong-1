@@ -457,9 +457,11 @@ class Motions:
             top_z = z
         else:
             top_z = exp_contact
-        # 잡는 높이 = 잰 윗면(돌기 위 접촉) − 손가락 끝 − 돌기 − 잡는 깊이(13.5). 교시 Z 는 위치 추정에만 씀
-        grip_z = top_z - self.tip - stud - self.g
-        rb.log(f'잡는 높이 z={grip_z:.2f} (윗면 − {self.g} mm, 교시 {gz:.2f}에서 {grip_z - gz:+.2f})')
+        # 잡는 높이 = 잰 윗면(돌기 위 접촉) − 손가락 끝 − 돌기 − 잡는 깊이. 교시 Z 는 위치 추정에만 씀
+        # 잡는 깊이는 종류별 (지붕 23 mm: 사다리꼴 옆면을 낮게 잡음). 교시·예상 접촉은 grasp_from_top_mm(13.5) 기준
+        g = float(t.get('grasp_mm', self.g))
+        grip_z = top_z - self.tip - stud - g
+        rb.log(f'잡는 높이 z={grip_z:.2f} (윗면 − {g} mm, 교시 {gz:.2f}에서 {grip_z - gz:+.2f})')
         rb.move([p[0], p[1], top_z + PRESS_LIFT, *abc], 'base', V_CREEP, '살짝 올라감')
         rb.release()
         rb.move([p[0], p[1], grip_z, *abc], 'base', V_CREEP, '잡는 높이')
@@ -471,7 +473,7 @@ class Motions:
             rb.move([ex, ey, self.O[2] + self.safe_u(), *abc], 'base', V_SLOW, '판 안에서 안전 높이로')
         else:
             rb.move([p[0], p[1], safe_b, *abc], 'base', V_SLOW)
-        return self.g
+        return g
 
     # ---------- 방향 바꾸기 자리 ----------
     def regrasp(self, t):
@@ -501,7 +503,7 @@ class Motions:
         X, Y, Z = t['place'][:3]
         plate = (self.contact0 - STUD_H - self.tip) if self.contact0 is not None else self.cfg['plate_top_z']
         top = plate + t['base_mm'] + t['height_mm']
-        g = g_meas if g_meas is not None else self.g
+        g = g_meas if g_meas is not None else float(t.get('grasp_mm', self.g))
         Z_new = top - g
         rb.log(f'놓기 높이 {Z_new:.2f} (윗면 {top:.2f} − 잡은 깊이 {g:.2f}; 계산값 {Z:.2f}에서 {Z_new - Z:+.2f})')
         approach = t['approach_z'] + (Z_new - Z)

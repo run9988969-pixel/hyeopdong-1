@@ -72,16 +72,32 @@ def validate(data):
     return errs
 
 
+def grasp_of(cfg, kind):
+    """블록 윗면 ~ TCP 거리 (잡는 깊이). 종류별 값이 있으면 그것 (지붕은 낮게 잡음)"""
+    return float((cfg.get('grasp_from_top_mm_by_type') or {}).get(kind, cfg['grasp_from_top_mm']))
+
+
+def roof_grip(high_side):
+    """지붕은 경사와 나란한 사다리꼴 옆면 두 개를 잡아야 함 (높은 면 + 경사면을 잡으면 미끄러짐).
+    높은 쪽이 ±Y 면 X 면(grip x), ±X 면 Y 면(grip y)."""
+    return 'x' if high_side[1] == 'Y' else 'y'
+
+
 def convert(data, cfg):
     fr = Frame(cfg)
     H = cfg['block_height_mm']
-    grasp = cfg['grasp_from_top_mm']
     above = cfg['approach_above_mm']
     pz = cfg['plate_top_z']
     tasks, max_top, use = [], pz, {}
     for b in sorted(data['blocks'], key=lambda b: b['order']):
         w, d = dims(b)
         h = H[b['type']]
+        grasp = grasp_of(cfg, b['type'])
+        grip = b['grip']
+        roof = b['type'] == 'slope'
+        if roof:
+            hs = {0: '+y', 90: '+x', 180: '-y', 270: '-x'}[b['rotation']]
+            grip = roof_grip(fr.side(hs))
         base = float(b['base_mm'])
         top = pz + base + h                      # 블록 윗면 (사용자 좌표계 z)
         X, Y = fr.xy(b['x'] + w / 2, b['y'] + d / 2)
@@ -89,7 +105,6 @@ def convert(data, cfg):
         # 운반 높이: 잡은 블록 바닥이 지금까지 쌓인 가장 높은 윗면보다 approach 만큼 위
         clear_z = max_top - (grasp - h) + above
         press_cells = [tuple(c) for c in b['press']]
-        roof = b['type'] == 'slope'
         if roof:  # 지붕은 돌기 쪽만 누를 수 있음 (경사면은 누를 곳이 없음)
             studs = set(stud_cells(b))
             press_cells = [c for c in press_cells if c in studs]
@@ -101,19 +116,21 @@ def convert(data, cfg):
             'order': b['order'], 'id': b['id'], 'type': b['type'], 'color': b['color'],
             'lane': lane['lane'] if lane else None,
             'pick': lane['pick'] if lane else None,
-            'place': [X, Y, round(tcp_z, 2), 0.0, 180.0, cfg['grip_c_deg'][b['grip']]],
+            'place': [X, Y, round(tcp_z, 2), 0.0, 180.0, cfg['grip_c_deg'][grip]],
             'approach_z': round(max(tcp_z + above, clear_z), 2),
             'travel_z_min': round(clear_z, 2),
             'block_top_z': round(top, 2),
             'base_mm': base,
             'size_cells': [w, d],
             'height_mm': h,
-            'grip': b['grip'],
+            'grip': grip,
+            'grasp_mm': grasp,
             'press': press,
         }
         if roof:
-            hs = {0: '+y', 90: '+x', 180: '-y', 270: '-x'}[b['rotation']]
             t['roof_high_side'] = fr.side(hs)
+            if grip != b['grip']:
+                t['grip_fixed'] = f"게임 grip {b['grip']} → {grip} (지붕은 사다리꼴 옆면)"
         tasks.append(t)
         max_top = max(max_top, top)
     return tasks, use, max_top
