@@ -45,6 +45,8 @@ def handle_station_and_session_post(handler, path, token, is_local):
     if path == '/api/control/release':
         ok, msg, seq = hub.gate.release(token)
         if ok:
+            if hub.cmd is not None:
+                hub.cmd.gateway.release_force_if_active()
             hub.tick(send=True)
         handler._reply_json(200 if ok else 403, {'ok': ok, 'seq': seq, 'message': msg})
         return True
@@ -55,7 +57,12 @@ def handle_station_and_session_post(handler, path, token, is_local):
         return True
 
     if path == '/api/station':
-        # 좌표 티칭은 로봇을 움직이지 않으므로 제어권 없이도 저장 가능 (단, 안전한 파일명만 허용)
+        # v2 RBAC: station.yaml 저장은 제어 활성화 시 관리자(admin) 전용 (403)
+        if hub.gate.enabled:
+            ok_adm, code_adm, reason_adm, _ = hub.gate.verify_role(token, allowed_roles=('admin',))
+            if not ok_adm:
+                handler._reply_json(code_adm, {'ok': False, 'error': f'티칭 파일 저장은 관리자(admin) 전용입니다: {reason_adm}'})
+                return True
         try:
             body = handler._read_json()
             filename = body.get('filename')

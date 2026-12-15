@@ -1,7 +1,13 @@
-// 스텝 조그 서브모듈: Base(월드) / TCP(그리퍼) 좌표계 전환 + 버튼 조그 + 키보드 조그(반복 입력 차단).
+// 스텝 조그 + Hold-to-Run 연속 조그(80ms 하트비트 · 단조 seq) 서브모듈.
 const $ = id => document.getElementById(id);
 
 const STEPS = ['1', '5', '20', '50'];
+const HOLD_AXIS_MAP = {
+  '+x': [6, +1], '-x': [6, -1],
+  '+y': [7, +1], '-y': [7, -1],
+  '+z': [8, +1], '-z': [8, -1],
+  '+rz': [11, +1], '-rz': [11, -1],
+};
 
 function isEditingElement(el) {
   if (!el) return false;
@@ -10,6 +16,7 @@ function isEditingElement(el) {
 }
 
 export function initJog(safety, { onEstopKey, isManualTabActive }) {
+  const modeSel = $('manual-jog-mode');
   const refSel = $('manual-coord-ref');
   const refLabel = $('manual-ref-label');
   const stepSel = $('manual-step');
@@ -18,6 +25,15 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
   const kbBadge = $('manual-kb-badge');
   const jogBtns = Array.from(document.querySelectorAll('[data-jog]'));
 
+  // 페이지 새로고침(F5) 후에도 단조 증가 유지
+  let jogSeq = Math.floor(Date.now());
+  let holdTimer = null;
+  let holdActive = null;
+
+  function isHoldMode() {
+    return modeSel && modeSel.value === 'hold';
+  }
+
   function updateRefLabel() {
     if (!refLabel) return;
     refLabel.textContent = refSel.value === 'tool' ? 'TCP(그리퍼) 좌표계' : 'Base(월드) 좌표계';
@@ -25,7 +41,7 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
   refSel.onchange = updateRefLabel;
   updateRefLabel();
 
-  function sendAxis(axis) {
+  function sendStepAxis(axis) {
     if (!safety.isMotionReady()) return;
     const step = Number(stepSel.value) || 5.0;
     const rstep = Number(rotSel.value) || 5.0;
@@ -43,12 +59,77 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     safety.callManual('step_jog', p);
   }
 
-  for (const btn of jogBtns) {
-    btn.onclick = () => sendAxis(btn.dataset.jog);
+  function postJogHold(axisCode, refCode, speedPct, deadman) {
+    jogSeq += 1;
+    return fetch('/api/manual/jog_hold', {
+      method: 'POST',
+      headers: safety.headers({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        axis: axisCode,
+        ref: refCode,
+        speed_pct: speedPct,
+        deadman_pressed: Boolean(deadman),
+        seq: jogSeq,
+      }),
+    }).catch(() => {});
   }
 
+  function startHold(axisKey) {
+    if (!safety.isMotionReady()) return;
+    const entry = HOLD_AXIS_MAP[axisKey];
+    if (!entry) return;
+    stopHold();
+    const [axisCode, sign] = entry;
+    const refCode = refSel.value === 'tool' ? 1 : 0;
+    // vel(mm/s)를 250 mm/s 기준 %로 환산 (최대 ±100%)
+    const vel = Number(velIn.value) || 30.0;
+    const pct = sign * Math.max(5.0, Math.min(100.0, (vel / 250.0) * 100.0));
+    holdActive = { axisCode, refCode, pct };
+    postJogHold(axisCode, refCode, pct, true);
+    holdTimer = setInterval(() => {
+      if (!holdActive || !safety.isMotionReady()) {
+        stopHold();
+        return;
+      }
+      postJogHold(holdActive.axisCode, holdActive.refCode, holdActive.pct, true);
+    }, 80);
+  }
+
+  function stopHold() {
+    if (holdTimer) {
+      clearInterval(holdTimer);
+      holdTimer = null;
+    }
+    if (holdActive) {
+      const { axisCode, refCode } = holdActive;
+      holdActive = null;
+      postJogHold(axisCode, refCode, 0.0, false);
+    }
+  }
+
+  for (const btn of jogBtns) {
+    btn.onclick = () => {
+      if (!isHoldMode()) sendStepAxis(btn.dataset.jog);
+    };
+    btn.onpointerdown = e => {
+      if (!isHoldMode()) return;
+      e.preventDefault();
+      startHold(btn.dataset.jog);
+    };
+    btn.onpointerup = () => { if (isHoldMode()) stopHold(); };
+    btn.onpointercancel = () => { if (isHoldMode()) stopHold(); };
+    btn.onpointerleave = () => { if (isHoldMode()) stopHold(); };
+  }
+
+  window.addEventListener('blur', stopHold);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') stopHold();
+  });
+
   function syncDisabled(motionOk, reason = '') {
-    for (const el of [refSel, stepSel, rotSel, velIn, ...jogBtns]) {
+    if (!motionOk) stopHold();
+    const controls = modeSel ? [modeSel, refSel, stepSel, rotSel, velIn, ...jogBtns] : [refSel, stepSel, rotSel, velIn, ...jogBtns];
+    for (const el of controls) {
       el.disabled = !motionOk;
       if (!motionOk && reason) el.title = `비활성: ${reason}`;
       else el.removeAttribute('title');
@@ -59,28 +140,29 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     }
   }
 
-  // 안전 키보드 조그: 수동 제어·티칭 탭 활성 + [수동 제어 활성화] ON + 입력창 포커스 없음 + e.repeat 무시!
+  const KEY_MAP = { w: '+x', s: '-x', a: '+y', d: '-y', e: '+z', q: '-z', c: '+rz', z: '-rz' };
+
   document.addEventListener('keydown', e => {
     if (!isManualTabActive?.()) return;
     if (isEditingElement(document.activeElement)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Space는 수동 활성화 여부와 무관하게 비상정지 단축키(반복 무시)
     if (e.code === 'Space') {
       if (e.repeat) return;
       e.preventDefault();
+      stopHold();
       onEstopKey?.();
       return;
     }
 
     if (!safety.isMotionReady()) return;
-    if (e.repeat) return;   // 꾹 누름 큐잉 사고 원천 차단
+    if (e.repeat) return;
 
     const k = e.key.toLowerCase();
-    const map = { w: '+x', s: '-x', a: '+y', d: '-y', e: '+z', q: '-z', c: '+rz', z: '-rz' };
-    if (map[k]) {
+    if (KEY_MAP[k]) {
       e.preventDefault();
-      sendAxis(map[k]);
+      if (isHoldMode()) startHold(KEY_MAP[k]);
+      else sendStepAxis(KEY_MAP[k]);
       return;
     }
     if (k === 'r' || k === 'g') {
@@ -105,5 +187,11 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     }
   });
 
-  return { syncDisabled };
+  document.addEventListener('keyup', e => {
+    if (!isHoldMode()) return;
+    const k = e.key.toLowerCase();
+    if (KEY_MAP[k]) stopHold();
+  });
+
+  return { syncDisabled, stopHold };
 }

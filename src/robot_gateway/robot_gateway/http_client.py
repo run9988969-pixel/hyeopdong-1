@@ -1,11 +1,14 @@
-"""팀원 노트북 · 단위테스트용 경량 HTTP RobotGateway 클라이언트 (Python 표준 라이브러리 전용).
+"""팀원 노트북 · 단위테스트 · 자동 공정용 경량 HTTP RobotGateway v2 클라이언트 (Python 표준 라이브러리 전용).
 
-개발·단위테스트 단계에서는 이 클라이언트로 메인 PC 웹 서버(:8609)의
-station.yaml 조회 · 상태 조회 · AUTO 권한 · 기본 모션/궤적/힘제어/그리퍼 API를 호출하고,
-최종 통합 단계에서는 동일한 메서드 이름의 로컬 RobotGateway로 그대로 교체할 수 있다.
+v2 특징:
+  - 단일 제어권 토큰(/api/lease/acquire, /api/lease/renew, /api/lease/release) + 백그라운드 Heartbeat 스레드
+  - dev_session(task_name, ttl_sec=15.0) & auto_session(task_name, ttl_sec=10.0) 컨텍스트 매니저
+  - follow_joint_path() 팀원 호환 별칭 & transition() PackML 전이 메서드
+  - 타임아웃 계층 정합화: 드라이버(60s) < 내부 Arbiter 프록시(70s) < GatewayClient(75s)
 """
 from contextlib import contextmanager
 import json
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,10 +31,10 @@ class GatewayLockedError(GatewayError):
 
 
 class GatewayClient:
-    """메인 PC 웹 HMI 서버의 /api/gateway/* 및 /api/station · /api/state 클라이언트."""
+    """메인 PC 웹 HMI 서버(:8609)의 /api/gateway/* · /api/lease/* · /api/transition 클라이언트."""
 
     def __init__(self, base_url='http://127.0.0.1:8609', pin='', operator='dev_client',
-                 role='operator', timeout=35.0):
+                 role='operator', timeout=75.0):
         self.base_url = str(base_url).rstrip('/')
         self.pin = str(pin or '')
         self.operator = str(operator or 'dev_client')
@@ -68,8 +71,8 @@ class GatewayClient:
                 parsed = {'error': raw or str(e)}
             return e.code, parsed
 
-    def _post_cmd(self, path, body=None, raise_on_lock=True) -> CommandResult:
-        code, res = self._request('POST', path, body=body if body is not None else {})
+    def _post_cmd(self, path, body=None, raise_on_lock=True, timeout=None) -> CommandResult:
+        code, res = self._request('POST', path, body=body if body is not None else {}, timeout=timeout)
         ok = (200 <= code < 300) and bool(res.get('ok', True))
         msg = res.get('message') or res.get('error') or ('OK' if ok else f'HTTP {code}')
         data = res.get('data') if isinstance(res.get('data'), dict) else {}
@@ -77,7 +80,7 @@ class GatewayClient:
             raise GatewayLockedError(code, msg, data=data)
         return CommandResult(ok, msg, data)
 
-    # ---- 조회 API (제어권 불필요) ------------------------------------------
+    # ---- 조회 API ----------------------------------------------------------
     def get_state(self) -> dict:
         code, res = self._request('GET', '/api/state', timeout=5.0)
         if code != 200:
@@ -91,7 +94,41 @@ class GatewayClient:
             raise GatewayError(code, res.get('error') or f'/api/station 실패 ({code})')
         return res
 
-    # ---- 제어권 · AUTO Lease 세션 -----------------------------------------
+    # ---- 단일 Lease · Heartbeat 세션 API (v2) ------------------------------
+    def acquire_lease(self, lease_role='DEV', client_id=None, ttl_sec=None, preempt=False) -> str:
+        who = str(client_id or self.operator)
+        body = {
+            'pin': self.pin,
+            'client_id': who,
+            'auth_role': self.role,
+            'lease_role': str(lease_role).upper(),
+            'preempt': bool(preempt),
+        }
+        if ttl_sec is not None:
+            body['ttl_sec'] = float(ttl_sec)
+        code, res = self._request('POST', '/api/lease/acquire', body=body, timeout=5.0)
+        if code != 200 or not res.get('ok') or not res.get('token'):
+            raise GatewayError(code, res.get('message') or res.get('error') or 'Lease 획득 실패')
+        self.token = res['token']
+        self._lease_owner = who
+        return self.token
+
+    def renew_lease(self, ttl_sec=None) -> bool:
+        if not self.token:
+            return False
+        body = {'ttl_sec': float(ttl_sec)} if ttl_sec is not None else {}
+        code, res = self._request('POST', '/api/lease/renew', body=body, timeout=5.0)
+        return code == 200 and bool(res.get('ok', False))
+
+    def release_lease(self) -> bool:
+        if not self.token:
+            return True
+        code, _ = self._request('POST', '/api/lease/release', body={}, timeout=5.0)
+        self.token = None
+        self._lease_owner = None
+        return code == 200
+
+    # ---- 하위 호환 제어권 · AUTO Lease 메서드 ------------------------------
     def acquire_control(self, force=False) -> str:
         code, res = self._request('POST', '/api/control/acquire', body={
             'pin': self.pin, 'operator': self.operator, 'role': self.role, 'force': bool(force),
@@ -108,45 +145,85 @@ class GatewayClient:
         self.token = None
         return code == 200
 
-    def acquire_auto_lease(self, owner=None) -> CommandResult:
+    def acquire_auto_lease(self, owner=None, ttl_sec=None) -> CommandResult:
         who = str(owner or self.operator)
-        res = self._post_cmd('/api/auto/acquire', {'owner': who})
+        body = {'owner': who}
+        if ttl_sec is not None:
+            body['ttl_sec'] = float(ttl_sec)
+        res = self._post_cmd('/api/auto/acquire', body, timeout=5.0)
         if res.ok:
             self._lease_owner = who
         return res
 
     def release_auto_lease(self, owner=None) -> CommandResult:
         who = str(owner or self._lease_owner or self.operator)
-        res = self._post_cmd('/api/auto/release', {'owner': who}, raise_on_lock=False)
+        res = self._post_cmd('/api/auto/release', {'owner': who}, raise_on_lock=False, timeout=5.0)
         if res.ok:
             self._lease_owner = None
         return res
 
+    def _start_heartbeat(self, ttl_sec: float):
+        stop_evt = threading.Event()
+        interval = max(0.05, float(ttl_sec) / 3.0)
+
+        def _beat():
+            while not stop_evt.wait(interval):
+                try:
+                    self.renew_lease(ttl_sec=ttl_sec)
+                except Exception:
+                    pass
+
+        t = threading.Thread(target=_beat, daemon=True)
+        t.start()
+        return stop_evt, t
+
     @contextmanager
-    def auto_session(self, task_name=None, force=False):
-        """제어권 + AUTO Lease를 획득하고 블록 종료/예외 시 안전하게 반납한다."""
+    def dev_session(self, task_name=None, ttl_sec=15.0, preempt=False):
+        """DEV Lease 획득 + 백그라운드 Heartbeat(ttl/3) + 종료 시 자동 반납."""
+        who = str(task_name or self.operator)
+        self.acquire_lease(lease_role='DEV', client_id=who, ttl_sec=ttl_sec, preempt=preempt)
+        stop_evt, th = self._start_heartbeat(ttl_sec)
+        try:
+            yield self
+        finally:
+            stop_evt.set()
+            th.join(timeout=1.0)
+            self.release_lease()
+
+    @contextmanager
+    def auto_session(self, task_name=None, force=False, ttl_sec=10.0):
+        """제어권 + AUTO Lease 획득 + 백그라운드 Heartbeat(ttl/3) + 종료 시 자동 반납."""
         acquired_ctrl = False
         if not self.token:
             self.acquire_control(force=force)
             acquired_ctrl = True
         lease_owner = str(task_name or self.operator)
-        res = self.acquire_auto_lease(owner=lease_owner)
+        res = self.acquire_auto_lease(owner=lease_owner, ttl_sec=ttl_sec)
         if not res.ok:
             if acquired_ctrl:
                 self.release_control()
             raise GatewayError(400, res.message, res.data)
+        stop_evt, th = self._start_heartbeat(ttl_sec)
         try:
             yield self
         finally:
+            stop_evt.set()
+            th.join(timeout=1.0)
             try:
                 self.release_auto_lease(owner=lease_owner)
             finally:
                 if acquired_ctrl:
                     self.release_control()
 
-    # ---- 범용 실행 프리미티브 (로컬 RobotGateway와 동일 인터페이스) --------
+    # ---- PackML 전이 및 범용 실행 프리미티브 -------------------------------
     def _owner_arg(self):
         return self._lease_owner or self.operator
+
+    def transition(self, command: str, reason=None) -> CommandResult:
+        body = {'command': str(command)}
+        if reason is not None:
+            body['reason'] = str(reason)
+        return self._post_cmd('/api/transition', body, raise_on_lock=False, timeout=10.0)
 
     def move_line(self, pos, vel=60.0, acc=80.0, coord_ref='base', mode='abs', user_coord_id=None) -> CommandResult:
         return self._post_cmd('/api/gateway/move_line', {
@@ -168,6 +245,14 @@ class GatewayClient:
             'vel': float(vel), 'acc': float(acc),
         })
 
+    def follow_joint_path(self, path_deg, vel=20.0, acc=40.0) -> CommandResult:
+        """팀원 MoveIt 경로 실행 호환 별칭 (2~100점, 출발 자세 <= 2° 검증)."""
+        return self._post_cmd('/api/gateway/follow_joint_path', {
+            'owner': self._owner_arg(),
+            'path_deg': [list(wp) for wp in path_deg],
+            'vel': float(vel), 'acc': float(acc),
+        })
+
     def force_control(self, enable=True, f_target=None, f_dir=None, stiffness=None,
                       coord_ref='base', user_coord_id=None, mod=0) -> CommandResult:
         return self._post_cmd('/api/gateway/force', {
@@ -183,10 +268,10 @@ class GatewayClient:
         return self._post_cmd('/api/gateway/gripper', {'owner': self._owner_arg(), 'action': action})
 
     def estop(self) -> CommandResult:
-        return self._post_cmd('/api/estop', {}, raise_on_lock=False)
+        return self._post_cmd('/api/estop', {}, raise_on_lock=False, timeout=5.0)
 
     def clear_estop(self) -> CommandResult:
-        return self._post_cmd('/api/estop/clear', {}, raise_on_lock=False)
+        return self._post_cmd('/api/estop/clear', {}, raise_on_lock=False, timeout=5.0)
 
     def reset_safety(self) -> CommandResult:
-        return self._post_cmd('/api/manual/reset_safety', {}, raise_on_lock=False)
+        return self._post_cmd('/api/manual/reset_safety', {}, raise_on_lock=False, timeout=10.0)

@@ -142,38 +142,47 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         me = json.loads(raw)
         assert '4321' in me['hints']['operator_hint']
 
-        # 잠금 전: 수동 조그는 403 거부, 좌표 티칭(로봇 미이동)은 제어권 없이도 저장 허용 + 경로 이탈 차단
+        # 잠금 전: 수동 조그·티칭 저장(admin 전용) 모두 403 거부
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers={'X-Monitor': '1'})
         assert st == 403
-        st, _ = _http(f'{base}/api/station', method='POST', body={'filename': '../evil.yaml', 'data': default_station()}, headers={'X-Monitor': '1'})
+        st, _ = _http(f'{base}/api/station', method='POST', body={'filename': 'custom_board.yaml', 'data': default_station()}, headers={'X-Monitor': '1'})
+        assert st == 403
+
+        # 관리자 PIN 획득 → 경로 이탈 차단(400) + 파일 지정 저장(200) + 복귀 후 반납
+        st, raw = _http(
+            f'{base}/api/control/acquire', method='POST',
+            body={'pin': '94321', 'operator': 'chief', 'role': 'admin'}, headers={'X-Monitor': '1'},
+        )
+        assert st == 200
+        adm_h = {'X-Monitor': '1', 'X-Control-Token': json.loads(raw)['token']}
+        st, _ = _http(f'{base}/api/station', method='POST', body={'filename': '../evil.yaml', 'data': default_station()}, headers=adm_h)
         assert st == 400
-        st, raw = _http(f'{base}/api/station', method='POST', body={'filename': 'custom_board.yaml', 'data': default_station()}, headers={'X-Monitor': '1'})
+        st, raw = _http(f'{base}/api/station', method='POST', body={'filename': 'custom_board.yaml', 'data': default_station()}, headers=adm_h)
         assert st == 200 and json.loads(raw)['filename'] == 'custom_board.yaml'
         assert (tmp_path / 'custom_board.yaml').exists()
-        # 기본 파일로 복귀
-        st, _ = _http(f'{base}/api/station/reload', method='POST', body={'filename': 'station.yaml'}, headers={'X-Monitor': '1'})
+        st, _ = _http(f'{base}/api/station/reload', method='POST', body={'filename': 'station.yaml'}, headers=adm_h)
+        assert st == 200
+        st, _ = _http(f'{base}/api/control/release', method='POST', headers=adm_h)
         assert st == 200
 
-        # 작업자 PIN → 200 + 토큰 획득 + seq=1 + Heartbeat 200
+        # 작업자 PIN → 200 + 토큰 획득 + Heartbeat 200 (station 저장은 operator 403 거부!)
         st, raw = _http(
             f'{base}/api/control/acquire', method='POST',
             body={'pin': '4321', 'operator': 'jsb', 'role': 'operator'}, headers={'X-Monitor': '1'},
         )
         assert st == 200
         acq = json.loads(raw)
-        assert acq['seq'] == 1
+        assert acq['seq'] >= 1
         auth_h = {'X-Monitor': '1', 'X-Control-Token': acq['token']}
         st, _ = _http(f'{base}/api/control/heartbeat', method='POST', headers=auth_h)
         assert st == 200
         st, _ = _http(f'{base}/api/control/heartbeat', method='POST', headers={'X-Monitor': '1'})
         assert st == 403
 
-        # station.yaml 저장 성공 + 디스크 검증
         payload = default_station()
         payload['board']['points']['p00'] = [293.56, -247.24, 40.03, 154.43, 179.28, -174.72]
         st, _ = _http(f'{base}/api/station', method='POST', body={'data': payload}, headers=auth_h)
-        assert st == 200
-        assert load_station(str(st_path))['board']['points']['p00'] == [293.56, -247.24, 40.03, 154.43, 179.28, -174.72]
+        assert st == 403  # operator는 station.yaml 저장 불가 (admin 전용)
 
         # 수동 제어 API 전체 확인 (MockBackend 연동, Base + TCP 좌표계)
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0, 'vel': 30.0, 'coord_ref': 'base'}, headers=auth_h)
@@ -250,8 +259,21 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
         st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers=auth_h)
         assert st == 200
 
-        # 감사 로그 조회 및 통신 상태(comm) 스트림 필드 확인
-        st, raw = _http(f'{base}/api/audit')
+        # 감사 로그 조회(admin 전용: 미인증·operator는 403, admin은 200) 및 통신 상태(comm) 확인
+        st, _ = _http(f'{base}/api/audit')
+        assert st == 403
+        st, _ = _http(f'{base}/api/audit', headers=auth_h)
+        assert st == 403
+        st, raw_adm = _http(
+            f'{base}/api/control/acquire', method='POST',
+            body={'pin': '94321', 'operator': 'chief', 'role': 'admin', 'force': True}, headers={'X-Monitor': '1'},
+        )
+        assert st == 200
+        adm_h2 = {'X-Monitor': '1', 'X-Control-Token': json.loads(raw_adm)['token']}
+        st, _ = _http(f'{base}/api/station', method='POST', body={'data': payload}, headers=adm_h2)
+        assert st == 200
+        assert load_station(str(st_path))['board']['points']['p00'] == [293.56, -247.24, 40.03, 154.43, 179.28, -174.72]
+        st, raw = _http(f'{base}/api/audit', headers=adm_h2)
         assert st == 200
         assert len(json.loads(raw)['entries']) >= 5
         store.on_poll_metric(True, 10.0)

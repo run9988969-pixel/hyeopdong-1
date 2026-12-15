@@ -10,6 +10,7 @@ from .packml import (ABORT_TRIGGER_STATES, MOTION_BLOCK_STATES, DsrState,
                      PackMLMachine, PackMLState, compute_safe_home_ok)
 from .path_safety import (PATH_MAX_ACC_DEG_S2, PATH_MAX_POINTS,
                           PATH_MAX_VEL_DEG_S, check_joint_path)
+from .watchdog import JogWatchdog
 
 MAX_LINEAR_STEP_MM = 50.0
 MAX_ROT_STEP_DEG = 30.0
@@ -45,7 +46,7 @@ class RobotGateway:
         # v2 안전 코어 구성요소
         self.packml = PackMLMachine()
         self.leases = leases if leases is not None else LeaseManager()
-        self.jog_wd = jog_wd
+        self.jog_wd = jog_wd if jog_wd is not None else JogWatchdog(timeout_sec=0.25)
         self._abort_epoch = 0
         self._force_active = False
         self._comp_active = False
@@ -189,7 +190,7 @@ class RobotGateway:
             newly_aborted = self.packml.on_dsr_state(dsr_state, process_active=proc_active)
             if newly_aborted:
                 self._abort_epoch += 1
-                self.leases.revoke_all()
+                self.leases.revoke_execution_leases()
         if newly_aborted:
             self._reset_jog_wd()
             self.release_force_if_active()
@@ -215,7 +216,7 @@ class RobotGateway:
             proc_active = (self.packml.state == PackMLState.EXECUTE) or (self.packml.interrupted_block is not None)
             newly_aborted = self.packml.trigger_abort(reason, process_active=proc_active)
             self._abort_epoch += 1
-            self.leases.revoke_all()
+            self.leases.revoke_execution_leases()
         self._reset_jog_wd()
         self.release_force_if_active()
         try:
@@ -232,7 +233,7 @@ class RobotGateway:
             proc_active = (self.packml.state == PackMLState.EXECUTE) or (self.packml.interrupted_block is not None)
             newly_aborted = self.packml.trigger_abort('드라이버-제어기 연결 끊김', process_active=proc_active)
             self._abort_epoch += 1
-            self.leases.revoke_all()
+            self.leases.revoke_execution_leases()
         self._reset_jog_wd()
         self.release_force_if_active()
         if newly_aborted:
@@ -279,7 +280,7 @@ class RobotGateway:
             proc_active = (self.packml.state == PackMLState.EXECUTE) or (self.packml.interrupted_block is not None)
             self._abort_epoch += 1
             self.packml.trigger_abort(reason or f'{owner} 비상정지', process_active=proc_active)
-            self.leases.revoke_all()
+            self.leases.revoke_execution_leases()
         self._reset_jog_wd()
         self.release_force_if_active()
         res = self.backend.estop()
@@ -292,7 +293,7 @@ class RobotGateway:
             proc_active = (self.packml.state == PackMLState.EXECUTE) or (self.packml.interrupted_block is not None)
             self._abort_epoch += 1
             self.packml.trigger_abort(reason or f'{owner} 서보 차단(SS1)', process_active=proc_active)
-            self.leases.revoke_all()
+            self.leases.revoke_execution_leases()
         self._reset_jog_wd()
         self.release_force_if_active()
         res = self.backend.servo_off()
@@ -600,6 +601,60 @@ class RobotGateway:
             return self.backend.step_jog(dx, dy, dz, drz, vel, coord_ref=ref)
 
         return self._run_serialized(owner, 'step_jog', _do_jog)
+
+    def jog_hold(
+        self,
+        owner='hmi',
+        *,
+        axis: int = 6,
+        ref: int = 0,
+        speed_pct: float = 20.0,
+        deadman_pressed: bool = False,
+        seq: int = 0,
+        session_key: Optional[str] = None,
+        now: Optional[float] = None,
+    ) -> CommandResult:
+        """Hold-to-Run 연속 조그 (250ms Watchdog · 상태형 중복 제거 · seq 역전 방어)."""
+        try:
+            ax = int(axis)
+            rf = int(ref)
+            sp = float(speed_pct)
+            sq = int(seq)
+        except (TypeError, ValueError):
+            return self._record(owner, 'jog_hold', CommandResult(False, '잘못된 조그 파라미터입니다'))
+        if ax not in range(0, 12):
+            return self._record(owner, 'jog_hold', CommandResult(False, f'axis는 0~11 범위여야 합니다 ({ax})'))
+        if rf not in (0, 1):
+            return self._record(owner, 'jog_hold', CommandResult(False, f'ref는 0(BASE) 또는 1(TOOL)이어야 합니다 ({rf})'))
+
+        if deadman_pressed:
+            with self._state_lock:
+                ok_m, reason_m = self.packml.is_motion_allowed('manual', action='jog_hold')
+                if not ok_m:
+                    return self._record(owner, 'jog_hold', CommandResult(False, reason_m, data={'locked': True}))
+                if self.op_mode == 'auto':
+                    return self._record(
+                        owner, 'jog_hold',
+                        CommandResult(False, f'자동 공정({self.auto_owner}) 실행 중에는 수동 조그를 사용할 수 없습니다',
+                                      data={'locked': True}),
+                    )
+
+        action, clamped = self.jog_wd.on_packet(
+            now, seq=sq, axis=ax, ref=rf, speed_pct=sp,
+            deadman=bool(deadman_pressed), session_key=session_key or str(owner),
+        )
+        if action == 'drop_stale':
+            return CommandResult(True, '지연 조그 패킷 무시', data={'action': 'drop_stale'})
+        if action == 'keepalive':
+            return CommandResult(True, 'jog keepalive', data={'action': 'keepalive', 'speed_pct': clamped})
+        if action == 'noop':
+            return CommandResult(True, 'jog idle', data={'action': 'noop'})
+        if action == 'stop':
+            res = self.backend.jog_stop()
+            return self._record(owner, 'jog_hold:stop', CommandResult(res.ok, res.message, {**res.data, 'action': 'stop'}))
+        # start_or_change
+        res = self.backend.jog(ax, rf, clamped)
+        return self._record(owner, 'jog_hold:start', CommandResult(res.ok, res.message, {**res.data, 'action': 'start_or_change'}))
 
     def retract_z(self, owner='hmi', dz=50.0, vel=30.0) -> CommandResult:
         dz = float(dz)

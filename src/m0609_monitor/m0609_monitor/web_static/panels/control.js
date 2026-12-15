@@ -1,7 +1,7 @@
 // 웹 HMI 쓰기 채널(ControlClient): 우선순위 제어권(seq 동기화), PIN/역할 모달, E-STOP 관리.
 const $ = id => document.getElementById(id);
 
-export function initControl({ onStatusChange, onEstop, onNote }) {
+export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) {
   let token = sessionStorage.getItem('m0609_ctrl_token') || '';
   let me = {
     control_enabled: false, has_control: false, is_local: false,
@@ -151,6 +151,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
       }
       token = data.token;
       sessionStorage.setItem('m0609_ctrl_token', token);
+      onTokenChange?.(token);
       me.control_enabled = true;
       me.has_control = true;
       me.owner = data.owner;
@@ -174,6 +175,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
       if (!me.has_control && token) {
         token = '';
         sessionStorage.removeItem('m0609_ctrl_token');
+        onTokenChange?.('');
       }
       serverOwner = me.owner;
       serverRole = me.role;
@@ -194,6 +196,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
     }
     token = '';
     sessionStorage.removeItem('m0609_ctrl_token');
+    onTokenChange?.('');
     me.has_control = false;
     me.role = null;
     serverOwner = null;
@@ -247,6 +250,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
       me.role = null;
       token = '';
       sessionStorage.removeItem('m0609_ctrl_token');
+      onTokenChange?.('');
       onNote?.(serverOwner ? `제어권이 ${serverOwner}(으)로 회수되었습니다` : '제어권이 만료/해제되었습니다', true);
     }
     if (prevEnabled !== me.control_enabled || prevOwner !== serverOwner || prevHas !== me.has_control) {
@@ -269,5 +273,5 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
     if (document.visibilityState === 'visible') sendHeartbeat();
   });
 
-  return { refreshMe, update, headers, hasControl };
+  return { refreshMe, update, headers, hasControl, getToken: () => token };
 }

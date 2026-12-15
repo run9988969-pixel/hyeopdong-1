@@ -1,4 +1,4 @@
-"""브라우저 기반 M0609 + RG2 작업자 웹 HMI 서버 진입점.
+"""브라우저 기반 M0609 + RG2 작업자 웹 HMI 서버 진입점 (HTTP/1.1 Keep-Alive · 3역할 RBAC · 단일 관문).
 
   ros2 run m0609_monitor monitor --web                    이 PC에서만 보기 (http://localhost:8609)
   ros2 run m0609_monitor monitor --web --host 0.0.0.0     같은 네트워크의 다른 기기에서도 보기
@@ -15,9 +15,11 @@ from urllib.parse import parse_qs, urlsplit
 
 from .core import config
 from .core.control_gate import ControlGate
+from .core.rbac import RbacPolicy
 from .core.robot import Robot
 from .core.state import Store
 from .web.hub import Hub, STATIC, TYPES, build_model, event, num, nums, snapshot_dict
+from .web.routes_arbiter import handle_arbiter_post
 from .web.routes_gateway import build_state_payload, handle_gateway_post
 from .web.routes_manual import handle_manual_post
 from .web.routes_station import handle_station_and_session_post
@@ -31,8 +33,9 @@ __all__ = ['Handler', 'Hub', 'STATIC', 'TYPES', 'build_model', 'event', 'main', 
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
     hub = None
-    timeout = 15
+    timeout = 75         # 타임아웃 계층: 드라이버(60s) < 내부 Arbiter 프록시(70s) < 외부 HMI/Client(75s)
 
     def log_message(self, *a):
         pass
@@ -42,6 +45,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', kind)
         if length is not None:
             self.send_header('Content-Length', str(length))
+        else:
+            self.send_header('Connection', 'close')
+            self.close_connection = True
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'")
@@ -62,16 +68,24 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError('요청 본문이 너무 큽니다')
         return json.loads(self.rfile.read(length).decode('utf-8'))
 
+    def _extract_token(self):
+        tok = self.headers.get('X-Control-Token')
+        if tok:
+            return tok
+        qs = parse_qs(urlsplit(self.path).query)
+        return (qs.get('token') or [None])[0]
+
     def do_GET(self):
         path = self.path.split('?')[0]
         try:
             if path == '/api/stream':
                 self._stream()
             elif path == '/api/me':
-                token = self.headers.get('X-Control-Token')
+                token = self._extract_token()
                 is_local = self._is_local()
                 has_ctrl, _ = self.hub.gate.verify(token)
                 st = self.hub.gate.status()
+                eff_role = RbacPolicy.resolve_role(self.hub.gate, token, is_local=is_local)
                 self._reply_json(200, {
                     'can_record': is_local or has_ctrl,
                     'is_local': is_local,
@@ -79,7 +93,9 @@ class Handler(BaseHTTPRequestHandler):
                     'has_control': has_ctrl,
                     'owner': st['owner'],
                     'role': st['role'],
+                    'effective_role': eff_role,
                     'seq': st['seq'],
+                    'dev_enabled': st.get('dev_enabled', True),
                     'hints': self.hub.gate.hints(),
                     'demo': self.hub.store.demo,
                 })
@@ -91,8 +107,18 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     self._reply_json(400, {'ok': False, 'error': str(e)})
             elif path == '/api/state':
-                self._reply_json(200, build_state_payload(self.hub))
+                token = self._extract_token()
+                role = RbacPolicy.resolve_role(self.hub.gate, token, is_local=self._is_local())
+                self._reply_json(200, build_state_payload(self.hub, role=role))
             elif path == '/api/audit':
+                token = self._extract_token()
+                if self.hub.gate.enabled:
+                    ok_adm, code_adm, reason_adm, _ = self.hub.gate.verify_role(
+                        token, allowed_roles=('admin',), touch=False,
+                    )
+                    if not ok_adm:
+                        self._reply_json(code_adm, {'ok': False, 'error': f'감사 로그 조회는 관리자(admin) 전용입니다: {reason_adm}'})
+                        return
                 self._reply_json(200, {'entries': self.hub.cmd.audit_log(30) if self.hub.cmd else []})
             elif path in self.hub.files:
                 self._reply(200, *self.hub.get_static_file(path))
@@ -108,8 +134,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._reply_json(403, {'error': 'forbidden'})
                 return
             is_local = self._is_local()
-            token = self.headers.get('X-Control-Token')
+            token = self._extract_token()
             if handle_station_and_session_post(self, path, token, is_local):
+                return
+            if handle_arbiter_post(self, path, token, is_local):
                 return
             if handle_manual_post(self, path, token, is_local):
                 return
@@ -140,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _stream(self):
         hub = self.hub
+        token = self._extract_token()
+        is_local = self._is_local()
         with hub.cond:
             full = hub.streams >= MAX_STREAMS
             hub.streams += not full
@@ -153,8 +183,14 @@ class Handler(BaseHTTPRequestHandler):
                     hub.cond.wait_for(lambda: hub.seq != seq or hub.closed, timeout=5)
                     if hub.closed:
                         return
-                    seq, data = hub.seq, hub.data
-                self.wfile.write(b'data: ' + data + b'\n\n')
+                    seq, raw_dict, raw_bytes = hub.seq, hub.last_dict, hub.data
+                role = RbacPolicy.resolve_role(hub.gate, token, is_local=is_local)
+                if role == 'admin' or not raw_dict:
+                    chunk = raw_bytes
+                else:
+                    filtered = RbacPolicy.filter_read(role, raw_dict, endpoint='stream')
+                    chunk = json.dumps(filtered, ensure_ascii=False, allow_nan=False).encode()
+                self.wfile.write(b'data: ' + chunk + b'\n\n')
                 self.wfile.flush()
         finally:
             with hub.cond:
@@ -172,6 +208,7 @@ def main():
     ap.add_argument('--enable-control', action='store_true', help='웹 제어 채널(E-STOP·수동제어·티칭 저장) 활성화')
     ap.add_argument('--pin', help='작업자 제어권 PIN (미지정 시 4자리 자동 생성)')
     ap.add_argument('--admin-pin', help='관리자 비상 회수 PIN (미지정 시 9+<작업자PIN>)')
+    ap.add_argument('--dev-pin', help='DEV Lease 전용 PIN (미지정 시 작업자 PIN 공용)')
     ap.add_argument('--control-timeout', type=float, default=300.0,
                     help='브라우저 연결 끊김 후 제어권 자동 반납 시간(초, 0이면 무제한, 기본 300)')
     ap.add_argument('--host', default='127.0.0.1', help='0.0.0.0이면 같은 네트워크의 다른 기기에서도 볼 수 있음')
@@ -192,7 +229,7 @@ def main():
         from .core.ros_source import RosSource as Source
     source = Source(store, cfg)
     gate = ControlGate(
-        enabled=args.enable_control, pin=args.pin, admin_pin=args.admin_pin,
+        enabled=args.enable_control, pin=args.pin, admin_pin=args.admin_pin, dev_pin=args.dev_pin,
         idle_timeout_sec=max(0.0, args.control_timeout),
     )
     cmd = None

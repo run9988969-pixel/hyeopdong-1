@@ -112,6 +112,7 @@
       <section class="panel manual-panel">
         <h2>수동 제어 · 안전 복구 <small>범용 robot_gateway</small></h2>
         <div class="safety-strip" id="safety-state-strip">
+          <div class="sbadge" id="badge-packml"><span>PackML 상태</span><b>IDLE</b></div>
           <div class="sbadge" id="badge-estop"><span>E-STOP 잠금</span><b>해제됨</b></div>
           <div class="sbadge" id="badge-servo"><span>서보 상태</span><b>확인 중</b></div>
           <div class="sbadge" id="badge-hwmode"><span>하드웨어 모드</span><b>확인 중</b></div>
@@ -135,6 +136,7 @@
           <div class="manual-btn-row" style="margin-top:6px">
             <button id="manual-retract" disabled>↑ +50mm 수직 후퇴</button>
             <button id="manual-home" disabled>⌂ 안전 홈 복귀</button>
+            <button id="manual-exit-recovery" disabled hidden>✓ 복구 종료 (IDLE)</button>
           </div>
           <details class="mode-guide">
             <summary>E-STOP · 서보 차단(SS1) · 직접교시 사용 가이드</summary>
@@ -173,6 +175,12 @@
           </div>
           <small id="lock-reason-jog" class="lock-reason"></small>
           <div class="teach-actions" style="margin-bottom:6px">
+            <label>방식
+              <select id="manual-jog-mode" disabled>
+                <option value="step" selected>스텝 (1클릭)</option>
+                <option value="hold">연속 (Hold-to-Run)</option>
+              </select>
+            </label>
             <label>좌표계
               <select id="manual-coord-ref" disabled>
                 <option value="base" selected>Base (월드)</option>
@@ -263,6 +271,7 @@
                 <option value="all">전체 그룹</option>
                 <option value="board_ref">판 기준점 (board_ref)</option>
                 <option value="feeder">공급대 레인 (feeder)</option>
+                <option value="regrasp">재파지 스테이션 (regrasp)</option>
                 <option value="safe">안전 경유점 (safe)</option>
                 <option value="custom">사용자 정의 (custom)</option>
               </select>
@@ -297,6 +306,7 @@
                 <select id="teach-pt-group">
                   <option value="board_ref">board_ref (판 기준점)</option>
                   <option value="feeder">feeder (공급대 레인)</option>
+                  <option value="regrasp">regrasp (재파지 스테이션)</option>
                   <option value="safe">safe (안전 경유점)</option>
                   <option value="custom">custom (사용자 정의)</option>
                 </select>

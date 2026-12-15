@@ -220,13 +220,23 @@ class LeaseManager:
             return True, rec, 'OK'
 
     def revoke_all(self) -> Optional[LeaseRecord]:
-        """비상정지/장애 시 현재 Lease를 즉시 강제 회수한다."""
+        """모든 Lease를 즉시 강제 회수한다."""
         with self._lock:
             prev = self._current
             if prev is not None:
                 self._current = None
                 self._seq += 1
             return prev
+
+    def revoke_execution_leases(self) -> Optional[LeaseRecord]:
+        """비상정지/장애 시 실행 계열 Lease(AUTO, DEV)만 즉시 회수한다 (HMI_MANUAL 세션은 복구 조작을 위해 유지)."""
+        with self._lock:
+            prev = self._current
+            if prev is not None and prev.role in ('AUTO', 'DEV'):
+                self._current = None
+                self._seq += 1
+                return prev
+            return None
 
     def status_dict(self, now: Optional[float] = None) -> dict:
         t = time.monotonic() if now is None else float(now)

@@ -95,6 +95,8 @@ class Hub:
         self.cfg, self.robot, self.store = cfg, robot, store
         self.cmd = cmd
         self.gate = gate or ControlGate(enabled=False)
+        if self.cmd is not None and hasattr(self.cmd, 'gateway') and hasattr(self.gate, 'bind_lease_manager'):
+            self.gate.bind_lease_manager(self.cmd.gateway.leases)
         self.station_path = default_station_path(cfg)
         self.station = load_station(self.station_path)
         self.rec = Recorder(cfg['log_dir'])
@@ -103,7 +105,7 @@ class Hub:
         self.links = sorted({v['link'] for v in self.visuals})
         self.cond = threading.Condition()
         self.lock = threading.Lock()
-        self.seq, self.data, self.streams = 0, b'{}', 0
+        self.seq, self.data, self.last_dict, self.streams = 0, b'{}', {}, 0
         self.closed, self.last = False, None
         self.files = {}
         self._static_paths = {}
@@ -126,6 +128,8 @@ class Hub:
             self.files[f'/mesh/{i}'] = ('application/octet-stream', m)
 
     def tick(self, send):
+        if self.cmd is not None and hasattr(self.cmd, 'tick_watchdog'):
+            self.cmd.tick_watchdog()
         s = self.last = self.store.snapshot()
         with self.lock:
             try:
@@ -143,11 +147,12 @@ class Hub:
             self.cmd.operation_status() if self.cmd is not None else {
                 'speed_pct': None, 'estop_latched': False, 'estop_reason': None,
                 'op_mode': 'manual', 'auto_owner': None, 'busy': False,
+                'packml_state': 'IDLE', 'safe_home_ok': True,
             }
         )
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
-            self.seq, self.data = self.seq + 1, data
+            self.seq, self.data, self.last_dict = self.seq + 1, data, d
             self.cond.notify_all()
 
     def record(self, on, memo=''):

@@ -11,6 +11,7 @@ export function initSafety(control, { onNote, onRender }) {
   let speedBusy = false;
   let estopLatched = false;
   let opMode = 'manual';
+  let packmlState = 'IDLE';
 
   const armChk = $('manual-arm');
   const armHint = $('manual-arm-hint');
@@ -20,6 +21,7 @@ export function initSafety(control, { onNote, onRender }) {
   const servoOffBtn = $('manual-servo-off');
   const retractBtn = $('manual-retract');
   const homeBtn = $('manual-home');
+  const exitRecBtn = $('manual-exit-recovery');
   const openBtn = $('manual-grip-open');
   const closeBtn = $('manual-grip-close');
   const modeNow = $('manual-mode-now');
@@ -29,6 +31,7 @@ export function initSafety(control, { onNote, onRender }) {
   const speedVal = $('manual-speed-val');
   const speedApply = $('manual-speed-apply');
   const speedNow = $('manual-speed-now');
+  const badgePackml = $('badge-packml');
   const badgeEstop = $('badge-estop');
   const badgeServo = $('badge-servo');
   const badgeHwMode = $('badge-hwmode');
@@ -48,8 +51,15 @@ export function initSafety(control, { onNote, onRender }) {
   }
 
   function renderBadges() {
+    const pLv = (packmlState === 'ABORTED' || packmlState === 'ABORTING') ? 'stop'
+      : (packmlState === 'MANUAL_RECOVERY' || packmlState === 'HELD' || packmlState === 'CLEARING') ? 'warn'
+      : packmlState === 'EXECUTE' ? 'info' : 'ok';
+    setBadge(badgePackml, packmlState, pLv);
     setBadge(badgeEstop, estopLatched ? '잠금 중' : '정상 (해제)', estopLatched ? 'stop' : 'ok');
     if (lastState === 3) setBadge(badgeServo, '서보 OFF (SS1)', 'stop');
+    else if (lastState === 9) setBadge(badgeServo, '안전정지2 (한계위반)', 'stop');
+    else if (lastState === 10) setBadge(badgeServo, '서보OFF2 (한계위반)', 'stop');
+    else if (lastState === 8) setBadge(badgeServo, '복구모드 (RECOVERY)', 'warn');
     else if (lastState === 5 || lastState === 6) setBadge(badgeServo, '안전/비상 정지', 'stop');
     else if (lastState === null) setBadge(badgeServo, '확인 중', 'dim');
     else setBadge(badgeServo, '서보 ON', 'ok');
@@ -81,7 +91,12 @@ export function initSafety(control, { onNote, onRender }) {
     armChk.checked = armed;
 
     const active = writable && armed && !busy && !blocked;
-    const isSafeStopped = lastState === 3 || lastState === 5;
+    const isSafeStopped = lastState === 3 || lastState === 5 || lastState === 9 || lastState === 10;
+    const inRecovery = packmlState === 'MANUAL_RECOVERY' || lastState === 8;
+    if (exitRecBtn) {
+      exitRecBtn.hidden = !inRecovery;
+      exitRecBtn.disabled = !(writable && inRecovery && !busy);
+    }
     clearEstopBtn.disabled = !(writable && estopLatched && !busy);
     clearEstopBtn.classList.toggle('danger-pulse', writable && estopLatched);
     clearEstopBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
@@ -233,6 +248,30 @@ export function initSafety(control, { onNote, onRender }) {
     callManual('reset_safety');
   };
 
+  if (exitRecBtn) {
+    exitRecBtn.onclick = async () => {
+      if (!writable || busy) return;
+      busy = true;
+      renderButtons();
+      try {
+        const r = await fetch('/api/transition', {
+          method: 'POST',
+          headers: control.headers({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ command: 'EXIT_RECOVERY' }),
+        });
+        const res = await r.json();
+        const msg = res.message || res.error || (r.ok ? '복구 종료 (IDLE)' : '복구 종료 실패');
+        setStatus(msg, !r.ok || !res.ok);
+        onNote?.(msg, !r.ok || !res.ok);
+      } catch (e) {
+        setStatus(`전이 요청 오류: ${e}`, true);
+      } finally {
+        busy = false;
+        renderButtons();
+      }
+    };
+  }
+
   retractBtn.onclick = () => {
     const vel = Number($('manual-vel')?.value) || 30.0;
     callManual('retract_z', { dz: 50.0, vel });
@@ -294,17 +333,19 @@ export function initSafety(control, { onNote, onRender }) {
     if (!s) return;
     const nextLatched = Boolean(s.operation?.estop_latched);
     const nextOpMode = s.operation?.op_mode || 'manual';
-    const prev = [lastState, robotMode, moving, estopLatched, opMode].join();
+    const nextPackml = s.operation?.packml_state || 'IDLE';
+    const prev = [lastState, robotMode, moving, estopLatched, opMode, packmlState].join();
     lastState = s.state;
     robotMode = s.info?.mode ?? null;
     moving = Boolean(s.moving);
     estopLatched = nextLatched;
     opMode = nextOpMode;
-    if (prev !== [lastState, robotMode, moving, estopLatched, opMode].join()) renderButtons();
+    packmlState = nextPackml;
+    if (prev !== [lastState, robotMode, moving, estopLatched, opMode, packmlState].join()) renderButtons();
     const pct = s.operation?.speed_pct;
     speedNow.textContent = pct == null ? '미설정' : `${pct}%`;
   }
 
   renderButtons();
-  return { setWritable, disarm, update, isMotionReady, callManual, setStatus };
+  return { setWritable, disarm, update, isMotionReady, callManual, setStatus, headers: (...a) => control.headers(...a) };
 }

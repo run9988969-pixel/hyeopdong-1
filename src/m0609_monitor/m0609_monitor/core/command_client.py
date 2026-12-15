@@ -120,6 +120,14 @@ class CommandClient:
             owner=owner or self.owner_id, dx=dx, dy=dy, dz=dz, drz=drz, vel=vel, coord_ref=coord_ref)
         return res.ok, res.message, res.data
 
+    def jog_hold(self, owner=None, *, axis=6, ref=0, speed_pct=20.0, deadman_pressed=False, seq=0, session_key=None):
+        res = self.gateway.jog_hold(
+            owner=owner or self.owner_id,
+            axis=axis, ref=ref, speed_pct=speed_pct,
+            deadman_pressed=deadman_pressed, seq=seq, session_key=session_key,
+        )
+        return res.ok, res.message, res.data
+
     def retract_z(self, owner=None, dz=50.0, vel=30.0):
         res = self.gateway.retract_z(owner=owner or self.owner_id, dz=dz, vel=vel)
         return res.ok, res.message, res.data

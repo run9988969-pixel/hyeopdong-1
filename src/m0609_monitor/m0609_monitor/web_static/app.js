@@ -133,10 +133,12 @@ for (const b of logFilterBtns) {
   };
 }
 
+let reconnectStream = null;
 const controlPanel = initControl({
   onStatusChange: canWrite => {
     manualPanel?.setWritable(canWrite);
   },
+  onTokenChange: () => reconnectStream?.(),
   onEstop: () => manualPanel?.disarm(),
   onNote: showNote,
 });
@@ -220,7 +222,7 @@ function refreshValues(s) {
   'XYZ'.split('').forEach((n, i) => tcpCells[n](s.tcp ? fix(s.tcp[12 + i] * 1000) : null));
   'ABC'.split('').forEach((n, i) => tcpCells[n](s.abc ? fix(s.abc[i]) : null));
   text('mini-tcp', s.posx ? `X ${fix(s.posx[0])}  Y ${fix(s.posx[1])}  Z ${fix(s.posx[2])} mm` : '–');
-  text('mini-force', s.force ? `${s.force_mag.toFixed(1)} N` : '–');
+  text('mini-force', s.force_mag != null ? `${s.force_mag.toFixed(1)} N` : '–');
 
   const n = s.info.tcp_name;
   text('tcp-name', !s.connected ? (s.tcp ? '마지막으로 받은 값' : '') : n ? `TCP 설정: ${n}` : n === ''
@@ -237,9 +239,9 @@ function refreshValues(s) {
   }
 
   const fresh = s.connected && s.force_fresh;
-  text('fmag', s.force ? `${s.force_mag.toFixed(1)} N` : '–');
+  text('fmag', s.force_mag != null ? `${s.force_mag.toFixed(1)} N` : '–');
   $('fmag').style.color = fresh ? '' : C.lost;
-  const note = !s.connected ? ['연결 안 됨', C.lost] : !s.force ? ['측정값을 기다리는 중', '']
+  const note = !s.connected ? ['연결 안 됨', C.lost] : (s.force_mag == null && !s.force) ? ['권한 없음 또는 측정 대기', '']
     : !fresh ? [`▲ ${s.force_age.toFixed(0)}초 전 값 (드라이버 응답 대기)`, C.warn]
       : s.system === 'virtual' && !s.demo ? ['시뮬레이션 값이라 실제 외력이 아님', C.info]
         : s.force_mag > model.warn_force ? ['합력 ▲ 경고 기준 초과', C.stop] : ['합력, 경고 기준 이내', ''];
@@ -412,7 +414,7 @@ function onData(s) {
   text('clock', s.clock);
   refreshSafety(s);
   refreshValues(s);
-  refreshRec(s.rec);
+  if (s.rec) refreshRec(s.rec);
   refreshNodes(s);
   refreshComm(s);
   refreshLiveLog(s);
@@ -455,11 +457,25 @@ async function start() {
   }
   head.ns.textContent = '/' + model.ns;
   controlPanel.refreshMe();
+  let activeEs = null;
+  let reconnectTimer = null;
   const connect = () => {
-    const es = new EventSource('/api/stream');
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (activeEs) { activeEs.close(); activeEs = null; }
+    const tok = controlPanel.getToken?.() || '';
+    const url = tok ? `/api/stream?token=${encodeURIComponent(tok)}` : '/api/stream';
+    const es = new EventSource(url);
+    activeEs = es;
     es.onmessage = e => onData(JSON.parse(e.data));
-    es.onerror = () => { es.close(); setTimeout(connect, 1500); };
+    es.onerror = () => {
+      es.close();
+      if (activeEs === es) {
+        activeEs = null;
+        reconnectTimer = setTimeout(connect, 1500);
+      }
+    };
   };
+  reconnectStream = connect;
   connect();
   setInterval(watchdog, 500);
   try {
