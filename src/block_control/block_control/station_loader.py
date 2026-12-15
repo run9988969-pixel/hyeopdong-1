@@ -20,7 +20,22 @@ except ImportError:  # pragma: no cover
 
 from robot_gateway.board_transform import BoardTransform, compute_board_transform
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+def _find_repo_root() -> Path:
+    """설치(install/) 환경과 소스(src/) 환경 모두에서 저장소 루트를 탐색한다."""
+    seen = set()
+    for start in (Path.cwd().resolve(), Path(__file__).resolve().parent):
+        for parent in (start, *start.parents):
+            if parent in seen:
+                continue
+            seen.add(parent)
+            if (parent / 'config' / 'assembly_rules.json').is_file() or (
+                parent / 'block_world_game' / 'tools' / 'robot_config.json'
+            ).is_file():
+                return parent
+    return Path(__file__).resolve().parents[3]
+
+
+REPO_ROOT = _find_repo_root()
 DEFAULT_STATION_YAML = REPO_ROOT / 'config' / 'station.yaml'
 DEFAULT_RULES_JSON = REPO_ROOT / 'config' / 'assembly_rules.json'
 DEFAULT_ROBOT_CONFIG_JSON = REPO_ROOT / 'block_world_game' / 'tools' / 'robot_config.json'
