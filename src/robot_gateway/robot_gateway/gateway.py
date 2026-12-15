@@ -132,6 +132,7 @@ class RobotGateway:
                 'busy': self._busy_action is not None,
                 'packml_state': self.packml.state.value,
                 'dsr_state': self.packml.dsr_state,
+                'driver_unresponsive': self.packml.driver_unresponsive,
                 'safe_home_ok': safe_home,
                 'db_synced': self.packml.db_synced,
                 'scene_synced': self.packml.scene_synced,
@@ -222,6 +223,11 @@ class RobotGateway:
             )
         return newly_aborted
 
+    def on_driver_unresponsive(self) -> None:
+        """드라이버 상태 폴링이 타임아웃되었을 때 낡은 dsr_state 캐시를 무효화한다."""
+        with self._state_lock:
+            self.packml.mark_driver_unresponsive()
+
     def on_safety_alarm(self, level: int, group: int, code: int, msgs=()) -> bool:
         """/dsr01/error 푸시 수신: 안전 제어기(group=5) 또는 치명(level>=3) 시 즉시 ABORT."""
         if int(group) != 5 and int(level) < 3:
@@ -230,6 +236,7 @@ class RobotGateway:
         reason = f'안전 알람 감지 (group={group}, level={level}, code={code}' + (f', {detail})' if detail else ')')
         with self._state_lock:
             proc_active = (self.packml.state == PackMLState.EXECUTE) or (self.packml.interrupted_block is not None)
+            self.packml.mark_driver_unresponsive()
             newly_aborted = self.packml.trigger_abort(reason, process_active=proc_active)
             self._abort_epoch += 1
             self.leases.revoke_execution_leases()
@@ -247,6 +254,7 @@ class RobotGateway:
         """/dsr01/robot_disconnection 푸시 수신 시 즉시 ABORT."""
         with self._state_lock:
             proc_active = (self.packml.state == PackMLState.EXECUTE) or (self.packml.interrupted_block is not None)
+            self.packml.mark_driver_unresponsive()
             newly_aborted = self.packml.trigger_abort('드라이버-제어기 연결 끊김', process_active=proc_active)
             self._abort_epoch += 1
             self.leases.revoke_execution_leases()

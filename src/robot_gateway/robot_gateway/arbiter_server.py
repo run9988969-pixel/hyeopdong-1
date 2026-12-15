@@ -369,19 +369,25 @@ def _create_ros_gateway(namespace: str, controller: str):
     )
 
     state_cli = node.create_client(GetRobotState, f'{controller}/system/get_robot_state', callback_group=safety_grp)
-    pending = {'fut': None, 'sent': 0.0}
+    pending = {'fut': None, 'sent': 0.0, 'last_ok': 0.0}
 
     def _poll_state():
         now = time.monotonic()
         if pending['fut'] is not None:
-            if state_cli.service_is_ready() and (now - pending['sent']) < 10.0:
+            if state_cli.service_is_ready() and (now - pending['sent']) < 5.0:
                 return
             try:
                 state_cli.remove_pending_request(pending['fut'])
             except Exception:
                 pass
             pending['fut'] = None
+            # 드라이버 응답 타임아웃 시 낡은 dsr_state 캐시를 즉시 무효화해 거짓 E-STOP 해제를 차단
+            backend.notify_dsr_state(None)
+            gw.on_driver_unresponsive()
         if not state_cli.service_is_ready():
+            if pending['last_ok'] > 0.0 and (now - pending['last_ok']) > 5.0:
+                backend.notify_dsr_state(None)
+                gw.on_driver_unresponsive()
             return
         fut = state_cli.call_async(GetRobotState.Request())
         pending['fut'] = fut
@@ -395,6 +401,7 @@ def _create_ros_gateway(namespace: str, controller: str):
                 res = f.result()
                 if res is not None and res.success:
                     st = int(res.robot_state)
+                    pending['last_ok'] = time.monotonic()
                     backend.notify_dsr_state(st)
                     gw.on_robot_state_sample(st)
             except Exception:

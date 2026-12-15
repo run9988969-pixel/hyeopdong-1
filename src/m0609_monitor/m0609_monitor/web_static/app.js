@@ -224,6 +224,7 @@ function refreshSafety(s) {
     robotMode: s.info?.mode ?? null,
     estopLatched: Boolean(s.operation?.estop_latched),
     estopReason: String(s.operation?.estop_reason || ''),
+    driverUnresponsive: Boolean(s.operation?.driver_unresponsive),
     opMode: s.operation?.op_mode || 'manual',
     packmlState: s.operation?.packml_state || 'IDLE',
     safeHomeOk: s.operation?.safe_home_ok !== false,

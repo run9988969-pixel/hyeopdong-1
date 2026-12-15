@@ -73,6 +73,7 @@ class PackMLMachine:
     def __init__(self):
         self.state: PackMLState = PackMLState.IDLE
         self.dsr_state: Optional[int] = None
+        self.driver_unresponsive: bool = False
         self.abort_reason: Optional[str] = None
         self.db_synced: bool = True
         self.scene_synced: bool = True
@@ -96,9 +97,17 @@ class PackMLMachine:
         self.state = PackMLState.ABORTED
         return not was_aborted
 
+    def mark_driver_unresponsive(self) -> None:
+        """드라이버 폴링 타임아웃 또는 치명 알람 직후 낡은 dsr_state 캐시를 무효화한다."""
+        self.driver_unresponsive = True
+        if self.dsr_state not in ABORT_TRIGGER_STATES:
+            self.dsr_state = None
+
     def on_dsr_state(self, code: Optional[int], process_active: bool = False) -> bool:
         """최신 DsrState 샘플을 반영한다. 신규 ABORT를 유발했으면 True."""
         self.dsr_state = None if code is None else int(code)
+        if self.dsr_state is not None:
+            self.driver_unresponsive = False
         if (
             self.dsr_state in ABORT_TRIGGER_STATES
             and self.state not in (PackMLState.ABORTING, PackMLState.ABORTED, PackMLState.CLEARING)
@@ -228,6 +237,12 @@ class PackMLMachine:
                 False,
                 409,
                 f'하드웨어 안전정지(DsrState={self.dsr_state}) 상태입니다 — [안전정지·서보 리셋]을 실행하세요',
+            )
+        if self.driver_unresponsive:
+            return (
+                False,
+                409,
+                '드라이버 응답이 없거나 안전 알람 상태가 아직 확인되지 않았습니다 — 메인 PC 브링업·TP 알람을 확인하고 [안전정지·서보 리셋]을 실행하세요',
             )
         self.state = PackMLState.IDLE
         self.abort_reason = None

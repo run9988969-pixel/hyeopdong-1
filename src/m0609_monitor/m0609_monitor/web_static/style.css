@@ -194,6 +194,9 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .recovery-steps li.done .step-num{background:#1f4429;color:var(--ok)}
 .recovery-actions:not(:has(button:not([hidden]))){display:none}
 .recovery-actions button{padding:7px 14px;font-weight:700}
+.recovery-feedback{margin:2px 0 0;padding:7px 10px;border-radius:4px;font-size:13px;font-weight:600;border:1px solid var(--line);background:rgba(24,36,48,.6);color:var(--info)}
+.recovery-feedback.err{border-color:#c62f30;background:rgba(143,36,37,.45);color:#ffd4d4}
+.recovery-feedback.ok{border-color:#2c6e3b;background:rgba(25,40,29,.65);color:var(--ok)}
 
 /* 고급 비상 차단 격리 영역 */
 .danger-drawer{margin-bottom:8px;padding:7px 10px;background:rgba(51,25,26,.35);border:1px solid #6b2b2c;border-radius:5px;font-size:13px}

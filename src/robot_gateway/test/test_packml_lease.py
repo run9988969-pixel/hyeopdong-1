@@ -291,3 +291,31 @@ def test_sanitize_joint_path_min_step_and_estop_order_and_board_transform():
     assert abs(bz - (40.0 - 9.95)) < 0.05
     _, _, bz_far = tf.board_to_base_mm(350.9, 0.0, 19.0)
     assert bz_far > (40.0 - 9.95 + 19.0 + 2.5)  # 0.5° 기울기로 끝단 Z +3 mm 반영 확인
+
+
+def test_stale_dsr_state_invalidated_on_alarm_and_timeout_blocks_clear_estop():
+    """안전 알람(예: 인버터 1017) 또는 드라이버 무응답 후 옛날 dsr_state=1 캐시로 clear_estop이 오통과하면 안 된다."""
+    be = FaultInjectableMockBackend()
+    gw = RobotGateway(be)
+    gw.on_robot_state_sample(int(DsrState.STANDBY))
+    assert gw.packml.dsr_state == int(DsrState.STANDBY)
+    assert gw.packml.driver_unresponsive is False
+
+    # 치명 안전 알람(group=4, level=3, code=1017) 수신 → ABORTED + dsr_state 무효화 + driver_unresponsive=True
+    assert gw.on_safety_alarm(3, 4, 1017, ('1', '0x7307')) is True
+    assert gw.packml.state == PackMLState.ABORTED
+    assert gw.packml.dsr_state is None
+    assert gw.packml.driver_unresponsive is True
+
+    # 드라이버 무응답 상태에서 단순 SW E-STOP 해제(clear_estop)는 반드시 conflict(409) 거부!
+    res = gw.clear_estop(owner='hmi')
+    assert res.ok is False
+    assert res.data.get('conflict') is True
+    assert gw.packml.state == PackMLState.ABORTED
+
+    # 드라이버가 실제로 신선한 STANDBY(1)을 응답한 뒤에는 해제 허용
+    gw.on_robot_state_sample(int(DsrState.STANDBY))
+    assert gw.packml.driver_unresponsive is False
+    res_ok = gw.clear_estop(owner='hmi')
+    assert res_ok.ok is True
+    assert gw.packml.state == PackMLState.IDLE

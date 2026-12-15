@@ -8,6 +8,7 @@ export function deriveStatusModel({
   robotMode = null,
   estopLatched = false,
   estopReason = '',
+  driverUnresponsive = false,
   opMode = 'manual',
   packmlState = 'IDLE',
   safeHomeOk = true,
@@ -168,7 +169,33 @@ export function deriveStatusModel({
     };
   }
 
-  // 7) 소프트웨어 E-STOP 잠금 (ABORTED / ABORTING, 드라이버는 정상)
+  // 7) 안전 알람 직후 또는 드라이버 무응답 상태에서의 ABORTED 래치 (SW 해제 불가)
+  if ((estopLatched || packmlState === 'ABORTED' || packmlState === 'ABORTING') && (driverUnresponsive || (dsrState === null && !demo))) {
+    const why = estopReason ? ` (${estopReason})` : '';
+    return {
+      key: 'alarm_unresponsive',
+      level: 'stop',
+      icon: '■',
+      title: '안전 알람 · 드라이버 응답 없음 (ABORTED)',
+      subtitle: `드라이버 상태를 확인할 수 없어 SW 해제가 차단되었습니다${why} — TP·메인 PC 브링업을 확인하세요.`,
+      banner: `■ 안전 알람 · 드라이버 무응답${why} — TP/브링업 확인 후 [안전정지·서보 리셋] 필요`,
+      pill: '알람 · 무응답',
+      recovery: {
+        kind: 'alarm_unresponsive',
+        heading: '안전 알람 · 드라이버 무응답 조치 순서',
+        needControlNote: !writable,
+        steps: [
+          { state: 'now', text: '제어기·티칭펜던트(TP)의 빨간 불 및 알람 코드(예: 인버터·엔코더 오류)를 확인하세요' },
+          { state: 'next', text: '원인 해결 후 아래 [안전정지·서보 리셋]을 시도하세요 (타임아웃 시 메인 PC 브링업 재시작 필요)' },
+          { state: 'next', text: '드라이버가 정상 응답하면 [✓ 복구 종료 (IDLE)]로 복귀' },
+        ],
+        buttons: ['reset'],
+        primaryBtn: 'reset',
+      },
+    };
+  }
+
+  // 7.5) 소프트웨어 E-STOP 잠금 (ABORTED / ABORTING, 드라이버는 정상)
   if (estopLatched || packmlState === 'ABORTED' || packmlState === 'ABORTING') {
     const why = estopReason ? ` (${estopReason})` : '';
     return {
