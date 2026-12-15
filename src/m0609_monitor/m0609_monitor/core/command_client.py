@@ -6,6 +6,7 @@
 import math
 
 from robot_gateway import CommandResult, RobotGateway
+from robot_gateway.arbiter_proxy import RemoteGatewayProxy
 from robot_gateway.backends.doosan_backend import DR_QSTOP, DoosanBackend
 from robot_gateway.backends.mock_backend import MockBackend
 
@@ -17,12 +18,19 @@ __all__ = ['CommandClient', 'DR_QSTOP']
 class CommandClient:
     """로봇 제어 명령 전송 창구 (RobotGateway 기반)."""
 
-    def __init__(self, source, cfg, owner_id='hmi', backend=None):
+    def __init__(self, source, cfg, owner_id='hmi', backend=None, arbiter_url=None):
         self.source = source
         self.cfg = cfg
         self.owner_id = owner_id
         self.store = getattr(source, 'store', None)
+        self.arbiter_url = arbiter_url
         node = getattr(source, 'node', None)
+
+        if arbiter_url:
+            self._backend = None
+            self._is_demo = False
+            self.gateway = RemoteGatewayProxy(arbiter_url)
+            return
 
         if backend is not None:
             self._backend = backend

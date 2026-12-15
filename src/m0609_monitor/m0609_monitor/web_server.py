@@ -209,6 +209,7 @@ def main():
     ap.add_argument('--pin', help='작업자 제어권 PIN (미지정 시 4자리 자동 생성)')
     ap.add_argument('--admin-pin', help='관리자 비상 회수 PIN (미지정 시 9+<작업자PIN>)')
     ap.add_argument('--dev-pin', help='DEV Lease 전용 PIN (미지정 시 작업자 PIN 공용)')
+    ap.add_argument('--arbiter-url', help='독립 m0609_arbiter URL (예: http://127.0.0.1:8608)')
     ap.add_argument('--control-timeout', type=float, default=300.0,
                     help='브라우저 연결 끊김 후 제어권 자동 반납 시간(초, 0이면 무제한, 기본 300)')
     ap.add_argument('--host', default='127.0.0.1', help='0.0.0.0이면 같은 네트워크의 다른 기기에서도 볼 수 있음')
@@ -235,7 +236,7 @@ def main():
     cmd = None
     if args.enable_control:
         from .core.command_client import CommandClient
-        cmd = CommandClient(source, cfg)
+        cmd = CommandClient(source, cfg, arbiter_url=args.arbiter_url)
     hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
     Handler.hub = hub
     try:
