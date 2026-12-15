@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>block_control</name>
+  <version>0.2.0</version>
+  <description>Block assembly FSM, SQLite WAL state store, 2.5D transport planner, and GatewaySkills</description>
+  <maintainer email="user@todo.todo">hyeopdong-1</maintainer>
+  <license>MIT</license>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>robot_gateway</exec_depend>
+  <exec_depend>assembly_planner</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

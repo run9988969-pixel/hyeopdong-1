@@ -8,6 +8,7 @@ FSM(runner.py) 은 블록마다 pick → transport → place → press_and_verif
 
 모든 실로봇 쓰기 명령은 robot_gateway 를 거친다 (architecture.md 5층 원칙).
 """
+import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
@@ -118,6 +119,12 @@ class DoosanSkills(AssemblySkills):
 
     def __init__(self, cfg, cfg_path, tasks, robot=None, calib=True, moveit=False, margin=None, vel=15.0,
                  board_w=None):
+        if robot is None and os.environ.get('ALLOW_LEGACY_DIRECT_DSR') != '1':
+            raise RuntimeError(
+                'DoosanSkills 직접 DSR_ROBOT2 모드는 레거시 안전 가드로 차단되었습니다. '
+                'robot_gateway 경유 GatewaySkills를 사용하거나, 비상 테스트 시 '
+                'ALLOW_LEGACY_DIRECT_DSR=1 환경 변수를 설정하세요.'
+            )
         self.cfg, self.cfg_path, self.tasks = cfg, cfg_path, sorted(tasks, key=lambda t: t['order'])
         self.robot, self.calib, self.moveit = robot, calib, moveit
         self.margin, self.vel = margin, vel
