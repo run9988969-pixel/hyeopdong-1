@@ -10,8 +10,14 @@ from rokey.brick_placement import (
     Abort, BrickPlacement, EngagementFailure, PlacedFailure, PullFailure, RECT_SEATED_TOP,
 )
 from rokey.house_feed import (
-    HOUSES, PLAN_DIR, PICKUP_X_OFFSET_MM, placement_offset,
+    HOUSES, PLAN_DIR, PICKUP_X_OFFSET_MM, STUD_PITCH_MM, placement_offset,
 )
+from rokey.moveit_transit import TransitError
+
+# ---------- MoveIt 운반 (--moveit) ----------
+MOVEIT_VEL, MOVEIT_ACC = 20.0, 40.0   # movesj 관절 속도·가속도 (deg/s, deg/s²)
+MOVEIT_ABOVE = 40.0    # 놓으러 갈 때 목표: 다 꽂힌 윗면 + 이만큼 (TCP, 판 z)
+PICK_ABOVE = 60.0      # 집으러 갈 때 목표: 픽업 잡는 높이 + 이만큼 (TCP)
 
 ROBOT_ID    = "dsr01"
 ROBOT_MODEL = "m0609"
@@ -121,8 +127,12 @@ def add_insert_option(parser):
 
 def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
               pickup_label="③", frame_id=None, setup_only=False, pickup_base_xyz=None, reject_pose=None,
-              insert="wiggle"):
-    """Pick and place each brick after the operator supplies it."""
+              insert="wiggle", moveit=False, obstacles=(), start=1):
+    """Pick and place each brick after the operator supplies it.
+
+    moveit=True: 집으러 갈 때·놓으러 갈 때를 clearance 높이 대신 MoveIt 회피 경로(movesj)로 간다.
+    계획이 실패하면 그 구간만 기존 clearance 경로로 돌아간다.
+    """
     import rclpy
     import DR_init
     from rclpy.signals import SignalHandlerOptions
@@ -137,7 +147,7 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
     # 노드 등록 '후'에 import 해야 함
     import DSR_ROBOT2
     from DSR_ROBOT2 import (
-        movej, movel,
+        movej, movel, movesj, get_current_posj,
         get_current_posx, task_compliance_ctrl, set_desired_force,
         release_force, release_compliance_ctrl, check_force_condition,
         amove_periodic, amove_spiral, set_digital_output, wait,
@@ -166,6 +176,7 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
     at_clearance = False
     holding_brick = False
     jaws_closed = False  # Starting condition confirmed by the operator.
+    transit = None       # MoveItTransit (--moveit)
 
     def setup_call(name, request, *, response_timeout=5.0, attempts=1):
         client = setup_clients[name]
@@ -317,6 +328,27 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
         DSR_ROBOT2._g_coord = USER
         log.info("사용자 좌표계 ID = {}".format(USER))
 
+        if moveit:
+            from rokey.moveit_transit import MoveItTransit
+            try:
+                transit = MoveItTransit(plate_teaching, seated_top=RECT_SEATED_TOP, log=log, grip_c=GRIP_C)
+            except Exception as error:
+                raise Abort(f"MoveIt 계획 서버 시작 실패: {error}") from error
+            # 손으로 미리 쌓아 둔 2x2 탑 (판 좌표 칸 = 도면 center_i/center_j 와 같은 단위)
+            for k, (ci, cj, layers) in enumerate(obstacles, 1):
+                for layer in range(int(layers)):
+                    transit.add_placed(transit.task(
+                        -(100 * k + layer), "2x2", ci * STUD_PITCH_MM, cj * STUD_PITCH_MM,
+                        layer * LAYER_HEIGHT_MM, GRIP_C, 0.0))
+                log.info(f"장애물 {k}: 2x2 {int(layers)}층 · 칸 ({ci:g}, {cj:g}) · 윗면 판 z "
+                         f"{(int(layers) - 1) * LAYER_HEIGHT_MM + RECT_SEATED_TOP:.1f} mm")
+            # 단위 테스트: start 앞 단계는 이미 (손으로) 놓였다고 보고 장면에 넣는다
+            pre = [s for s in steps if s[0] < start]
+            for number, brick, x, y, z, _dx, _pc, place_c, rotation in pre:
+                transit.add_placed(transit.task(number, brick, x, y, z, place_c, 0.0, rotation))
+            if pre:
+                log.info(f"이미 놓였다고 보는 블록 {len(pre)}개 (1~{start - 1}번) → MoveIt 장애물")
+
         if home_first:
             answer = input("홈 이동 경로가 비어 있으면 Enter, 취소는 q > ").strip()
             if answer:
@@ -327,6 +359,38 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
         def mv(p, v=V_SLOW, a=A_SLOW, ref=USER):
             if movel(p, v=v, a=a, ref=ref) != 0:
                 raise Abort(f"이동 실패: {p}")
+
+        # ---------- MoveIt 운반 ----------
+        def current_joints():
+            q = get_current_posj()
+            if not isinstance(q, (list, tuple)) or len(q) != 6:
+                raise TransitError("현재 관절각을 읽지 못함")
+            return [float(v) for v in q]
+
+        def follow(path, label):
+            if setup_call("get_robot_state", GetRobotState.Request()).robot_state != 1:
+                raise Abort(f"대기 상태가 아니어서 {label} 이동을 중단했습니다")
+            if movesj([posj(*q) for q in path], vel=MOVEIT_VEL, acc=MOVEIT_ACC) != 0:
+                raise Abort(f"{label} 이동 실패 (movesj)")
+
+        def rise_to_clearance():
+            """MoveIt 운반 뒤 낮게 머문 자세에서 clearance 까지 수직으로 올라간다 (기존 경로로 돌아갈 때)."""
+            current, _ = get_current_posx(ref=USER)
+            if current[2] < clearance - 0.5:
+                up = list(current)
+                up[2] = clearance
+                mv(posx(*up))
+
+        def moveit_go(task, label, *, held, goal_base_posx=None, extra=()):
+            """MoveIt 경로로 가면 True, 계획이 안 되면 경고만 남기고 False (호출한 쪽이 기존 경로로)."""
+            try:
+                path = transit.plan(current_joints(), task, held=held, goal_base_posx=goal_base_posx,
+                                    extra=extra, label=label)
+            except TransitError as error:
+                log.warn(f"{error} → 이 구간은 기존 clearance 경로로 갑니다")
+                return False
+            follow(path, label)
+            return True
 
         def cur_z():
             pos, sol = get_current_posx(ref=USER)
@@ -458,9 +522,12 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
             mv(posx(*above_bin), v=15, a=15, ref=DR_BASE)
             at_clearance = True
 
+        parked_low = False   # MoveIt 운반 뒤 방금 놓은 블록 위 낮은 높이에 머무는 중
         for step in steps:
             number, brick, x, y, z, pick_dx, pick_c, place_c, rotation = step
-            pick_ref = transform_to_base(USER, (0.0, 0.0, 0.0, 0.0, 180.0, pick_c))
+            if number < start:
+                continue
+            pick_ref =transform_to_base(USER, (0.0, 0.0, 0.0, 0.0, 180.0, pick_c))
 
             pick_xyz = pick_ref[:3] if pickup_base_xyz is None else pickup_base_xyz
 
@@ -479,13 +546,33 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
                 while command not in ("", "q"):
                     command = input("준비 완료 Enter, 종료 q > ").strip().lower()
                 if command == "q":
-                    if at_clearance:
+                    if parked_low:
+                        rise_to_clearance()
+                    if at_clearance or parked_low:
                         finish_at_home()
                     return
 
                 motion_started = True
                 at_clearance = False
-                mv(pick(clearance), ref=DR_BASE)
+                # 놓을 자리 정보 (MoveIt 장면·목표용, 판 좌표 mm)
+                approach_z = z + RECT_SEATED_TOP + MOVEIT_ABOVE
+                task = (transit.task(number, brick, x, y, z, place_c, approach_z, rotation)
+                        if transit else None)
+
+                # ---- 집으러 가기 (빈손) ----
+                went = False
+                if transit:
+                    # 픽업 자리에 올려 둔 블록도 장애물로 (판 좌표계 원점 = 픽업 자리,
+                    # 2x3 은 X 로 반 칸 밀려 있으니 긴 쪽이 X: 90° 로 둠)
+                    extra = ([transit.task(0, brick, pick_dx, 0.0, 0.0, pick_c, approach_z, 90)]
+                             if pickup_base_xyz is None else [])
+                    went = moveit_go(task, f"[{number}] 집으러 가기", held=False,
+                                     goal_base_posx=pick(PICK_ABOVE), extra=extra)
+                    if not went:
+                        rise_to_clearance()
+                parked_low = False
+                if not went:
+                    mv(pick(clearance), ref=DR_BASE)
                 grip()
                 mv(pick(40.0), ref=DR_BASE)
                 ref_top = force_down(TOUCH_PUSH, TOUCH_TH)
@@ -507,7 +594,15 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
                 holding_brick = True
                 grip()
                 mv(pick(30.0 + lift), 10, 10, ref=DR_BASE)
-                mv(pick(clearance), ref=DR_BASE)
+
+                # ---- 놓으러 가기 (블록 든 채) ----
+                # MoveIt 으로 놓을 자리 위(approach_z)까지 가면, 놓기 동작의 clearance 이동을 그 높이로 바꿔
+                # 다시 높이 올라가지 않게 한다. 실패 처리(다시 잡기·폐기)는 원래 clearance 로 돌린다.
+                placement.clearance = clearance
+                if transit and moveit_go(task, f"[{number}] 놓으러 가기", held=True):
+                    placement.clearance = approach_z
+                else:
+                    mv(pick(clearance), ref=DR_BASE)
 
                 log.info(
                     f"{number}번 브릭 배치 시작 · 판 기준 "
@@ -523,6 +618,7 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
                             pickup_top=ref_top - pickup_plate - lift,
                         )
                 except PlacedFailure as error:
+                    placement.clearance = clearance
                     if reject_pose is None:
                         raise
                     log.warn(f"{number}번 놓은 뒤 검사 실패 · 다시 잡아서 폐기: {error}")
@@ -538,6 +634,7 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
                     log.warn(f"{number}번 브릭 폐기 완료 · 같은 규격의 새 브릭을 준비하세요")
                     continue
                 except EngagementFailure as error:
+                    placement.clearance = clearance
                     if reject_pose is None or not holding_brick or jaws_closed is not True:
                         raise
                     log.warn(f"{number}번 {error} · 폐기 위치로 이동")
@@ -550,10 +647,17 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
                     log.warn(f"{number}번 브릭 폐기 완료 · 같은 규격의 새 브릭을 준비하세요")
                     continue
 
-                at_clearance = True
+                # MoveIt 으로 왔으면 지금 놓은 블록 위 approach_z 에 머물러 있음 (clearance 아님)
+                parked_low = placement.clearance != clearance
+                at_clearance = not parked_low
+                placement.clearance = clearance
+                if transit:
+                    transit.add_placed(task)
                 log.info(f"{number}번 브릭 완료")
                 break
 
+        if parked_low:
+            rise_to_clearance()
         finish_at_home()
     except Exception as e:
         log.error("중단: {}".format(e))
@@ -595,6 +699,8 @@ def run_house(steps, home_first=False, *, plate_teaching=PLATE_TEACHING,
     finally:
         if motion_started:
             safe_release()
+        if transit is not None:
+            transit.close()
         node.destroy_node()
         rclpy.shutdown()
 
@@ -605,7 +711,15 @@ def main():
     parser.add_argument("house", choices=HOUSES)
     parser.add_argument("--execute", action="store_true", help="실제 로봇 동작")
     parser.add_argument("--home-first", action="store_true", help="조립 전에 홈 자세로 이동")
-    parser.add_argument("--limit", type=int, help="처음 N개 단계만 실행")
+    parser.add_argument("--limit", type=int, help="처음 N개 단계만 실행 (--start 가 있으면 그 단계부터 N개)")
+    parser.add_argument("--start", type=int, default=1,
+                        help="단위 테스트: 이 단계부터 실행. 앞 단계 블록은 손으로 미리 놓아 둔 것으로 봄 "
+                             "(--moveit 이면 장애물로 넣음)")
+    parser.add_argument("--moveit", action="store_true",
+                        help="집으러·놓으러 갈 때 MoveIt 으로 놓인 블록을 피해 감 (실패하면 그 구간만 기존 경로)")
+    parser.add_argument("--obstacle", nargs=3, type=float, action="append", default=[],
+                        metavar=("CI", "CJ", "LAYERS"),
+                        help="손으로 쌓아 둔 2x2 탑 (중심 칸 = 도면 center_i·center_j 단위, 층 수). 여러 번 가능, --moveit 필요")
     add_reject_option(parser)
     add_insert_option(parser)
     args = parser.parse_args()
@@ -615,6 +729,11 @@ def main():
         parser.error("--limit에는 1 이상을 입력하세요")
     if args.home_first and not args.execute:
         parser.error("--home-first는 --execute와 함께 사용하세요")
+    if args.obstacle and not args.moveit:
+        parser.error("--obstacle은 --moveit과 함께 사용하세요")
+    for ci, cj, layers in args.obstacle:
+        if not (0 <= ci <= 23 and 0 <= cj <= 23 and layers == int(layers) and 1 <= layers <= 7):
+            parser.error("--obstacle: 칸 0~23, 층 1~7 정수")
 
     name, filename = HOUSES[args.house]
     try:
@@ -650,13 +769,19 @@ def main():
     except (OSError, ValueError, KeyError) as exc:
         parser.error(f"조립 순서 오류: {exc}")
 
-    steps = steps[:args.limit]
-    print(f"{name} · {len(steps)}단계")
+    if not 1 <= args.start <= len(steps):
+        parser.error(f"--start는 1~{len(steps)}")
+    # 앞 단계(이미 놓인 것으로 봄) + start 부터 limit 개
+    steps = steps[:args.start - 1] + steps[args.start - 1:][:args.limit]
+    todo = [s for s in steps if s[0] >= args.start]
+    print(f"{name} · {len(todo)}단계 실행"
+          + (f" ({args.start}번부터 · 1~{args.start - 1}번은 손으로 미리 놓아 둠)" if args.start > 1 else ""))
     if args.execute:
         reject = resolve_reject(args, PLATE_TEACHING)
-        return run_house(steps, home_first=args.home_first, reject_pose=reject, insert=args.insert)
+        return run_house(steps, home_first=args.home_first, reject_pose=reject, insert=args.insert,
+                         moveit=args.moveit, obstacles=args.obstacle, start=args.start)
     print("미리보기 · 실제 로봇 동작은 --execute 사용")
-    for index, brick, x, y, z, dx, pick_c, place_c, _ in steps:
+    for index, brick, x, y, z, dx, pick_c, place_c, _ in todo:
         print(
             f"[{index}] {brick} · 픽업 베이스 X {dx:+.3f} mm · "
             f"조립판 XYZ ({x:.3f}, {y:.3f}, {z:.3f}) mm · "
