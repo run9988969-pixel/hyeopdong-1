@@ -308,3 +308,44 @@ def test_skill_test_cli_mock():
     assert rc == 0
     rc_dry = skill_test_main(['--mock', '--dry-run', '--step', 'pick,transport,place'])
     assert rc_dry == 0
+
+
+def test_gateway_skills_regrasp_key_posx_and_press_z_verify():
+    from block_control.gateway_skills import GatewayAdapter, GatewaySkills
+    from block_control.skills import VERIFY_FAIL
+
+    gw = RobotGateway(MockBackend())
+    gw.acquire_auto_lease(owner='test_sk')
+    gw.transition(owner='test_sk', command='START_AUTO')
+
+    # 1) GatewayAdapter가 /api/state의 'posx' 키를 읽는지 확인
+    adapter = GatewayAdapter(
+        gw, owner='test_sk', caller='auto',
+        state_provider=lambda: {'posx': [410.0, 20.0, 150.0, 140.0, 180.0, 170.0], 'posx_fresh': True, 'system': 'real'},
+    )
+    assert adapter.get_current_pose_base()[:3] == [410.0, 20.0, 150.0]
+
+    # 2) 'regrasp': True 키 인식 + multi-cell press + 실기 Z 오차 VERIFY_FAIL 판정
+    skills = GatewaySkills(
+        state_provider=lambda: {'posx': [410.0, 20.0, 999.0, 140.0, 180.0, 170.0], 'posx_fresh': True, 'system': 'real'},
+        hold_sec=0.0,
+    )
+    skills.begin(gw, 'test_sk')
+    task = {
+        'order': 1, 'id': 1, 'type': '2x2', 'color': 'red',
+        'x': 9, 'y': 9, 'layer': 1, 'base_mm': 0.0, 'rotation': 0,
+        'grip': 'y', 'regrasp': True, 'press': [[9, 9], [10, 9]],
+    }
+    assert skills.regrasp(task).ok is True
+    res_place = skills.place(task)
+    assert res_place.ok is True
+    # 실측 Z=999.0 mm (기대값과 큰 차이) -> VERIFY_FAIL
+    res_ver = skills.press_and_verify(task)
+    assert res_ver.ok is False and res_ver.kind == VERIFY_FAIL
+    assert '끼움 Z 오차 초과' in res_ver.message
+
+    # Mock/virtual에서는 posx Z 오차 검증 건너뛰고 multi-cell 2칸 완료
+    skills_mock = GatewaySkills(state_provider=lambda: {'system': 'virtual'}, hold_sec=0.0)
+    skills_mock.begin(gw, 'test_sk')
+    res_ok = skills_mock.press_and_verify(task)
+    assert res_ok.ok is True and res_ok.data['press_count'] == 2

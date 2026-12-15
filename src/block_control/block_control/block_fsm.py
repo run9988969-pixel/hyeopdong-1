@@ -537,7 +537,7 @@ class BlockFSM:
                     phases = [
                         (PICKING, 'PICKING', lambda t=task: skills.pick(t)),
                     ]
-                    if task.get('needs_regrasp') and hasattr(skills, 'regrasp'):
+                    if (task.get('regrasp') or task.get('needs_regrasp')) and hasattr(skills, 'regrasp'):
                         phases.append((REGRASPING, 'REGRASPING', lambda t=task: skills.regrasp(t)))
                     phases.extend([
                         (PLACING, 'TRANSPORT', lambda t=task: skills.transport(t, list(self.placed_blocks))),
