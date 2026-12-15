@@ -20,7 +20,7 @@
     <button id="estop" disabled>■ E-STOP</button>
   </div>
 </header>
-<p id="banner" role="alert"></p>
+<div id="banner" role="alert"><span id="banner-text"></span><button type="button" id="banner-goto-manual" hidden>복구 · 제어 화면 열기 →</button></div>
 
 <nav class="tabs" role="tablist">
   <button class="tab-btn active" data-tab-btn="monitor" role="tab" aria-selected="true">모니터링</button>
@@ -39,7 +39,7 @@
   <!-- 좌측: 항상 고정되는 3D 뷰 + 핵심 수치 요약 + 상시 통합 상세 로그 -->
   <section class="view-col">
     <div class="bar"><div id="layers"></div><div id="views"></div></div>
-    <div id="scene"><p id="scene-note">3D 모델을 불러오는 중</p></div>
+    <div id="scene"><span id="scene-status-pill" class="scene-pill lost">연결 끊김</span><p id="scene-note">3D 모델을 불러오는 중</p></div>
     <div class="mini-strip">
       <span><strong>TCP</strong> <code id="mini-tcp">–</code></span>
       <span><strong>외력</strong> <code id="mini-force">–</code></span>
@@ -111,41 +111,54 @@
     <div class="tab-pane" data-tab-pane="manual" hidden>
       <section class="panel manual-panel">
         <h2>수동 제어 · 안전 복구 <small>범용 robot_gateway</small></h2>
-        <div class="safety-strip" id="safety-state-strip">
-          <div class="sbadge" id="badge-packml"><span>PackML 상태</span><b>IDLE</b></div>
-          <div class="sbadge" id="badge-estop"><span>E-STOP 잠금</span><b>해제됨</b></div>
-          <div class="sbadge" id="badge-servo"><span>서보 상태</span><b>확인 중</b></div>
-          <div class="sbadge" id="badge-hwmode"><span>하드웨어 모드</span><b>확인 중</b></div>
+
+        <!-- 1) 단일 대표 상태 배너 + 압축 보조 칩 -->
+        <div class="hero-status lost" id="hero-status">
+          <div class="hero-top">
+            <span class="hero-icon" id="hero-icon">○</span>
+            <div class="hero-text">
+              <strong id="hero-title">로봇 상태 확인 중</strong>
+              <small id="hero-sub">로봇 연결 상태를 확인하고 있습니다.</small>
+            </div>
+          </div>
+          <div class="safety-strip compact" id="safety-state-strip">
+            <div class="sbadge" id="badge-packml"><span>PackML</span><b>IDLE</b></div>
+            <div class="sbadge" id="badge-estop"><span>E-STOP</span><b>해제됨</b></div>
+            <div class="sbadge" id="badge-servo"><span>서보</span><b>확인 중</b></div>
+            <div class="sbadge" id="badge-hwmode"><span>모드</span><b>확인 중</b></div>
+          </div>
         </div>
+
+        <!-- 2) 이상·복구 시에만 자동 전개되는 상황별 복구 가이드 카드 -->
+        <div class="recovery-card" id="recovery-card" hidden>
+          <div class="recovery-head">
+            <strong id="recovery-heading">복구 순서</strong>
+            <small id="recovery-ctrl-hint" class="lock-reason"></small>
+          </div>
+          <ol class="recovery-steps" id="recovery-steps"></ol>
+          <div class="manual-btn-row recovery-actions" id="recovery-actions">
+            <button id="manual-clear-estop" disabled hidden>비상정지 해제</button>
+            <button id="manual-reset-safety" disabled hidden>안전정지·서보 리셋</button>
+            <button id="manual-exit-recovery" disabled hidden>✓ 복구 종료 (IDLE)</button>
+          </div>
+        </div>
+
         <label class="arm-bar">
           <input type="checkbox" id="manual-arm" disabled>
           <strong>수동 제어 활성화</strong>
           <small id="manual-arm-hint">상단 [제어권 획득] 후 사용할 수 있습니다.</small>
         </label>
 
+        <!-- 3) 일상 기준 이동 · 안전 후퇴 -->
         <div class="manual-block">
           <div class="teach-subhead">
-            <strong>안전 복구 · 비상 차단 및 기준 이동</strong>
+            <strong>기준 이동 · 안전 후퇴</strong>
             <small id="lock-reason-recovery" class="lock-reason"></small>
           </div>
           <div class="manual-btn-row">
-            <button id="manual-clear-estop" disabled>비상정지 해제</button>
-            <button id="manual-reset-safety" disabled>안전정지·서보 리셋</button>
-            <button id="manual-servo-off" disabled>⚡ 서보 차단 (SS1)</button>
-          </div>
-          <div class="manual-btn-row" style="margin-top:6px">
             <button id="manual-retract" disabled>↑ +50mm 수직 후퇴</button>
             <button id="manual-home" disabled>⌂ 안전 홈 복귀</button>
-            <button id="manual-exit-recovery" disabled hidden>✓ 복구 종료 (IDLE)</button>
           </div>
-          <details class="mode-guide">
-            <summary>E-STOP · 서보 차단(SS1) · 직접교시 사용 가이드</summary>
-            <ul>
-              <li><b>■ E-STOP (1단계 급정지)</b>: 충돌 직전·오동작 시 클릭 → 서보를 켠 채 즉시 감속 정지 + 서버 잠금. 원인 확인 후 <b>[비상정지 해제]</b>로 바로 수동 후퇴 가능.</li>
-              <li><b>⚡ 서보 차단 (SS1, 2단계 하드 차단)</b>: 위험 상황이 크거나 외부 스크립트까지 제어기 단에서 완전히 막아야 할 때 클릭 → 급정지 후 모터 전원 차단(<code>STATE_SAFE_OFF</code>). 복구 시 <b>[안전정지·서보 리셋]</b> 사용.</li>
-              <li><b>✋ 직접교시 (손 조작)</b>: 정지 상태에서 전환 후 로봇 손목의 직접교시 버튼을 누른 채 손으로 위치 이동·티칭(PC 조그 자동 차단). 완료 후 <b>[PC 원격제어]</b>로 복귀.</li>
-            </ul>
-          </details>
         </div>
 
         <div class="manual-block">
@@ -225,6 +238,26 @@
             <button id="manual-grip-close" disabled>그리퍼 닫기 (G)</button>
           </div>
         </div>
+
+        <!-- 4) 고급 비상 차단 (SS1 격리) + 전체 상황 가이드 -->
+        <details class="danger-drawer" id="advanced-safety-drawer">
+          <summary>⚡ 고급 비상 차단 (서보 전원 OFF · SS1)</summary>
+          <p class="drawer-note">일상 급정지는 상단 <b>[■ E-STOP]</b>을 사용하세요. 외부 스크립트까지 제어기 단에서 완전히 차단하거나 모터 전원을 내려야 할 때만 사용합니다.</p>
+          <div class="manual-btn-row">
+            <button id="manual-servo-off" disabled>⚡ 서보 차단 (SS1 · 모터 전원 OFF)</button>
+          </div>
+        </details>
+
+        <details class="mode-guide">
+          <summary>? 상황별 버튼 요약 가이드</summary>
+          <ul>
+            <li><b>이동 중 급정지</b>: 상단 <b>[■ E-STOP]</b> → 원인 확인 후 <b>[비상정지 해제]</b> (서보 ON 유지, 바로 후퇴 가능)</li>
+            <li><b>충돌·외력 안전정지(5) / 서보 OFF(3)</b>: 장애물 제거 → <b>[안전정지·서보 리셋]</b> → 자세 정리 → <b>[✓ 복구 종료 (IDLE)]</b></li>
+            <li><b>한계 위반(9/10)</b>: <b>[안전정지·서보 리셋]</b>(RECOVERY 진입) → 조그/수직 후퇴로 탈출 → <b>[✓ 복구 종료 (IDLE)]</b></li>
+            <li><b>물리 E-STOP 버튼(6)</b>: 제어박스·TP 빨간 버튼을 먼저 돌려 해제 → <b>[안전정지·서보 리셋]</b> → <b>[✓ 복구 종료]</b></li>
+            <li><b>손으로 직접 위치 맞추기</b>: 정지 후 <b>[직접교시 (손 조작)]</b> → 손목 버튼 조작 → <b>[PC 원격제어]</b> 복귀</li>
+          </ul>
+        </details>
 
         <p id="manual-status" class="teach-status">대기 중</p>
       </section>

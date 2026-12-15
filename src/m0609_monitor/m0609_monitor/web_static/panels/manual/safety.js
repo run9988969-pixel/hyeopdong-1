@@ -1,22 +1,36 @@
-// 수동 제어·안전 복구 서브모듈: 상태 배지, E-STOP 해제, 안전정지·서보 리셋, SS1 서보 차단, 모드/속도, 후퇴/홈, 그리퍼.
+// 수동 제어·안전 복구 서브모듈: 단일 대표 상태 배너, 상황별 복구 스텝퍼, E-STOP/리셋/SS1, 모드/속도, 후퇴/홈, 그리퍼.
+import { deriveStatusModel } from '/panels/status_model.js';
+
 const $ = id => document.getElementById(id);
 
 export function initSafety(control, { onNote, onRender }) {
   let writable = false;
   let armed = false;
   let busy = false;
+  let connected = false;
+  let demo = false;
   let lastState = null;
   let robotMode = null;   // 0=직접교시(손 조작), 1=PC 원격제어
   let moving = false;
   let speedBusy = false;
   let estopLatched = false;
+  let estopReason = '';
   let opMode = 'manual';
   let packmlState = 'IDLE';
   let safeHomeOk = true;
+  let lastStepsKey = '';
 
   const armChk = $('manual-arm');
   const armHint = $('manual-arm-hint');
   const statusEl = $('manual-status');
+  const heroBox = $('hero-status');
+  const heroIcon = $('hero-icon');
+  const heroTitle = $('hero-title');
+  const heroSub = $('hero-sub');
+  const recCard = $('recovery-card');
+  const recHeading = $('recovery-heading');
+  const recCtrlHint = $('recovery-ctrl-hint');
+  const recStepsEl = $('recovery-steps');
   const clearEstopBtn = $('manual-clear-estop');
   const resetBtn = $('manual-reset-safety');
   const servoOffBtn = $('manual-servo-off');
@@ -84,43 +98,116 @@ export function initSafety(control, { onNote, onRender }) {
     return '';
   }
 
+  function renderRecoveryCard(model) {
+    if (heroBox) {
+      heroBox.className = `hero-status ${model.level}`;
+      if (heroIcon) heroIcon.textContent = model.icon;
+      if (heroTitle) heroTitle.textContent = model.title;
+      if (heroSub) heroSub.textContent = model.subtitle;
+    }
+    if (!recCard) return;
+    const rec = model.recovery;
+    if (!rec) {
+      recCard.hidden = true;
+      clearEstopBtn.hidden = true;
+      resetBtn.hidden = true;
+      if (exitRecBtn) exitRecBtn.hidden = true;
+      return;
+    }
+    recCard.hidden = false;
+    recCard.className = `recovery-card${model.level === 'stop' ? ' stop' : ''}`;
+    if (recHeading) recHeading.textContent = rec.heading;
+    if (recCtrlHint) {
+      recCtrlHint.textContent = rec.needControlNote ? '먼저 상단 [제어권 획득] 필요' : '';
+    }
+    const stepsKey = JSON.stringify(rec.steps);
+    if (recStepsEl && stepsKey !== lastStepsKey) {
+      lastStepsKey = stepsKey;
+      recStepsEl.replaceChildren(...rec.steps.map((st, idx) => {
+        const li = document.createElement('li');
+        li.className = st.state;
+        const badge = document.createElement('span');
+        badge.className = 'step-num';
+        badge.textContent = st.state === 'done' ? '✓' : String(idx + 1);
+        const span = document.createElement('span');
+        span.textContent = st.text;
+        li.append(badge, span);
+        return li;
+      }));
+    }
+
+    const showSet = new Set(rec.buttons || []);
+    const showClear = showSet.has('clear_estop');
+    const showReset = showSet.has('reset');
+    const showExit = showSet.has('exit_recovery');
+
+    clearEstopBtn.hidden = !showClear;
+    resetBtn.hidden = !showReset;
+    if (exitRecBtn) exitRecBtn.hidden = !showExit;
+
+    const isHwEstop = lastState === 6;
+    clearEstopBtn.disabled = !(writable && showClear && estopLatched && !busy);
+    clearEstopBtn.classList.toggle('danger-pulse', rec.primaryBtn === 'clear_estop' && !clearEstopBtn.disabled);
+    clearEstopBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
+      : busy ? '명령 완료 대기 중' : '클릭해 E-STOP 서버 잠금을 해제합니다';
+
+    resetBtn.disabled = !(writable && showReset && !busy && !isHwEstop);
+    resetBtn.classList.toggle('danger-pulse', rec.primaryBtn === 'reset' && !resetBtn.disabled);
+    resetBtn.title = isHwEstop ? '물리 E-STOP 버튼(제어박스·TP)을 먼저 돌려 해제하세요'
+      : !writable ? '상단 [제어권 획득] 후 사용 가능'
+      : busy ? '명령 완료 대기 중' : '제어기 안전정지(SAFE_STOP/2) 또는 서보꺼짐(SAFE_OFF/2) 리셋';
+
+    if (exitRecBtn) {
+      exitRecBtn.disabled = !(writable && showExit && !busy);
+      exitRecBtn.classList.toggle('primary', rec.primaryBtn === 'exit_recovery' && !exitRecBtn.disabled);
+      exitRecBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
+        : busy ? '명령 완료 대기 중' : '복구를 마치고 정상 대기(IDLE) 상태로 전환합니다';
+    }
+  }
+
   function renderButtons() {
     renderBadges();
-    const blocked = estopLatched || opMode === 'auto';
+    const model = deriveStatusModel({
+      connected,
+      demo,
+      dsrState: lastState,
+      robotMode,
+      estopLatched,
+      estopReason,
+      opMode,
+      packmlState,
+      safeHomeOk,
+      writable,
+      moving,
+    });
+    renderRecoveryCard(model);
+
+    const isSafeStopped = lastState === 3 || lastState === 5 || lastState === 6 || lastState === 9 || lastState === 10;
+    const blocked = estopLatched || opMode === 'auto' || isSafeStopped || packmlState === 'CLEARING';
     armChk.disabled = !writable || blocked;
     if (!writable || blocked) armed = false;
     armChk.checked = armed;
 
     const active = writable && armed && !busy && !blocked;
-    const isSafeStopped = lastState === 3 || lastState === 5 || lastState === 9 || lastState === 10;
-    const inRecovery = packmlState === 'MANUAL_RECOVERY' || lastState === 8;
-    if (exitRecBtn) {
-      exitRecBtn.hidden = !inRecovery;
-      exitRecBtn.disabled = !(writable && inRecovery && !busy);
-    }
-    clearEstopBtn.disabled = !(writable && estopLatched && !busy);
-    clearEstopBtn.classList.toggle('danger-pulse', writable && estopLatched);
-    clearEstopBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
-      : !estopLatched ? '현재 E-STOP 잠금 상태가 아닙니다'
-      : busy ? '명령 완료 대기 중' : '클릭해 E-STOP 서버 잠금을 해제합니다';
-
-    resetBtn.disabled = !(writable && !busy);
-    resetBtn.classList.toggle('danger-pulse', writable && isSafeStopped);
-    resetBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
-      : busy ? '명령 완료 대기 중' : '제어기 안전정지(SAFE_STOP) 또는 서보꺼짐(SAFE_OFF) 리셋';
 
     servoOffBtn.disabled = !writable;
     servoOffBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
       : '2단계 하드 차단(SS1): 급정지 후 서보 전원 차단';
 
     const motionOk = active && robotMode !== 0;
-    const mReason = motionBlockReason();
+    const mReason = isSafeStopped
+      ? '제어기 안전정지 중 → 위 복구 가이드의 [안전정지·서보 리셋] 필요'
+      : motionBlockReason();
+    const inDsrRecovery = lastState === 8;
     retractBtn.disabled = !motionOk;
-    homeBtn.disabled = !motionOk;
+    homeBtn.disabled = !motionOk || inDsrRecovery;
     retractBtn.title = motionOk ? 'Base +Z 50mm 수직 후퇴' : `비활성: ${mReason}`;
-    homeBtn.title = motionOk ? '필요 시 수직 후퇴 후 홈 자세로 이동' : `비활성: ${mReason}`;
+    homeBtn.title = inDsrRecovery
+      ? 'RECOVERY(8) 상태에서는 조그·수직 후퇴로 한계 영역 탈출 후 [✓ 복구 종료]를 먼저 실행하세요'
+      : motionOk ? '필요 시 수직 후퇴 후 홈 자세로 이동' : `비활성: ${mReason}`;
 
     const gripReason = !writable ? '상단 [제어권 획득] 필요'
+      : isSafeStopped ? '제어기 안전정지 중 → [안전정지·서보 리셋] 필요'
       : estopLatched ? '비상정지 잠금 중 → [비상정지 해제] 필요'
       : opMode === 'auto' ? '자동 공정 실행 중'
       : !armed ? '[수동 제어 활성화] 체크 필요'
@@ -151,13 +238,13 @@ export function initSafety(control, { onNote, onRender }) {
     if (reasonRec) {
       reasonRec.textContent = mReason
         ? `후퇴·홈 잠금: ${mReason}`
-        : estopLatched
-          ? '원인 확인 후 [비상정지 해제]를 누르세요'
+        : inDsrRecovery
+          ? 'RECOVERY(8): 수직 후퇴·조그로 탈출 후 위 [✓ 복구 종료] 클릭'
           : !safeHomeOk
-            ? '홈 미복귀 상태 — 자동 공정(START_AUTO) 전 [⌂ 안전 홈 복귀]가 필요합니다'
+            ? '홈 미복귀 상태 — 자동 공정 전 [⌂ 안전 홈 복귀] 필요'
             : '';
     }
-    homeBtn.classList.toggle('danger-pulse', motionOk && !safeHomeOk);
+    homeBtn.classList.toggle('danger-pulse', motionOk && !inDsrRecovery && !safeHomeOk);
     if (reasonMode) {
       reasonMode.textContent = dtReason && robotMode !== 0
         ? `직접교시 전환 불가: ${dtReason}`
@@ -169,8 +256,10 @@ export function initSafety(control, { onNote, onRender }) {
 
     if (!writable) {
       armHint.textContent = '상단 [제어권 획득] 후 사용할 수 있습니다.';
+    } else if (isSafeStopped) {
+      armHint.textContent = '제어기 안전정지 상태 — 위 복구 가이드의 [안전정지·서보 리셋]을 먼저 실행하세요.';
     } else if (estopLatched) {
-      armHint.textContent = '비상정지(E-STOP) 잠금 상태 — 원인 확인 후 [비상정지 해제] 또는 [안전정지·서보 리셋]을 눌러주세요.';
+      armHint.textContent = '비상정지(E-STOP) 잠금 상태 — 원인 확인 후 위 [비상정지 해제]를 눌러주세요.';
     } else if (opMode === 'auto') {
       armHint.textContent = '자동 공정 실행 중에는 수동 제어를 사용할 수 없습니다.';
     } else if (!armed) {
@@ -180,7 +269,7 @@ export function initSafety(control, { onNote, onRender }) {
     } else if (robotMode === 0) {
       armHint.textContent = '직접교시 모드 활성 — 손목 버튼으로 손 조작 가능 (PC 조그·홈 잠금)';
     } else {
-      armHint.textContent = '수동 제어 활성 — 버튼 또는 키보드(WASD/QE/ZC · R/G 그리퍼 · Space=E-STOP)로 저속 1스텝 이동';
+      armHint.textContent = '수동 제어 활성 — 버튼 또는 키보드(WASD/QE/ZC · R/G 그리퍼 · Space=E-STOP)로 이동 가능';
     }
     onRender?.({ writable, armed, busy, motionOk, estopLatched, opMode, mReason });
   }
@@ -339,19 +428,26 @@ export function initSafety(control, { onNote, onRender }) {
 
   function update(s) {
     if (!s) return;
+    const nextConnected = Boolean(s.connected);
+    const nextDemo = Boolean(s.demo);
     const nextLatched = Boolean(s.operation?.estop_latched);
+    const nextReason = String(s.operation?.estop_reason || '');
     const nextOpMode = s.operation?.op_mode || 'manual';
     const nextPackml = s.operation?.packml_state || 'IDLE';
     const nextSafeHome = s.operation?.safe_home_ok !== false;
-    const prev = [lastState, robotMode, moving, estopLatched, opMode, packmlState, safeHomeOk].join();
+    const prev = [connected, demo, lastState, robotMode, moving, estopLatched, estopReason, opMode, packmlState, safeHomeOk].join('|');
+    connected = nextConnected;
+    demo = nextDemo;
     lastState = s.state;
     robotMode = s.info?.mode ?? null;
     moving = Boolean(s.moving);
     estopLatched = nextLatched;
+    estopReason = nextReason;
     opMode = nextOpMode;
     packmlState = nextPackml;
     safeHomeOk = nextSafeHome;
-    if (prev !== [lastState, robotMode, moving, estopLatched, opMode, packmlState, safeHomeOk].join()) renderButtons();
+    const curr = [connected, demo, lastState, robotMode, moving, estopLatched, estopReason, opMode, packmlState, safeHomeOk].join('|');
+    if (prev !== curr) renderButtons();
     const pct = s.operation?.speed_pct;
     speedNow.textContent = pct == null ? '미설정' : `${pct}%`;
   }

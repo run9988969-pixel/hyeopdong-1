@@ -32,9 +32,13 @@ button.primary:hover:not(:disabled){background:#2d6eb0}
 button:disabled,input:disabled,select:disabled{opacity:.52;cursor:not-allowed}
 input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid #454d53;border-radius:4px;padding:4px 8px}
 
-#banner{margin:0;padding:0 16px;font-size:17px;font-weight:700;color:var(--warn)}
-#banner:not(:empty){padding:7px 16px;background:#2a2416}
-#banner.stop{color:var(--stop);background:#33191a}
+#banner{margin:0;padding:0 16px;font-size:15px;font-weight:700;color:var(--warn);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#banner:has(#banner-text:empty){display:none}
+#banner:not(:has(#banner-text:empty)){padding:7px 16px;background:#2a2416}
+#banner.stop{color:var(--stop);background:#33191a;border-bottom:1px solid #8f2425}
+#banner.warn{color:var(--warn);background:#2a2416;border-bottom:1px solid #8c6514}
+#banner-goto-manual{padding:3px 11px;font-size:13px;font-weight:700;background:#1f4b7a;border-color:#58a6ff;color:#fff;white-space:nowrap}
+#banner-goto-manual:hover{background:#2d6eb0}
 
 .tabs{display:flex;align-items:center;gap:6px;padding:6px 14px;background:#1b1e21;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .tab-btn{background:transparent;border:1px solid transparent;color:var(--sub);font-weight:600;padding:5px 14px}
@@ -55,7 +59,18 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .panel.alert{border:2px solid #c62f30}
 .bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;flex:0 0 auto}
 .bar>div{display:flex;flex-wrap:wrap;gap:6px}
-#scene{flex:0 0 46%;min-height:200px;max-height:48vh;position:relative;overflow:hidden;border-radius:6px;touch-action:none;border:1px solid var(--line)}
+#scene{flex:0 0 46%;min-height:200px;max-height:48vh;position:relative;overflow:hidden;border-radius:6px;touch-action:none;border:2px solid var(--line);transition:border-color .18s ease}
+#scene.lv-ok{border-color:#2c6e3b}
+#scene.lv-info{border-color:#2a6099}
+#scene.lv-warn{border-color:#a87816}
+#scene.lv-stop{border-color:#c62f30}
+#scene.lv-lost{border-color:var(--line)}
+.scene-pill{position:absolute;top:10px;left:10px;z-index:5;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.2px;backdrop-filter:blur(4px);border:1px solid var(--line);background:rgba(23,25,27,.82);color:var(--sub);pointer-events:none}
+.scene-pill.ok{border-color:#2c6e3b;background:rgba(25,40,29,.88);color:var(--ok)}
+.scene-pill.info{border-color:#2a6099;background:rgba(24,36,48,.88);color:var(--info)}
+.scene-pill.warn{border-color:#a87816;background:rgba(47,38,20,.9);color:var(--warn)}
+.scene-pill.stop{border-color:#c62f30;background:rgba(51,25,26,.92);color:var(--stop)}
+.scene-pill.lost{border-color:#454d53;background:rgba(28,31,34,.85);color:var(--dim)}
 #scene canvas{position:absolute;inset:0;display:block}
 #scene-note{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:var(--sub);text-align:center;padding:16px}
 .mini-strip{display:flex;flex-wrap:wrap;gap:6px 18px;padding:7px 12px;background:var(--card);border:1px solid var(--line);border-radius:6px;font-size:13px}
@@ -132,7 +147,10 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .speed-row{align-items:center}
 .speed-row input[type=range]{flex:1;min-width:160px}
 #manual-servo-off:not(:disabled){border-color:#c93b3b;color:#ff9b9b}
-.safety-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+.safety-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.safety-strip.compact .sbadge{padding:4px 8px}
+.safety-strip.compact .sbadge span{font-size:11px}
+.safety-strip.compact .sbadge b{font-size:12px}
 .sbadge{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 10px;display:flex;flex-direction:column;gap:2px}
 .sbadge span{font-size:12px;color:var(--sub)}
 .sbadge b{font-size:14px}
@@ -141,6 +159,46 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .sbadge.warn{border-color:#a87816;background:#2f2614}.sbadge.warn b{color:var(--warn)}
 .sbadge.info{border-color:#2a6099;background:#182430}.sbadge.info b{color:var(--info)}
 .sbadge.dim b{color:var(--dim)}
+
+/* 단일 대표 상태 배너 (Hero Status Card) */
+.hero-status{border:2px solid var(--line);border-radius:7px;padding:10px 12px;margin-bottom:10px;background:var(--bg)}
+.hero-status.ok{border-color:#2c6e3b;background:linear-gradient(180deg,rgba(25,40,29,.65),rgba(23,25,27,.95))}
+.hero-status.info{border-color:#2a6099;background:linear-gradient(180deg,rgba(24,36,48,.7),rgba(23,25,27,.95))}
+.hero-status.warn{border-color:#a87816;background:linear-gradient(180deg,rgba(47,38,20,.78),rgba(23,25,27,.95))}
+.hero-status.stop{border-color:#c62f30;background:linear-gradient(180deg,rgba(56,22,23,.85),rgba(23,25,27,.95))}
+.hero-status.lost{border-color:#454d53;background:rgba(28,31,34,.85)}
+.hero-top{display:flex;align-items:flex-start;gap:10px}
+.hero-icon{font-size:22px;line-height:1.15;flex:0 0 auto;margin-top:1px}
+.hero-status.ok .hero-icon,.hero-status.ok #hero-title{color:var(--ok)}
+.hero-status.info .hero-icon,.hero-status.info #hero-title{color:var(--info)}
+.hero-status.warn .hero-icon,.hero-status.warn #hero-title{color:var(--warn)}
+.hero-status.stop .hero-icon,.hero-status.stop #hero-title{color:var(--stop)}
+.hero-status.lost .hero-icon,.hero-status.lost #hero-title{color:var(--dim)}
+.hero-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.hero-text strong{font-size:16px;line-height:1.3}
+.hero-text small{font-size:13px;color:var(--text);opacity:.88}
+
+/* 상황별 자동 복구 가이드 스텝퍼 */
+.recovery-card{border:1px solid #a87816;border-left:4px solid var(--warn);border-radius:6px;padding:10px 12px;margin-bottom:10px;background:rgba(47,38,20,.38);display:flex;flex-direction:column;gap:8px}
+.recovery-card.stop{border-color:#c62f30;border-left-color:var(--stop);background:rgba(56,22,23,.48)}
+.recovery-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.recovery-head strong{font-size:14px;color:var(--text)}
+.recovery-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:13px}
+.recovery-steps li{display:flex;align-items:flex-start;gap:8px;padding:5px 8px;border-radius:4px;border:1px solid transparent;color:var(--sub)}
+.recovery-steps li .step-num{flex:0 0 auto;min-width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:11px;font-weight:700;background:#2a3035;color:var(--sub);margin-top:1px}
+.recovery-steps li.now{background:rgba(31,75,122,.28);border-color:#3a7bc8;color:var(--text);font-weight:600}
+.recovery-steps li.now .step-num{background:var(--blue);color:#fff}
+.recovery-card.stop .recovery-steps li.now{background:rgba(143,36,37,.32);border-color:#c62f30}
+.recovery-card.stop .recovery-steps li.now .step-num{background:#c62f30;color:#fff}
+.recovery-steps li.done{color:var(--ok);opacity:.85}
+.recovery-steps li.done .step-num{background:#1f4429;color:var(--ok)}
+.recovery-actions:not(:has(button:not([hidden]))){display:none}
+.recovery-actions button{padding:7px 14px;font-weight:700}
+
+/* 고급 비상 차단 격리 영역 */
+.danger-drawer{margin-bottom:8px;padding:7px 10px;background:rgba(51,25,26,.35);border:1px solid #6b2b2c;border-radius:5px;font-size:13px}
+.danger-drawer summary{cursor:pointer;color:#ff9b9b;font-weight:600}
+.danger-drawer .drawer-note{margin:6px 0 8px;color:var(--sub);font-size:12px;line-height:1.45}
 .mode-guide{margin-top:8px;padding:6px 10px;background:var(--bg);border:1px solid var(--line);border-radius:4px;font-size:13px;color:var(--sub)}
 .mode-guide summary{cursor:pointer;color:var(--info);font-weight:600}
 .mode-guide ul{margin:6px 0 2px;padding-left:18px;display:flex;flex-direction:column;gap:4px}
