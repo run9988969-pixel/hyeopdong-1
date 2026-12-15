@@ -18,3 +18,16 @@
 | test_roof_regrasp.pre_seat.py | 잡은 채로 살짝 꽂기 |
 | test_roof_regrasp.pre_order2.py | 흔들며 꽂기 + 평평/집어서/평평 |
 | test_roof_regrasp.pre_order3.py | 집어서/평평/집어서 (현재 순서) |
+| robot_config.pre_roofyb.json | 노랑 지붕 레인 Z 45.11 → 55.27 (실측), 파랑 43.75 → 55.4 (가정) |
+| build_run.pre_neighbor.py, test_roof_regrasp.pre_neighbor.py, build_with_roof.pre_neighbor.py, test_roof_three.pre_neighbor.py | 옆 블록 있을 때 비켜 내려가기·회전만 흔들기·걸리면 다시 시도 |
+| build_run.pre_slide.py, test_roof_regrasp.pre_slide.py | 옆 블록 있으면 6 mm 비켜 내려가 밀어 넣기 |
+| build_run.pre_search.py, test_roof_regrasp.pre_search.py | 이웃 없는 축만 흔들기(판 좌표)·실패 시 ±1·±2 mm 옮겨 다시 |
+| teach_user_frame.pre_map.py, build_run.pre_map.py, build_with_roof.pre_map.py | 9점 보정 지도 추가 전 |
+| robot_config.pre_mapfix.json, build_run.pre_mapguard.py, teach_user_frame.pre_mapguard.py | 보정 지도 y=0·y=22 줄 바로잡기, 5 mm 안전장치 전 |
+| build_run.pre_centerpress.py | 가운데 먼저 누르고 네 귀퉁이 대각 순서 전 |
+| build_run.pre_dropthenpress.py | 못 맞물리면 그 자리에서 놓고 누르기 전 |
+| build_run.pre_calibbase.py | 판 높이 측정을 층 높이(base_mm) 반영 전 |
+| build_run.pre_nosearch.py | 옮겨 가며 흔들기 끄기 전 |
+| build_run.pre_pressall.py | 한 칸 실패해도 나머지 누르고 전체·재시도 누르기 전 |
+| lane_probe.pre_menu.py | 레인 보정 도구 1~9 메뉴 전 |
+| robot_config.pre_laneoff.json, build_run/build_with_roof/test_roof_three/test_roof_regrasp.pre_laneoff.py | 레인별 놓기 보정(place_off) 넣기 전 |

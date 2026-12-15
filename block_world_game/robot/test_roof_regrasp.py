@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_run import (ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate,   # noqa: E402
+from build_run import (apply_place_map, SLIDE_SHIFT, SIDE_SHIFT, SLIDE_LIFT, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate,   # noqa: E402
                        vertical_abc, wrap180, STUD_H, V_FAST, V_SLOW, V_CREEP,
                        LANE_PUSH, LANE_TH, LANE_ABOVE, LANE_LIFT, MIN_TRAVEL, PRESS_LIFT,
                        PRESS_HOLD, TOL_UP, TOL_DOWN)
@@ -96,15 +96,35 @@ def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: N
         raise Abort(f'손가락 끝이 돌기보다 {tip_clear:.2f} mm 위뿐 (최소 {STUD_CLEAR}) → --gap 늘리기')
     su = b.safe_u()
     above = bottom + h + STUD_H + b.tip + 10.0    # 얹힌 블록 돌기 위 10 mm (손가락을 여닫는 높이)
-    rb.move([X, Y, su, 0, 180, C], 'user', V_FAST, '놓을 자리 위')
-    rb.move([X, Y, Z + 40.0, 0, 180, C], 'user', V_SLOW, '접근')
-    rb.move([X, Y, Z + 6.0, 0, 180, C], 'user', V_SLOW)
-    rb.move([X, Y, Z, 0, 180, C], 'user', V_CREEP, '흔들기 시작 높이')
+    sx, sy, nb_amp, msg = b.side_shift(t, SLIDE_SHIFT / SIDE_SHIFT)   # 같은 층 옆 블록 (12/15)
+    z_ok = (stud_top - SEAT_INSERT) + (h - g)          # 블록 바닥이 돌기 윗면 − SEAT_INSERT 가 되는 TCP
+    if not msg:
+        rb.move([X, Y, su, 0, 180, C], 'user', V_FAST, '놓을 자리 위')
+        rb.move([X, Y, Z + 40.0, 0, 180, C], 'user', V_SLOW, '접근')
+        rb.move([X, Y, Z + 6.0, 0, 180, C], 'user', V_SLOW)
+        rb.move([X, Y, Z, 0, 180, C], 'user', V_CREEP, '흔들기 시작 높이')
+    else:
+        # 옆 블록이 있으면: 반대로 비켜 돌기 바로 위까지 내려가 → 이웃 쪽으로 밀어 자리 잡기 → 흔들며 꽂기
+        rb.log(msg.replace('비켜 내려감', '비켜 내려가 밀어 넣음'))
+        Zs = stud_top + max(gap, SLIDE_LIFT) + (h - g)
+        rb.move([X + sx, Y + sy, su, 0, 180, C], 'user', V_FAST, '놓을 자리 위 (비킴)')
+        rb.move([X + sx, Y + sy, Zs + 40.0, 0, 180, C], 'user', V_SLOW, '접근')
+        rb.move([X + sx, Y + sy, Zs + 6.0, 0, 180, C], 'user', V_SLOW)
+        rb.move([X + sx, Y + sy, Zs, 0, 180, C], 'user', V_CREEP, '밀기 시작 높이 (돌기 바로 위)')
+        x0, y0 = b.slide_in(t, X, Y, Zs, C, sx, sy)
     if seat > 0:
         # 수직으로만 꽂으면 돌기에 어긋나게 닿아 위치 오차 → 잡은 채로 작게 흔들며 내려가 살짝 꽂음
-        z_ok = (stud_top - SEAT_INSERT) + (h - g)      # 블록 바닥이 돌기 윗면 − SEAT_INSERT 가 되는 TCP
-        if not rb.wiggle_place(z_ok, push=seat, amp=SEAT_AMP, timeout=SEAT_TIMEOUT):
-            rb.log(f'⚠ 흔들며 꽂기: {SEAT_TIMEOUT:g} s 안에 목표 높이 못 감 → 그 자리에서 놓고 누르기로 끼움')
+        ok = (rb.wiggle_place(z_ok, push=seat, amp=SEAT_AMP, timeout=SEAT_TIMEOUT) if nb_amp is None else
+              rb.wiggle_place(z_ok, push=seat, amp=nb_amp, timeout=SEAT_TIMEOUT, ref='user') or
+              b.seat_search(t, x0, y0, stud_top - STUD_H + (h - g), z_ok, C, nb_amp, push=seat))
+        if not ok:
+            if nb_amp is None:
+                rb.log(f'⚠ 흔들며 꽂기: {SEAT_TIMEOUT:g} s 안에 목표 높이 못 감 → 그 자리에서 놓음')
+            else:
+                zc = rb.cur_z('user')
+                rb.move([X, Y, Z + 40.0, 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
+                raise Abort(f"순서 {t['order']} 지붕: 밀어 넣은 뒤에도 못 내려감 (z={zc}, 목표 ≤ {z_ok:.2f}) "
+                            f"→ 블록은 그리퍼에 잡혀 있음")
         zs = rb.cur_z('user')
         if zs is not None:
             down = Z - zs
@@ -240,6 +260,8 @@ def main():
     if errs:
         sys.exit('게임 JSON 문제:\n  ' + '\n  '.join(errs))
     tasks, _, _ = convert(data, cfg)
+    apply_place_map(tasks, cfg)
+    # 레인별 놓기 보정(place_off)은 안 씀: 이 시험은 늘 앞뒤 다시 잡기라 손 안 위치가 바뀜
     if len(tasks) != 1 or tasks[0]['type'] != 'slope':
         sys.exit('지붕 블록 1개짜리 JSON 을 주세요 (예: examples/one-roof-red.json)')
     t = tasks[0]
