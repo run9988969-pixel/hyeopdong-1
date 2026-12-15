@@ -43,6 +43,20 @@ V_FAST, A_FAST = 80, 80
 V_SLOW, A_SLOW = 25, 25
 V_CREEP = 10
 
+# ---------- 레인 출입 (레인 위로는 높이 못 올림) ----------
+# 레인에서 잡은 뒤 LANE_LIFT 만큼만 들고, 그 높이 그대로 판 안쪽 '출입점'까지 수평으로 들어와서
+# 거기서 안전 높이로 올라간다. 레인으로 갈 때는 반대 (출입점 위 안전 높이 → 내려옴 → 레인으로 수평).
+# 출입점 = 레인 위치를 판 가장자리에서 LANE_ENTRY_IN 만큼 안쪽으로 당긴 점 (설정 lane_entry_in_mm)
+LANE_ENTRY_IN = 60.0      # 판 가장자리에서 안쪽으로 (mm)
+LANE_PATH_CLEAR = 40.0    # 레인 ↔ 출입점 낮은 통로 양옆 여유 (손가락·블록 반폭, mm)
+LANE_PATH_ABOVE = 10.0    # 통로 높이가 놓인 블록 돌기 윗면보다 이만큼은 높아야 함 (mm)
+
+# ---------- 드라이런 경로 검사 (--dry) ----------
+HOME_DEG = [0.0, 0.0, 90.0, 0.0, 90.0, 0.0]   # 드라이런 출발 자세 (실제는 현재 자세)
+CHECK_STEPS = 12          # movel 한 번을 이만큼 나눠 IK 로 따라감
+SINGULAR_DEG = 10.0       # J5(손목)·J3(팔꿈치)가 0° 에서 이만큼 안쪽이면 특이점 근처 경고
+JUMP_DEG = 30.0           # 나눈 한 칸에서 관절이 이만큼 넘게 튀면 경고 (손목 뒤집힘)
+
 # ---------- 높이 (mm) ----------
 STUD_H = 4.5
 SAFE_MIN_U = 120.0       # 판 위 이동 최소 높이 (사용자 좌표계 z)
@@ -97,14 +111,82 @@ def wrap180(a):
 #  로봇 접근 계층: --dry 이면 출력만, 아니면 DSR_ROBOT2 호출
 # =========================================================
 class DryRobot:
-    def __init__(self):
+    """--dry: 동작을 출력만. 기구학을 불러올 수 있으면 movel 마다 경로를 나눠 IK 로 따라가며
+    도달 불가(작업공간 밖, 알람 1206)·특이점 근처(3205)·관절 튐을 미리 찾는다."""
+
+    def __init__(self, cfg=None):
         self.z = {}
+        self.kin, self.q, self.pose = None, None, None
+        self.problems = []
+        self.min_j5 = self.min_j3 = 999.0
+        if cfg is not None:
+            try:
+                import plan_build
+                self.kin, _ = plan_build.model(cfg)
+                self.q = np.deg2rad(HOME_DEG)
+                self.pose = self.kin.fk(self.q)
+            except Exception as e:      # ROS 환경 없이도 드라이런은 되게
+                print(f'  (경로 검사 생략: 기구학을 불러오지 못함 — {e})')
 
     def log(self, s):
         print('  · ' + s)
 
+    def _goal(self, p, frame):
+        if frame == 'user':
+            return self.kin.user_pose(p[0], p[1], p[2], p[5])
+        g = np.eye(4)
+        g[:3, :3] = R.from_euler('ZYZ', p[3:6], degrees=True).as_matrix()
+        g[:3, 3] = np.asarray(p[:3], float) / 1000.0
+        return g
+
+    def _check(self, p, frame, label):
+        from scipy.spatial.transform import Slerp
+        goal = self._goal(p, frame)
+        a, b = self.pose, goal
+        rots = Slerp([0, 1], R.from_matrix([a[:3, :3], b[:3, :3]]))
+        q = self.q
+        for i in range(1, CHECK_STEPS + 1):
+            s = i / CHECK_STEPS
+            m = np.eye(4)
+            m[:3, :3] = rots([s]).as_matrix()[0]
+            m[:3, 3] = a[:3, 3] + (b[:3, 3] - a[:3, 3]) * s
+            nq = self.kin.ik(m, q)
+            if nq is None:
+                self.problems.append(f'도달 불가 (작업공간 밖?): {frame} {[round(v, 1) for v in p[:3]]} {label} ({s:.0%} 지점)')
+                self.log(f'⚠ {self.problems[-1]}')
+                self.pose = goal                          # 다음 동작은 목표에서 이어서 검사
+                return
+            jump = np.rad2deg(np.max(np.abs(nq - q)))
+            if jump > JUMP_DEG:
+                self.problems.append(f'관절 {jump:.0f}° 튐 (손목 뒤집힘?): {frame} {[round(v, 1) for v in p[:3]]} {label}')
+                self.log(f'⚠ {self.problems[-1]}')
+            q = nq
+            j5, j3 = abs(np.rad2deg(q[4])), abs(np.rad2deg(q[2]))
+            self.min_j5, self.min_j3 = min(self.min_j5, j5), min(self.min_j3, j3)
+            if j5 < SINGULAR_DEG or j3 < SINGULAR_DEG:
+                self.problems.append(f'특이점 근처 J5 {j5:.1f}° J3 {j3:.1f}°: {frame} {[round(v, 1) for v in p[:3]]} {label}')
+                self.log(f'⚠ {self.problems[-1]}')
+                break
+        self.q, self.pose = q, goal
+
     def move(self, p, frame, v, label=''):
         self.log(f"movel {frame:4} [{', '.join(f'{x:8.2f}' for x in p)}] v={v} {label}")
+        if self.kin is not None:
+            self._check(p, frame, label)
+
+    def cur_pose_base(self):
+        return None
+
+    def report(self):
+        if self.kin is None:
+            return
+        print(f'\n경로 검사: movel 을 {CHECK_STEPS}칸씩 나눠 IK 로 따라감 · 최소 |J5| {self.min_j5:.1f}° · 최소 |J3| {self.min_j3:.1f}°')
+        if self.problems:
+            print(f'⚠ 문제 {len(self.problems)}건 — 실제 로봇에서 알람(1206 작업공간 밖 / 3205 특이점)이 날 수 있음:')
+            for x in self.problems:
+                print('   - ' + x)
+        else:
+            print('문제 없음 (모든 목표 도달 가능, 특이점·관절 튐 없음)')
 
     def grip(self):
         self.log('그리퍼 닫기')
@@ -187,6 +269,10 @@ class DsrRobot:
         pos, _ = self.D.get_current_posx(ref=self.ref(frame))
         return pos[2]
 
+    def cur_pose_base(self):
+        pos, _ = self.D.get_current_posx(ref=self.D.DR_BASE)
+        return [float(v) for v in pos]
+
     def force_down(self, frame, push, th, hold=0.0, label='', timeout=TIMEOUT):
         D = self.D
         D.task_compliance_ctrl(STX_HARD)
@@ -252,9 +338,63 @@ class Builder:
         self.O_z = cfg['teach_points_base']['P3'][2]    # 사용자 z=0 의 베이스 높이 (판 기울기 0.23° 무시)
         self.contact0 = None        # 판 돌기 윗면 터치 높이 (사용자 z, 닫은 손가락)
         self.max_top = cfg['plate_top_z']
+        self.placed = []                                 # 지금까지 판에 있는 블록 (레인 통로 검사용)
+        tp = cfg['teach_points_base']
+        O = np.array(tp['P3'], float)
+        X = np.array(tp['P1'], float) - O; X /= np.linalg.norm(X)
+        Zv = np.cross(X, np.array(tp['P4'], float) - O); Zv /= np.linalg.norm(Zv)
+        self.O, self.B = O, np.column_stack((X, np.cross(Zv, X), Zv))   # 베이스 = O + B @ 사용자
+        self.board_w = cfg.get('board_mm', 24 * cfg.get('pitch_mm', 15.95))
+        self.entry_in = float(cfg.get('lane_entry_in_mm', LANE_ENTRY_IN))
+        self.lane_entry = cfg.get('lane_entry', True)
+
+    # ---------- 레인 출입점 ----------
+    def u2b(self, u):
+        return self.O + self.B @ np.asarray(u, float)
+
+    def b2u(self, b):
+        return self.B.T @ (np.asarray(b, float) - self.O)
+
+    def entry_point(self, t, base_z):
+        """레인 t 의 출입점 (베이스 x, y) 와 통로 검사. base_z = 통로 높이 (베이스)."""
+        lane_u = self.b2u(t['pick'][:3])
+        lo, hi = self.entry_in, self.board_w - self.entry_in
+        ex, ey = float(np.clip(lane_u[0], lo, hi)), float(np.clip(lane_u[1], lo, hi))
+        path_z = base_z - self.O[2]                       # 통로 높이 (사용자 z, 판 기울기 무시 — safe_u 와 같은 근사)
+        a, b = np.array(lane_u[:2]), np.array([ex, ey])
+        for q in self.placed:
+            top = q['block_top_z'] + (STUD_H if q['type'] != 'slope' else 0.0)
+            if top + LANE_PATH_ABOVE <= path_z:
+                continue
+            w, d = (np.array(q.get('size_cells', [2, 2])) * self.cfg.get('pitch_mm', 15.95)) / 2.0
+            c = np.array(q['place'][:2])
+            # 통로 선분과 블록 중심 거리 (블록은 외접원으로 근사)
+            ab = b - a
+            s = 0.0 if not ab.any() else float(np.clip(np.dot(c - a, ab) / np.dot(ab, ab), 0, 1))
+            dist = np.linalg.norm(a + s * ab - c)
+            if dist < np.hypot(w, d) + LANE_PATH_CLEAR:
+                raise Abort(f"레인 {t['lane']} ↔ 출입점 낮은 통로(사용자 z {path_z:.0f})에 순서 {q['order']} 블록"
+                            f"(윗면 {top:.0f})이 걸림 → lane_entry_in_mm 조정 또는 놓는 순서 확인")
+        e = self.u2b([ex, ey, 0.0])
+        return float(e[0]), float(e[1])
 
     def safe_u(self):
         return max(SAFE_MIN_U, self.max_top + SAFE_ABOVE_TOP + 40.0)
+
+    def rise_first(self):
+        """시작할 때 지금 자세에서 비스듬히 가지 않고, 먼저 제자리에서 수직으로 안전 높이까지 올라간다.
+        (중단 뒤 --start 로 이어 할 때 손이 블록 근처 낮은 곳에 있을 수 있음)"""
+        rb = self.rb
+        cur = rb.cur_pose_base()
+        target = self.O_z + self.safe_u()
+        if cur is None:
+            rb.log(f'시작: 먼저 수직으로 안전 높이(베이스 z {target:.1f})까지 — 드라이런은 홈에서 출발로 봄')
+            return
+        if cur[2] < target - 1.0:
+            rb.log(f'시작: 현재 베이스 z {cur[2]:.1f} → 제자리에서 수직으로 {target:.1f} 까지 올라감')
+            rb.move([cur[0], cur[1], target, *cur[3:6]], 'base', V_SLOW, '먼저 수직 상승')
+        else:
+            rb.log(f'시작: 이미 안전 높이 위 (베이스 z {cur[2]:.1f} ≥ {target:.1f})')
 
     def pause(self, msg):
         if self.step:
@@ -292,8 +432,15 @@ class Builder:
         safe_b = max(gz + LANE_LIFT, self.O_z + self.safe_u())
         rb.log(f"레인 {t['lane']} ({t['type']} {t['color']}) 집기")
         rb.grip()                                            # 누르기용으로 모음
-        rb.move([p[0], p[1], safe_b, *abc], 'base', V_FAST, '레인 위 (안전 높이)')
-        rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기')
+        if self.lane_entry:
+            ex, ey = self.entry_point(t, above)
+            hb = self.O[2] + self.safe_u()
+            rb.move([ex, ey, hb, *abc], 'base', V_FAST, '출입점 위 (판 안, 안전 높이)')
+            rb.move([ex, ey, above, *abc], 'base', V_SLOW, '출입점에서 수직으로 내려옴')
+            rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기 (수평 진입)')
+        else:
+            rb.move([p[0], p[1], safe_b, *abc], 'base', V_FAST, '레인 위 (안전 높이)')
+            rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기')
         # 힘 제어는 느리므로 예상 접촉 10 mm 위까지는 천천히 movel (pick_place 와 같은 방식)
         rb.move([p[0], p[1], exp_contact + LANE_FORCE_START, *abc], 'base', V_CREEP, '누르기 시작 높이')
         z = rb.force_down('base', LANE_PUSH, LANE_TH, hold=0.3, label='레인 블록 누르기', timeout=LANE_TIMEOUT)
@@ -319,7 +466,12 @@ class Builder:
         rb.move([p[0], p[1], grip_z, *abc], 'base', V_CREEP, '잡는 높이')
         rb.grip()
         rb.move([p[0], p[1], grip_z + LANE_LIFT, *abc], 'base', V_CREEP, '들어 올리기')
-        rb.move([p[0], p[1], safe_b, *abc], 'base', V_SLOW)
+        if self.lane_entry:
+            ex, ey = self.entry_point(t, grip_z + LANE_LIFT)
+            rb.move([ex, ey, grip_z + LANE_LIFT, *abc], 'base', V_SLOW, '출입점으로 수평 진출 (판 안)')
+            rb.move([ex, ey, self.O[2] + self.safe_u(), *abc], 'base', V_SLOW, '판 안에서 안전 높이로')
+        else:
+            rb.move([p[0], p[1], safe_b, *abc], 'base', V_SLOW)
         return self.g
 
     # ---------- 방향 바꾸기 자리 ----------
@@ -387,6 +539,7 @@ class Builder:
                 raise Abort(f"순서 {t['order']} 칸 {i + 1} 끼움 실패")
         rb.move([X, Y, su, 0, 180, C], 'user', V_SLOW)
         self.max_top = max(self.max_top, t['block_top_z'])
+        self.placed.append(t)
 
 
 def main():
@@ -400,6 +553,8 @@ def main():
     ap.add_argument('--step', action='store_true', help='단계마다 Enter 를 기다림 (기본: 한 번에 진행)')
     ap.add_argument('--dx', type=float, help='놓기 오프셋 x (사용자 mm, ③→① 쪽 +). 설정 place_offset 보다 우선')
     ap.add_argument('--dy', type=float, help='놓기 오프셋 y (사용자 mm, ③→④ 쪽 +). 설정 place_offset 보다 우선')
+    ap.add_argument('--no-lane-entry', action='store_true',
+                    help='예전 방식: 레인 바로 위에서 안전 높이까지 올림 (기본은 판 안 출입점에서 올림)')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (끼움 높이 확인도 안 함)')
     a = ap.parse_args()
 
@@ -433,13 +588,18 @@ def main():
         if input("시작하려면 'start' 입력: ").strip() != 'start':
             sys.exit('취소')
 
-    rb = DryRobot() if a.dry else DsrRobot(cfg)
+    rb = DryRobot(cfg) if a.dry else DsrRobot(cfg)
     b = Builder(rb, cfg, step=a.step and not a.dry, dx=dx, dy=dy)
     # 이미 놓인 블록 높이 반영 (--start)
+    b.board_w = data['board']['cols'] * data['board']['pitch_mm']
+    b.lane_entry = not a.no_lane_entry
     for t in tasks:
         if t['order'] < a.start:
             b.max_top = max(b.max_top, t['block_top_z'])
+            b.placed.append(t)
     try:
+        if run:
+            b.rise_first()
         if not a.no_calib and run:
             b.calibrate(run[0])
         for t in run:
@@ -455,6 +615,8 @@ def main():
             b.place(t, C, g_meas)
             rb.log(f"순서 {t['order']} 완료")
         rb.log('조립 완료')
+        if a.dry:
+            rb.report()
     except Abort as e:
         print(f'중단: {e}')
         sys.exit(1)
