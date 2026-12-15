@@ -39,6 +39,8 @@ def snapshot_dict(s, links, unix):
         'grade': s.grade, 'state': s.state, 'state_name': st[0], 'state_ko': st[1],
         'state_fresh': s.state_fresh, 'state_age': num(s.state_age, 1), 'moving': s.moving, 'speed': num(s.speed, 1),
         'q': [num(math.degrees(s.q[n]), 2) if n in s.q else None for n in ARM],
+        'gripper_rad': num(s.gripper_rad, 4),
+        'gripper_fresh': bool(s.gripper_fresh),
         'fk': {n: nums(s.fk[n].T.ravel(), 5) for n in links if n in s.fk} if s.q else None,
         'tcp': None if s.tcp is None else nums(s.tcp.T.ravel(), 5), 'abc': nums(s.abc, 2),
         'tcp_calibrated': s.tcp_calibrated,
