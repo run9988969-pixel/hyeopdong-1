@@ -176,7 +176,7 @@ class MockBackend(RobotBackend):
         )
 
     def force_control(self, enable=True, f_target=None, f_dir=None, stiffness=None,
-                      coord_ref='base', user_coord_id=None, mod=0) -> CommandResult:
+                      coord_ref='base', user_coord_id=None, mod=0, timeout=5.0) -> CommandResult:
         if not enable:
             self.release_calls.extend(['release_force', 'release_compliance_ctrl'])
             self.force_active = False

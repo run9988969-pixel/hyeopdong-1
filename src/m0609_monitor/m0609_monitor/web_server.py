@@ -32,10 +32,16 @@ LOOP_HZ, SEND_HZ = 20, 10
 __all__ = ['Handler', 'Hub', 'STATIC', 'TYPES', 'build_model', 'event', 'main', 'num', 'nums', 'snapshot_dict']
 
 
+class MonitorHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     hub = None
-    timeout = 75         # 타임아웃 계층: 드라이버(60s) < 내부 Arbiter 프록시(70s) < 외부 HMI/Client(75s)
+    timeout = 10         # Keep-Alive 유휴 소켓 대기 10s (모션 백엔드 대기는 별도 60~75s로 분리)
 
     def log_message(self, *a):
         pass
@@ -240,10 +246,9 @@ def main():
     hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
     Handler.hub = hub
     try:
-        server = ThreadingHTTPServer((args.host, args.port), Handler)
+        server = MonitorHTTPServer((args.host, args.port), Handler)
     except OSError as e:
         sys.exit(f'{args.port}번 포트를 열 수 없습니다 ({e.strerror}). --port 로 다른 번호를 지정하세요.')
-    server.daemon_threads = True
 
     source.start()
     stop = threading.Event()

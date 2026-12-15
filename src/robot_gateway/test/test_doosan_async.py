@@ -208,3 +208,37 @@ def test_jog_stop_timeout_falls_back_to_move_stop():
     res = be.jog_stop()
     assert res.ok is True
     assert stop_called.is_set()
+
+
+def test_force_active_skips_false_success_position_rejection_and_tool_rel_transform():
+    # 1) 힘·순응 제어 활성 중 접촉 평형으로 목표 Z에 못 미치고 status=0이 나와도 알람이 없으면 정상 완료!
+    cur_pose = [300.0, 0.0, 100.0, 0.0, 180.0, 0.0]
+
+    def get_posx(_req):
+        return _FakeFuture(SimpleNamespace(task_pos_info=[SimpleNamespace(data=list(cur_pose))], success=True))
+
+    node = _FakeNode({
+        'motion/move_line': lambda _r: _FakeFuture(SimpleNamespace(success=True)),
+        'motion/check_motion': lambda _r: _FakeFuture(SimpleNamespace(status=0, success=True)),
+        'aux_control/get_current_posx': get_posx,
+        'force/task_compliance_ctrl': lambda _r: _FakeFuture(SimpleNamespace(success=True)),
+        'force/set_desired_force': lambda _r: _FakeFuture(SimpleNamespace(success=True)),
+        'force/release_force': lambda _r: _FakeFuture(SimpleNamespace(success=True)),
+        'force/release_compliance_ctrl': lambda _r: _FakeFuture(SimpleNamespace(success=True)),
+    })
+    be = DoosanBackend(node, poll_interval_sec=0.01, grace_sec=0.03)
+    assert be.force_control(enable=True, f_target=[0, 0, -15, 0, 0, 0], f_dir=[0, 0, 1, 0, 0, 0]).ok is True
+    # 목표 Z=80 mm인데 접촉으로 100 mm에서 멈춤 → 힘제어 중이므로 정상 완료
+    assert be.move_line([300.0, 0.0, 80.0, 0.0, 180.0, 0.0], mode='abs').ok is True
+    assert be.force_control(enable=False).ok is True
+
+    # 2) coord_ref='tool', mode='rel': B=180°(하향 TCP)에서 Tool +Z=+10mm는 Base -Z=-10mm!
+    poses = iter([
+        [300.0, 0.0, 100.0, 0.0, 180.0, 0.0],   # before
+        [300.0, 0.0, 90.0, 0.0, 180.0, 0.0],    # after (Tool +Z = Base -Z)
+    ])
+    node.handlers['aux_control/get_current_posx'] = lambda _r: _FakeFuture(
+        SimpleNamespace(task_pos_info=[SimpleNamespace(data=next(poses))], success=True)
+    )
+    node.clients['aux_control/get_current_posx'].handler = node.handlers['aux_control/get_current_posx']
+    assert be.step_jog(dz=10.0, coord_ref='tool').ok is True

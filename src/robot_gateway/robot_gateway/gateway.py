@@ -9,7 +9,7 @@ from .lease import LeaseManager
 from .packml import (ABORT_TRIGGER_STATES, MOTION_BLOCK_STATES, DsrState,
                      PackMLMachine, PackMLState, compute_safe_home_ok)
 from .path_safety import (PATH_MAX_ACC_DEG_S2, PATH_MAX_POINTS,
-                          PATH_MAX_VEL_DEG_S, check_joint_path)
+                          PATH_MAX_VEL_DEG_S, check_joint_path, sanitize_joint_path)
 from .watchdog import JogWatchdog
 
 MAX_LINEAR_STEP_MM = 50.0
@@ -50,6 +50,7 @@ class RobotGateway:
         self._abort_epoch = 0
         self._force_active = False
         self._comp_active = False
+        self._force_dirty = False
 
         if hasattr(backend, 'attach_gateway'):
             backend.attach_gateway(self)
@@ -164,18 +165,33 @@ class RobotGateway:
         return res
 
     # ---- 힘·순응제어 잔류(Force Leak) 강제 해제 ----------------------------
-    def release_force_if_active(self) -> bool:
-        """힘/순응제어가 켜져 있으면 release_force -> release_compliance_ctrl 역순으로 강제 해제한다."""
+    def release_force_if_active(self, *, best_effort: bool = True, timeout: float = 0.8, force_dirty_check: bool = False) -> bool:
+        """힘/순응제어가 켜져 있으면 release_force -> release_compliance_ctrl 역순으로 강제 해제한다.
+
+        ABORTING/SAFE_OFF 직후에는 제어기가 release_force를 거부·지연할 수 있으므로
+        MoveStop 선행 후 짧은 타임아웃(기본 0.8s) Best-Effort로 격리하고,
+        실패 시 _force_dirty를 남겨 CLEARING 성공 직후 방어적으로 재정리한다.
+        """
         with self._state_lock:
-            need = self._force_active or self._comp_active
+            need = self._force_active or self._comp_active or (force_dirty_check and self._force_dirty)
             self._force_active = False
             self._comp_active = False
+            if force_dirty_check:
+                self._force_dirty = False
         if not need:
             return False
+        ok = False
         try:
-            self.backend.force_control(enable=False)
+            try:
+                res = self.backend.force_control(enable=False, timeout=timeout)
+            except TypeError:
+                res = self.backend.force_control(enable=False)
+            ok = bool(res.ok)
         except Exception:
-            pass
+            ok = False
+        if not ok and best_effort:
+            with self._state_lock:
+                self._force_dirty = True
         return True
 
     def _reset_jog_wd(self):
@@ -193,11 +209,11 @@ class RobotGateway:
                 self.leases.revoke_execution_leases()
         if newly_aborted:
             self._reset_jog_wd()
-            self.release_force_if_active()
             try:
                 self.backend.estop()
             except Exception:
                 pass
+            self.release_force_if_active(best_effort=True, timeout=0.8)
             self._record(
                 'driver', 'hw_fault',
                 CommandResult(False, f'드라이버 안전정지 감지 (DsrState={dsr_state}) → ABORTED',
@@ -218,11 +234,11 @@ class RobotGateway:
             self._abort_epoch += 1
             self.leases.revoke_execution_leases()
         self._reset_jog_wd()
-        self.release_force_if_active()
         try:
             self.backend.estop()
         except Exception:
             pass
+        self.release_force_if_active(best_effort=True, timeout=0.8)
         if newly_aborted:
             self._record('driver', 'safety_alarm', CommandResult(False, reason, data={'estop_latched': True}), level='err')
         return newly_aborted
@@ -253,11 +269,11 @@ class RobotGateway:
                     self._abort_epoch += 1
                     if expired.role == 'AUTO' and self.packml.state == PackMLState.EXECUTE:
                         self.packml.transition('HOLD', reason=f'{expired.role} Lease 만료')
-                self.release_force_if_active()
                 try:
                     self.backend.estop()
                 except Exception:
                     pass
+                self.release_force_if_active(best_effort=True, timeout=0.8)
                 self._record(
                     expired.owner_id, 'lease_expired',
                     CommandResult(False, f'{expired.role} Lease 만료 → 정지 및 힘제어 해제'),
@@ -282,8 +298,8 @@ class RobotGateway:
             self.packml.trigger_abort(reason or f'{owner} 비상정지', process_active=proc_active)
             self.leases.revoke_execution_leases()
         self._reset_jog_wd()
-        self.release_force_if_active()
         res = self.backend.estop()
+        self.release_force_if_active(best_effort=True, timeout=0.8)
         msg = res.message + (' (서버 잠금 활성)' if res.ok else ' — 서버 잠금은 활성화됨')
         return self._record(owner, 'estop', CommandResult(res.ok, msg, {**res.data, 'estop_latched': True}), level='err')
 
@@ -295,8 +311,8 @@ class RobotGateway:
             self.packml.trigger_abort(reason or f'{owner} 서보 차단(SS1)', process_active=proc_active)
             self.leases.revoke_execution_leases()
         self._reset_jog_wd()
-        self.release_force_if_active()
         res = self.backend.servo_off()
+        self.release_force_if_active(best_effort=True, timeout=0.8)
         return self._record(
             owner, 'servo_off',
             CommandResult(res.ok, res.message, {**res.data, 'estop_latched': True}),
@@ -350,6 +366,8 @@ class RobotGateway:
                     self.leases.acquire(owner_id=owner, role='HMI_MANUAL', auth_role='system', preempt=True)
                 else:
                     self.packml.complete_clearing(False, res.message)
+            if res.ok:
+                self.release_force_if_active(best_effort=True, timeout=1.0, force_dirty_check=True)
             return CommandResult(res.ok, res.message, {**res.data, 'packml_state': self.packml_state})
 
         if cmd == 'EXIT_RECOVERY':
@@ -384,11 +402,11 @@ class RobotGateway:
                     self._abort_epoch += 1
             if not ok:
                 return self._record(owner, 'transition:HOLD', CommandResult(False, msg, data={'http_code': code, 'conflict': code == 409}))
-            self.release_force_if_active()
             try:
                 self.backend.estop()
             except Exception:
                 pass
+            self.release_force_if_active(best_effort=True, timeout=1.0)
             return self._record(owner, 'transition:HOLD', CommandResult(True, msg, data={'packml_state': self.packml_state}))
 
         if cmd in ('START_AUTO', 'RESUME'):
@@ -574,6 +592,7 @@ class RobotGateway:
                 else:
                     self.packml.state = PackMLState.IDLE
                 self.packml.abort_reason = None
+            self.release_force_if_active(best_effort=True, timeout=1.0, force_dirty_check=True)
         return res
 
     def step_jog(self, owner='hmi', dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
@@ -755,7 +774,7 @@ class RobotGateway:
         )
         if err:
             return self._record(owner, 'move_joint_path', CommandResult(False, f'관절 경로 거부: {err}'))
-        pts = [[float(v) for v in wp] for wp in waypoints_deg]
+        pts = sanitize_joint_path(waypoints_deg)
         v = max(1.0, min(PATH_MAX_VEL_DEG_S, float(vel)))
         a = max(1.0, min(PATH_MAX_ACC_DEG_S2, float(acc)))
         return self._run_serialized(

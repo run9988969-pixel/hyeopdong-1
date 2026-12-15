@@ -44,6 +44,27 @@ def _zyz_rot_matrix(a_deg: float, b_deg: float, c_deg: float):
     )
 
 
+def _rot_z(deg: float):
+    r = math.radians(deg)
+    c, s = math.cos(r), math.sin(r)
+    return ((c, -s, 0.0), (s, c, 0.0), (0.0, 0.0, 1.0))
+
+
+def _mat_mul(a, b):
+    return tuple(
+        tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3))
+        for i in range(3)
+    )
+
+
+def _mat_vec(m, v):
+    return (
+        m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+        m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+        m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+    )
+
+
 def _rot_geodesic_deg(r1, r2) -> float:
     """두 3x3 회전 행렬 사이의 측지 회전 각도(deg)를 계산한다."""
     tr = 0.0
@@ -121,6 +142,8 @@ class DoosanBackend(RobotBackend):
         self._latest_dsr_state: Optional[int] = None
         self._last_jog_axis = 0
         self._last_jog_ref = 0
+        self._force_active = False
+        self._comp_active = False
 
         if safety_cb_group is None or io_cb_group is None:
             try:
@@ -379,7 +402,8 @@ class DoosanBackend(RobotBackend):
                         with self._err_lock:
                             if self._error_seq > err_before:
                                 return CommandResult(False, f'{label} 드라이버 알람으로 거부됨: {self._last_error_text}')
-                        if verify_fn is not None:
+                        # 힘·순응 제어 활성 중에는 접촉 평형으로 목표 Z 미도달 정지가 정상 동작이므로 위치 검증 예외
+                        if verify_fn is not None and not (self._force_active or self._comp_active):
                             v_ok, v_why = verify_fn()
                             if not v_ok:
                                 return CommandResult(False, f'{label} 비동기 모션 미실행(목표 미도달: {v_why})')
@@ -542,7 +566,7 @@ class DoosanBackend(RobotBackend):
             self._set_throttle(False)
 
     # ---- 스텝 조그 · 후퇴 · 홈 · 일반 모션 (모두 비동기) --------------------
-    def _make_rel_line_verifier(self, before_posx, dx, dy, dz, drz):
+    def _make_rel_line_verifier(self, before_posx, dx, dy, dz, drz, ref_code: int = 0):
         expected_dist = math.sqrt(dx * dx + dy * dy + dz * dz)
 
         def _verify():
@@ -551,20 +575,24 @@ class DoosanBackend(RobotBackend):
             after = self.current_posx(ref=0)
             if before_posx is None or after is None:
                 return False, '상대 이동 후 현재 좌표 확인 불가'
-            moved = math.sqrt(
-                (after[0] - before_posx[0]) ** 2
-                + (after[1] - before_posx[1]) ** 2
-                + (after[2] - before_posx[2]) ** 2
+            r_before = _zyz_rot_matrix(float(before_posx[3]), float(before_posx[4]), float(before_posx[5]))
+            if ref_code == 1:  # DR_TOOL: 시작 TCP 회전행렬로 변위/회전을 Base 기준 기대 목표 포즈로 변환
+                d_base = _mat_vec(r_before, (dx, dy, dz))
+                exp_pos = (before_posx[0] + d_base[0], before_posx[1] + d_base[1], before_posx[2] + d_base[2])
+                exp_r = _mat_mul(r_before, _rot_z(drz))
+            else:              # DR_BASE
+                exp_pos = (before_posx[0] + dx, before_posx[1] + dy, before_posx[2] + dz)
+                exp_r = _mat_mul(_rot_z(drz), r_before)
+            pos_err = math.sqrt(
+                (after[0] - exp_pos[0]) ** 2
+                + (after[1] - exp_pos[1]) ** 2
+                + (after[2] - exp_pos[2]) ** 2
             )
-            if expected_dist > 1.0 and abs(moved - expected_dist) > 1.5:
-                return False, f'예상 이동 {expected_dist:.1f} mm vs 실이동 {moved:.1f} mm'
-            if expected_dist <= 1.0 and abs(drz) > 1.0:
-                r1 = _zyz_rot_matrix(before_posx[3], before_posx[4], before_posx[5])
-                r2 = _zyz_rot_matrix(after[3], after[4], after[5])
-                ang = _rot_geodesic_deg(r1, r2)
-                if abs(ang - abs(drz)) > 1.5:
-                    return False, f'예상 회전 {abs(drz):.1f}° vs 실회전 {ang:.1f}°'
-            return True, 'OK'
+            r_after = _zyz_rot_matrix(float(after[3]), float(after[4]), float(after[5]))
+            ang_err = _rot_geodesic_deg(r_after, exp_r)
+            if pos_err <= 1.5 and ang_err <= 1.5:
+                return True, 'OK'
+            return False, f'상대 이동 목표 오차: 위치 {pos_err:.2f} mm, 자세 {ang_err:.2f}°'
 
         return _verify
 
@@ -587,7 +615,7 @@ class DoosanBackend(RobotBackend):
             req,
             timeout=15.0,
             label=f'스텝 조그 [{ref_tag}]',
-            verify_fn=self._make_rel_line_verifier(before, float(dx), float(dy), float(dz), float(drz)),
+            verify_fn=self._make_rel_line_verifier(before, float(dx), float(dy), float(dz), float(drz), ref_code=ref_code),
         )
         if res.ok:
             return CommandResult(
@@ -670,7 +698,7 @@ class DoosanBackend(RobotBackend):
         if mode == 'abs':
             verify = lambda: pose_reached(self.current_posx(ref=ref_code if ref_code != 1 else 0), target)
         else:
-            verify = self._make_rel_line_verifier(before, target[0], target[1], target[2], target[5])
+            verify = self._make_rel_line_verifier(before, target[0], target[1], target[2], target[5], ref_code=ref_code)
         return self._exec_async_motion(
             'move_line',
             req,
@@ -735,12 +763,15 @@ class DoosanBackend(RobotBackend):
         return CommandResult(res.ok, res.message, data={**res.data, 'waypoints': len(waypoints_deg)})
 
     def force_control(self, enable=True, f_target=None, f_dir=None, stiffness=None,
-                      coord_ref='base', user_coord_id=None, mod=0) -> CommandResult:
+                      coord_ref='base', user_coord_id=None, mod=0, timeout: float = 5.0) -> CommandResult:
+        t_out = float(timeout)
         if not enable:
             # 활성화 역순 강제 해제: release_force -> release_compliance_ctrl
-            ok1, m1 = self._call('release_force', self._srvs['release_force'][0].Request(), timeout=5.0)
-            ok2, m2 = self._call('release_comp', self._srvs['release_comp'][0].Request(), timeout=5.0)
+            ok1, m1 = self._call('release_force', self._srvs['release_force'][0].Request(), timeout=t_out)
+            ok2, m2 = self._call('release_comp', self._srvs['release_comp'][0].Request(), timeout=t_out)
             ok = ok1 and ok2
+            self._force_active = False
+            self._comp_active = False
             return CommandResult(ok, '힘·순응제어 해제 완료' if ok else f'힘·순응제어 해제 일부 실패: {m1}, {m2}')
         ref = self._ref_code(coord_ref, user_coord_id)
         comp_cls, _ = self._srvs['task_comp']
@@ -748,9 +779,10 @@ class DoosanBackend(RobotBackend):
         comp_req.stx = list(stiffness) if stiffness is not None else [3000.0, 3000.0, 3000.0, 200.0, 200.0, 200.0]
         comp_req.ref = ref
         comp_req.time = 0.0
-        ok, msg = self._call('task_comp', comp_req, timeout=5.0)
+        ok, msg = self._call('task_comp', comp_req, timeout=t_out)
         if not ok:
             return CommandResult(False, f'순응제어 시작 실패: {msg}')
+        self._comp_active = True
         has_desired = f_target is not None and f_dir is not None and any(int(x) != 0 for x in f_dir)
         if has_desired:
             f_cls, _ = self._srvs['set_force']
@@ -760,10 +792,12 @@ class DoosanBackend(RobotBackend):
             f_req.ref = ref
             f_req.time = 0.0
             f_req.mod = int(mod)
-            ok, msg = self._call('set_force', f_req, timeout=5.0)
+            ok, msg = self._call('set_force', f_req, timeout=t_out)
             if not ok:
                 return CommandResult(False, f'목표 힘 설정 실패: {msg}')
+            self._force_active = True
             return CommandResult(True, f'힘·순응제어 활성 ({coord_ref})')
+        self._force_active = False
         return CommandResult(True, f'순수 순응제어 활성 ({coord_ref})')
 
     def _set_do(self, index, value):

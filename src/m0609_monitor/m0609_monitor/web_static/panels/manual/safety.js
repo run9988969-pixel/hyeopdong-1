@@ -12,6 +12,7 @@ export function initSafety(control, { onNote, onRender }) {
   let estopLatched = false;
   let opMode = 'manual';
   let packmlState = 'IDLE';
+  let safeHomeOk = true;
 
   const armChk = $('manual-arm');
   const armHint = $('manual-arm-hint');
@@ -148,8 +149,15 @@ export function initSafety(control, { onNote, onRender }) {
 
     // 블록별 잠금 사유 상시 안내 (disabled 툴팁이 안 뜨는 환경에서도 한눈에 확인)
     if (reasonRec) {
-      reasonRec.textContent = mReason ? `후퇴·홈 잠금: ${mReason}` : (estopLatched ? '원인 확인 후 [비상정지 해제]를 누르세요' : '');
+      reasonRec.textContent = mReason
+        ? `후퇴·홈 잠금: ${mReason}`
+        : estopLatched
+          ? '원인 확인 후 [비상정지 해제]를 누르세요'
+          : !safeHomeOk
+            ? '홈 미복귀 상태 — 자동 공정(START_AUTO) 전 [⌂ 안전 홈 복귀]가 필요합니다'
+            : '';
     }
+    homeBtn.classList.toggle('danger-pulse', motionOk && !safeHomeOk);
     if (reasonMode) {
       reasonMode.textContent = dtReason && robotMode !== 0
         ? `직접교시 전환 불가: ${dtReason}`
@@ -334,14 +342,16 @@ export function initSafety(control, { onNote, onRender }) {
     const nextLatched = Boolean(s.operation?.estop_latched);
     const nextOpMode = s.operation?.op_mode || 'manual';
     const nextPackml = s.operation?.packml_state || 'IDLE';
-    const prev = [lastState, robotMode, moving, estopLatched, opMode, packmlState].join();
+    const nextSafeHome = s.operation?.safe_home_ok !== false;
+    const prev = [lastState, robotMode, moving, estopLatched, opMode, packmlState, safeHomeOk].join();
     lastState = s.state;
     robotMode = s.info?.mode ?? null;
     moving = Boolean(s.moving);
     estopLatched = nextLatched;
     opMode = nextOpMode;
     packmlState = nextPackml;
-    if (prev !== [lastState, robotMode, moving, estopLatched, opMode, packmlState].join()) renderButtons();
+    safeHomeOk = nextSafeHome;
+    if (prev !== [lastState, robotMode, moving, estopLatched, opMode, packmlState, safeHomeOk].join()) renderButtons();
     const pct = s.operation?.speed_pct;
     speedNow.textContent = pct == null ? '미설정' : `${pct}%`;
   }

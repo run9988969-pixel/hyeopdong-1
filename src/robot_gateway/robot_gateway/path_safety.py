@@ -4,6 +4,7 @@ from typing import Optional
 
 PATH_MAX_POINTS = 100
 PATH_MAX_STEP_DEG = 20.0
+PATH_MIN_STEP_DEG = 0.5
 PATH_START_TOL_DEG = 2.0
 PATH_MAX_VEL_DEG_S = 60.0
 PATH_MAX_ACC_DEG_S2 = 120.0
@@ -65,3 +66,25 @@ def check_joint_path(
             )
 
     return None
+
+
+def sanitize_joint_path(path_deg, *, min_step_deg: float = PATH_MIN_STEP_DEG) -> list:
+    """DRCF movesj 스플라인 곡률 오류 방지: 연속 경유점 변화가 min_step_deg(0.5°) 미만인 중간 중복점을 제거한다.
+
+    첫 번째 점과 마지막 목표점은 항상 보존한다.
+    """
+    pts = [[float(v) for v in q] for q in path_deg]
+    if len(pts) <= 2:
+        return pts
+    tol = float(min_step_deg)
+    out = [pts[0]]
+    for q in pts[1:-1]:
+        if max(abs(a - b) for a, b in zip(q, out[-1])) >= tol:
+            out.append(q)
+    # 마지막 목표점은 반드시 보존 (직전 중간점이 마지막 점과 너무 가까우면 중간점을 교체)
+    last = pts[-1]
+    if len(out) >= 2 and max(abs(a - b) for a, b in zip(last, out[-1])) < tol:
+        out[-1] = last
+    elif max(abs(a - b) for a, b in zip(last, out[-1])) >= 1e-6 or len(out) == 1:
+        out.append(last)
+    return out

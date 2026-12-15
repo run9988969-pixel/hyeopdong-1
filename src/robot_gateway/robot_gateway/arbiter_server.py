@@ -36,10 +36,16 @@ def _rec_dict(rec):
     }
 
 
+class _ArbiterHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
 def _make_handler(gateway: RobotGateway):
     class ArbiterHandler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
-        timeout = 70  # 드라이버 모션 상한(60s) < 내부 Arbiter 프록시(70s) < 외부 HMI/Client(75s)
+        timeout = 10  # Keep-Alive 유휴 소켓 대기 10s (모션 완료 대기는 핸들러 내부 60s로 분리)
 
         def log_message(self, *a):
             pass
@@ -275,8 +281,7 @@ class ArbiterServer:
         self.gateway = gateway
         self.host = host
         self._stop = threading.Event()
-        self.httpd = ThreadingHTTPServer((host, int(port)), _make_handler(gateway))
-        self.httpd.daemon_threads = True
+        self.httpd = _ArbiterHTTPServer((host, int(port)), _make_handler(gateway))
         self.port = self.httpd.server_address[1]
         self._srv_thread = None
         self._wd_thread = None
@@ -364,15 +369,27 @@ def _create_ros_gateway(namespace: str, controller: str):
     )
 
     state_cli = node.create_client(GetRobotState, f'{controller}/system/get_robot_state', callback_group=safety_grp)
-    pending = {'fut': None}
+    pending = {'fut': None, 'sent': 0.0}
 
     def _poll_state():
-        if pending['fut'] is not None or not state_cli.service_is_ready():
+        now = time.monotonic()
+        if pending['fut'] is not None:
+            if state_cli.service_is_ready() and (now - pending['sent']) < 10.0:
+                return
+            try:
+                state_cli.remove_pending_request(pending['fut'])
+            except Exception:
+                pass
+            pending['fut'] = None
+        if not state_cli.service_is_ready():
             return
         fut = state_cli.call_async(GetRobotState.Request())
         pending['fut'] = fut
+        pending['sent'] = now
 
         def _done(f):
+            if pending['fut'] is not f:
+                return
             pending['fut'] = None
             try:
                 res = f.result()

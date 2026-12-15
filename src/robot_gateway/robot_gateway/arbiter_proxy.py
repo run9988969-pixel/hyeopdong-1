@@ -30,10 +30,12 @@ def _to_record(d) -> Optional[LeaseRecord]:
 class ArbiterClient:
     """127.0.0.1:8608 내부 Arbiter HTTP 호출기."""
 
-    def __init__(self, base_url: str = 'http://127.0.0.1:8608', motion_timeout: float = 70.0, ctrl_timeout: float = 5.0):
+    def __init__(self, base_url: str = 'http://127.0.0.1:8608', motion_timeout: float = 70.0,
+                 ctrl_timeout: float = 5.0, jog_timeout: float = 1.0):
         self.base_url = str(base_url).rstrip('/')
         self.motion_timeout = float(motion_timeout)
         self.ctrl_timeout = float(ctrl_timeout)
+        self.jog_timeout = float(jog_timeout)
 
     def request(self, method: str, path: str, body=None, timeout: Optional[float] = None) -> Tuple[int, dict]:
         url = self.base_url + path
@@ -131,9 +133,9 @@ class RemoteGatewayProxy:
         self._cli = ArbiterClient(base_url=base_url)
         self.leases = RemoteLeaseProxy(self._cli)
 
-    def _cmd(self, action: str, body: dict, *, motion: bool = False) -> CommandResult:
-        timeout = self._cli.motion_timeout if motion else self._cli.ctrl_timeout
-        code, data = self._cli.request('POST', f'/command/{action}', body, timeout=timeout)
+    def _cmd(self, action: str, body: dict, *, motion: bool = False, timeout: Optional[float] = None) -> CommandResult:
+        t_out = timeout if timeout is not None else (self._cli.motion_timeout if motion else self._cli.ctrl_timeout)
+        code, data = self._cli.request('POST', f'/command/{action}', body, timeout=t_out)
         if code != 200:
             return CommandResult(False, str(data.get('error') or f'Arbiter 오류 ({code})'))
         return CommandResult(bool(data.get('ok')), str(data.get('message') or ''), dict(data.get('data') or {}))
@@ -214,7 +216,7 @@ class RemoteGatewayProxy:
         return self._cmd('jog_hold', {
             'owner': owner, 'axis': axis, 'ref': ref, 'speed_pct': speed_pct,
             'deadman_pressed': bool(deadman_pressed), 'seq': seq, 'session_key': session_key,
-        })
+        }, timeout=self._cli.jog_timeout)
 
     def retract_z(self, owner='hmi', dz=50.0, vel=30.0) -> CommandResult:
         return self._cmd('retract_z', {'owner': owner, 'dz': dz, 'vel': vel}, motion=True)

@@ -240,3 +240,54 @@ def test_check_joint_path_limits_step_and_start_tolerance():
     assert gw.acquire_auto_lease(owner='planner').ok is True
     assert gw.follow_joint_path(owner='planner', path_deg=[cur]).ok is False
     assert gw.follow_joint_path(owner='planner', path_deg=ok_path, vel=100.0, acc=200.0).ok is True
+
+
+def test_sanitize_joint_path_min_step_and_estop_order_and_board_transform():
+    from robot_gateway import sanitize_joint_path
+    from robot_gateway.board_transform import compute_board_transform
+
+    # 1) 최소 경유점 간격 필터(< 0.5° 중간 중복점 제거, 시작·마지막 목표점 보존)
+    raw_path = [
+        [0.0, 0.0, 90.0, 0.0, 90.0, 0.0],
+        [0.1, 0.0, 90.0, 0.0, 90.0, 0.0],   # < 0.5° 제거
+        [5.0, 0.0, 90.0, 0.0, 90.0, 0.0],
+        [5.2, 0.0, 90.0, 0.0, 90.0, 0.0],   # < 0.5° 제거
+        [10.0, 0.0, 90.0, 0.0, 90.0, 0.0],
+    ]
+    cleaned = sanitize_joint_path(raw_path)
+    assert len(cleaned) == 3
+    assert cleaned[0] == raw_path[0] and cleaned[-1] == raw_path[-1]
+
+    # 2) E-STOP 시 MoveStop(backend.estop)이 release_force보다 반드시 먼저 호출되어야 함!
+    order = []
+
+    class OrderBackend(FaultInjectableMockBackend):
+        def estop(self):
+            order.append('move_stop')
+            return super().estop()
+
+        def force_control(self, enable=True, **kw):
+            if not enable:
+                order.append('release_force')
+            return super().force_control(enable=enable, **kw)
+
+    be = OrderBackend()
+    gw = RobotGateway(be)
+    assert gw.acquire_auto_lease(owner='fsm').ok is True
+    assert gw.force_control(owner='fsm', enable=True, f_target=[0, 0, -10, 0, 0, 0], f_dir=[0, 0, 1, 0, 0, 0]).ok is True
+    assert gw.estop(owner='hmi').ok is True
+    assert order == ['move_stop', 'release_force']
+
+    # 3) Gram-Schmidt 4x4 보드 변환: 실측 3점(12/14) 오른손 법칙(+Z 상향) · plate_top_z_mm=-9.95 적용 · 0.5° 기울기 반영
+    tf = compute_board_transform(
+        [301.1, -179.0, 40.0],
+        [652.0, -179.0, 43.0],   # +X 방향 약 0.5° 상향 기울기
+        [301.1, 172.0, 40.0],
+        plate_top_z_mm=-9.95,
+    )
+    assert abs(tf.det() - 1.0) < 1e-6
+    assert tf.z_axis[2] > 0.99
+    bx, by, bz = tf.board_to_base_mm(0.0, 0.0, 0.0)
+    assert abs(bz - (40.0 - 9.95)) < 0.05
+    _, _, bz_far = tf.board_to_base_mm(350.9, 0.0, 19.0)
+    assert bz_far > (40.0 - 9.95 + 19.0 + 2.5)  # 0.5° 기울기로 끝단 Z +3 mm 반영 확인
