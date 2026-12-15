@@ -96,3 +96,7 @@ class MockBackend(RobotBackend):
         self.paths.append([list(q) for q in path_deg])
         self.joints = list(path_deg[-1])
         return CommandResult(True, f'관절 경로 {len(path_deg)}점 실행 완료 (Mock, {vel:.0f} deg/s)')
+
+    def move_line(self, pose, vel=50.0, acc=100.0) -> CommandResult:
+        self.pose = [round(float(v), 3) for v in pose]
+        return CommandResult(True, f'직선 이동 완료 (Mock → {self.pose[:3]})', data={'pose': list(self.pose)})

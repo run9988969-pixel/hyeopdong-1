@@ -317,7 +317,33 @@ class RobotGateway:
         act = str(action).strip().lower()
         if act not in ('open', 'close'):
             return self._record(owner, 'gripper', CommandResult(False, f'지원하지 않는 그리퍼 명령: {action}'))
-        return self._run_serialized(owner, f'gripper:{act}', lambda: self.backend.gripper(act))
+        # AUTO 권한 소유자는 자동 공정 중에도 그리퍼를 쓸 수 있다 (다른 owner·HMI 는 여전히 차단)
+        with self._state_lock:
+            is_auto_owner = self._op_mode == 'auto' and self._auto_owner == owner
+        return self._run_serialized(owner, f'gripper:{act}', lambda: self.backend.gripper(act),
+                                    allow_when_auto=is_auto_owner)
+
+    def move_line(self, owner='fsm', pose=(), vel=50.0, acc=100.0) -> CommandResult:
+        """자동 공정용 절대 직선 이동 (베이스 좌표 posx [mm, deg]). AUTO 권한 소유자만, E-STOP 잠금 중 거부."""
+        import math
+        ok, reason = self.check_auto_ok(owner)
+        if not ok:
+            return self._record(owner, 'move_line', CommandResult(False, f'직선 이동 거부: {reason}', data={'locked': True}))
+        try:
+            p = [float(v) for v in pose]
+        except (TypeError, ValueError):
+            p = []
+        if len(p) != 6 or not all(math.isfinite(v) for v in p):
+            return self._record(owner, 'move_line', CommandResult(False, '직선 이동 거부: 좌표는 숫자 6개(X,Y,Z,A,B,C)여야 합니다'))
+        vel = max(MIN_VEL_MM_S, min(MAX_VEL_MM_S, float(vel)))
+        acc = max(10.0, min(2 * MAX_VEL_MM_S, float(acc)))
+
+        def run():
+            ok2, reason2 = self.check_auto_ok(owner)
+            if not ok2:
+                return CommandResult(False, f'직선 이동 거부: {reason2}', data={'locked': True})
+            return self.backend.move_line(p, vel=vel, acc=acc)
+        return self._run_serialized(owner, 'move_line', run, allow_when_auto=True)
 
 
 def check_joint_path(path_deg):

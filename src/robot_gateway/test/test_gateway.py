@@ -307,3 +307,20 @@ def test_follow_joint_path_needs_auto_lease_and_respects_estop():
 
     # AUTO 중에는 HMI 수동 조그가 막힘 (문서의 AUTO/MANUAL 중재)
     assert gw.step_jog(owner='hmi', dx=5.0).ok is False
+
+
+def test_auto_owner_can_use_gripper_and_move_line_others_cannot():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+    pose = [400.0, 0.0, 200.0, 0.0, 180.0, 0.0]
+    assert gw.move_line(owner='fsm', pose=pose).ok is False               # 권한 없음
+    assert gw.acquire_auto_lease(owner='fsm').ok is True
+    assert gw.gripper(owner='fsm', action='close').ok is True             # 소유자는 AUTO 중 그리퍼 가능
+    assert gw.gripper(owner='hmi', action='open').ok is False             # HMI 는 여전히 차단
+    assert gw.move_line(owner='fsm', pose=pose).ok is True
+    assert backend.pose == pose
+    assert gw.move_line(owner='fsm', pose=pose[:5]).ok is False           # 형식 오류
+    assert gw.move_line(owner='hmi', pose=pose).ok is False               # 다른 owner
+    gw.estop(owner='hmi')
+    assert gw.move_line(owner='fsm', pose=pose).ok is False               # E-STOP 잠금
+    assert gw.gripper(owner='fsm', action='open').ok is False

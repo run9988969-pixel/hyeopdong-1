@@ -75,6 +75,10 @@ class RobotBackend(ABC):
         """현재 관절각 [deg] 6개. 읽을 수 없으면 None (경로 실행 전 출발점 확인에 씀)."""
         return None
 
+    def move_line(self, pose, vel=50.0, acc=100.0) -> CommandResult:
+        """베이스 좌표계 절대 직선 이동 (posx [mm, deg]). 검사는 RobotGateway 가 먼저 한다."""
+        return CommandResult(False, f'{self.name} 백엔드는 절대 직선 이동을 지원하지 않습니다')
+
     def move_joint_path(self, path_deg, vel=20.0, acc=40.0) -> CommandResult:
         """관절 경유점 목록(각 6개, deg)을 스플라인으로 따라간다. 검사는 RobotGateway 가 먼저 한다."""
         return CommandResult(False, f'{self.name} 백엔드는 관절 경로 실행을 지원하지 않습니다')

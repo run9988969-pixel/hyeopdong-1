@@ -191,6 +191,21 @@ class DoosanBackend(RobotBackend):
             return None
         return [float(v) for v in res.pos]
 
+    def move_line(self, pose, vel=50.0, acc=100.0) -> CommandResult:
+        srv_cls, _ = self._srvs['move_line']
+        req = srv_cls.Request()
+        req.pos = [float(v) for v in pose]
+        req.vel = [float(vel), 30.0]
+        req.acc = [float(acc), 60.0]
+        req.time = 0.0
+        req.radius = 0.0
+        req.ref = 0         # DR_BASE
+        req.mode = 0        # DR_MV_MOD_ABS
+        req.blend_type = 0
+        req.sync_type = 0   # SYNC
+        ok, msg = self._call('move_line', req, timeout=60.0)
+        return CommandResult(ok, '직선 이동 완료' if ok else f'직선 이동 실패: {msg}')
+
     def move_joint_path(self, path_deg, vel=20.0, acc=40.0) -> CommandResult:
         from std_msgs.msg import Float64MultiArray
         srv_cls, _ = self._srvs['move_spline_joint']

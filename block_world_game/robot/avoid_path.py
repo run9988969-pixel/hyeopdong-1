@@ -5,7 +5,8 @@ robot/avoid_run.py 가 이 파일을 '계획 전용 하위 프로세스'로 띄�
   - 로봇 bringup 과 섞이지 않게 별도 ROS 도메인(187)·localhost 로만 move_group 을 띄움 (run_plan.sh 와 같은 방식)
   - 표준입력으로 JSON 한 줄 요청 → 표준출력으로 JSON 한 줄 응답
 
-요청 {"q_start_deg": [6], "task": 놓을 블록, "placed": [이미 놓인 블록...], "held": true}
+요청 {"q_start_deg": [6], "task": 놓을 블록, "placed": [이미 놓인 블록...], "held": true, "goal_lane": null}
+  goal_lane = {"posx": 레인 posx, "dz": mm} 이면 레인 위로 (돌아가는 길) 계획
 응답 {"ok": true, "path_deg": [[6]...], "info": {...}}  /  {"ok": false, "error": "..."}
 
 장면: 판 + 이미 놓인 블록(사방·위로 margin mm 부풀림) + 손에 든 블록과 손가락(link_6 에 붙임).
@@ -125,9 +126,14 @@ class AvoidServer:
         ok, pairs = self.pl.valid(q0)
         if not ok:
             return {'ok': False, 'error': f'출발 자세가 장면과 충돌 {pairs[:3]} (놓인 블록에 너무 가깝거나 장면이 실제와 다름)'}
-        q_goal = self.kin.ik(self.kin.user_pose(X, Y, t['approach_z'], C), q0)
+        gl = req.get('goal_lane')
+        if gl:      # 레인 위로 돌아가기 (베이스 posx 를 수직으로 세운 자세 + dz)
+            goal = self.kin.lane_pose(gl['posx'], gl.get('dz', 0.0))
+        else:       # 놓을 자리 위 접근점 (사용자 좌표계)
+            goal = self.kin.user_pose(X, Y, t['approach_z'], C)
+        q_goal = self.kin.ik(goal, q0)
         if q_goal is None:
-            return {'ok': False, 'error': '접근점 역기구학 실패 (도달 범위 밖?)'}
+            return {'ok': False, 'error': '목표 자세 역기구학 실패 (도달 범위 밖?)'}
         ok, pairs = self.pl.valid(q_goal)
         if not ok:
             return {'ok': False, 'error': f'접근점이 충돌 {pairs[:3]} (margin {self.margin} mm 로는 들어갈 자리가 없음)'}
@@ -206,9 +212,10 @@ class AvoidPlannerProcess:
             raise RuntimeError('계획 서버가 종료됨')
         return json.loads(line)
 
-    def plan(self, q_start_deg, task, placed, held=True, timeout=90.0):
-        self.p.stdin.write(json.dumps({'q_start_deg': list(q_start_deg), 'task': task,
-                                       'placed': placed, 'held': held}) + '\n')
+    def plan(self, q_start_deg, task, placed, held=True, timeout=90.0, goal_lane=None):
+        """goal_lane={'posx': 레인 posx, 'dz': mm} 이면 접근점 대신 레인 위로 계획."""
+        self.p.stdin.write(json.dumps({'q_start_deg': list(q_start_deg), 'task': task, 'placed': placed,
+                                       'held': held, 'goal_lane': goal_lane}) + '\n')
         self.p.stdin.flush()
         return self._read(timeout)
 

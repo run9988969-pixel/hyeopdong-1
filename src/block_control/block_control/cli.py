@@ -6,6 +6,8 @@
   python3 src/block_control/block_control/cli.py run_plan --plan block_world_game/examples/sample-house.json --mock --mock-fail pick:3:refill
   # 운반만 실제 MoveIt 계획 (로봇 없이)
   python3 src/block_control/block_control/cli.py run_plan --plan block_world_game/examples/sample-house.json --sim --upto 6
+  # 가상 로봇 (두산 에뮬레이터 + RViz 블록): 터미널 1) bash src/block_control/sim/start_virtual.sh
+  #   터미널 2) source src/block_control/sim/env.sh && python3 src/block_control/block_control/cli.py run_plan --plan ... --virtual
   # 단일 스킬 (실로봇: 운반만 구현됨, 'start' 입력해야 움직임)
   python3 src/block_control/block_control/cli.py test_skill --skill transport --plan 작품.json --order 6 --station config/station.yaml --empty
 
@@ -76,6 +78,36 @@ def printer(path):
     return on_progress
 
 
+def run_virtual(a, cfg, cfg_path, tasks):
+    """가상 로봇에서 집기→운반→놓기 전체를 게이트웨이로 실행하고 RViz 에 블록을 보여준다."""
+    import time
+    import avoid_run
+    from block_control.sim_world import BlockWorld, KinematicSkills, make_kin, setup_sim_tcp, sim_guard
+    err = sim_guard()
+    if err:
+        sys.exit(f'--virtual 은 시뮬레이션 전용: {err}')
+    rb = avoid_run.RealRobot()                       # 에뮬레이터의 dsr_controller2 (같은 DoosanBackend)
+    try:
+        if rb.backend.current_joints() is None:
+            sys.exit('가상 로봇 응답 없음 → bash src/block_control/sim/start_virtual.sh 먼저')
+        print('가상 TCP 설정:', 'OK' if setup_sim_tcp(rb.node, cfg) else '실패')
+        print(rb.gw.move_home(owner='sim', vel_j=40).message)
+        world = BlockWorld(rb.node, cfg, make_kin(cfg))
+        time.sleep(0.5)
+        skills = KinematicSkills(cfg, cfg_path, world, vel_joint=a.vel)
+        if a.cmd == 'run_plan':
+            runner = SkillRunner(rb.gw, skills, tasks, order_id=Path(a.plan).stem, on_progress=printer(a.progress))
+            state = runner.run(start=a.start, upto=a.upto)
+            print('블록 표시는 계속 보입니다. 끝내려면 Ctrl+C')
+            while True:
+                time.sleep(1)
+        sys.exit('가상 모드는 run_plan 만 지원')
+    except KeyboardInterrupt:
+        pass
+    finally:
+        rb.close()
+
+
 def main():
     ap = argparse.ArgumentParser(description='SkillRunner / Mini FSM 단위테스트 (임시)')
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -86,6 +118,8 @@ def main():
         s.add_argument('--station', help='웹 HMI 티칭 좌표 config/station.yaml')
         s.add_argument('--mock', action='store_true', help='로봇 없이 (Mock 게이트웨이 + MockSkills)')
         s.add_argument('--sim', action='store_true', help='로봇 없이, 운반만 실제 MoveIt 계획 (Mock 게이트웨이)')
+        s.add_argument('--virtual', action='store_true',
+                       help='두산 에뮬레이터 가상 로봇 + RViz 블록 (sim/start_virtual.sh 먼저, sim/env.sh source)')
         s.add_argument('--progress', help='AssemblyProgress JSON lines 저장 파일')
         s.add_argument('--empty', action='store_true', help='실로봇 운반 시 손에 블록 없음')
         s.add_argument('--vel', type=float, default=15.0, help='실로봇 운반 관절 속도 deg/s')
@@ -101,6 +135,8 @@ def main():
 
     cfg, cfg_path, tasks = load(a)
     a.mock = a.mock or a.sim
+    if a.virtual:
+        return run_virtual(a, cfg, cfg_path, tasks)
     if not a.mock and input("실제 로봇이 움직일 수 있습니다. 시작하려면 'start' 입력: ").strip() != 'start':
         sys.exit('취소')
     rb = make_robot(a)
