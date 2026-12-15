@@ -35,7 +35,8 @@ class ErrorLogWriter:
 
     def write(self, level: int, group: int, code: int,
               msg1: str = '', msg2: str = '', msg3: str = '',
-              packml_state: str | None = None, dsr_state: int | None = None) -> bool:
+              packml_state: str | None = None, dsr_state: int | None = None,
+              q_deg: list[float] | None = None) -> bool:
         entry = {
             'ts': datetime.now().astimezone().isoformat(timespec='milliseconds'),
             'unix_s': round(time.time(), 3),
@@ -48,6 +49,7 @@ class ErrorLogWriter:
             'msg3': str(msg3 or ''),
             'packml_state': packml_state,
             'dsr_state': dsr_state,
+            'q_deg': [round(float(v), 2) for v in q_deg] if q_deg is not None else None,
         }
         line = json.dumps(entry, ensure_ascii=False) + '\n'
         try:
@@ -406,6 +408,7 @@ def _create_ros_gateway(namespace: str, controller: str, error_logger: ErrorLogW
                 msg1=m.msg1, msg2=m.msg2, msg3=m.msg3,
                 packml_state=st.get('packml_state'),
                 dsr_state=st.get('dsr_state'),
+                q_deg=_read_q(),
             )
 
     node.create_subscription(JointState, 'joint_states', _on_joints, 10, callback_group=io_grp)

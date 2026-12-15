@@ -169,6 +169,7 @@ def test_error_log_writer_persists_jsonl_entries(tmp_path):
         level=3, group=4, code=1017,
         msg1='1', msg2='0x7307', msg3='',
         packml_state='ABORTED', dsr_state=None,
+        q_deg=[26.456, 21.15, 71.46, 0.12, 87.4, -63.42],
     )
     ok2 = writer.write(
         level=2, group=2, code=3205,
@@ -183,5 +184,6 @@ def test_error_log_writer_persists_jsonl_entries(tmp_path):
     assert e1['ns'] == 'dsr01' and e1['level'] == 3 and e1['group'] == 4 and e1['code'] == 1017
     assert e1['msg1'] == '1' and e1['msg2'] == '0x7307' and e1['packml_state'] == 'ABORTED'
     assert e1['dsr_state'] is None and 'ts' in e1 and 'unix_s' in e1
+    assert e1['q_deg'] == [26.46, 21.15, 71.46, 0.12, 87.4, -63.42]
     e2 = json.loads(lines[1])
-    assert e2['code'] == 3205 and e2['dsr_state'] == 1
+    assert e2['code'] == 3205 and e2['dsr_state'] == 1 and e2['q_deg'] is None
