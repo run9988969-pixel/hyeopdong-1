@@ -10,12 +10,15 @@ def test_gateway_mock_operations_and_audit():
     events = []
     gw = RobotGateway(backend, on_event=lambda lv, msg: events.append((lv, msg)))
 
-    # 스텝 조그 정상 + 한계 초과 차단
+    # 스텝 조그 정상(Base/TCP) + 한계 초과·잘못된 좌표계 차단
     r = gw.step_jog(owner='jsb', dx=5.0, dy=-10.0, dz=2.0, drz=5.0, vel=30.0)
-    assert r.ok is True
+    assert r.ok is True and r.data.get('coord_ref') == 'base'
     assert backend.pose[0] == 372.3
-    assert gw.step_jog(owner='jsb', dx=100.0).ok is False  # > 50mm 거부
-    assert gw.step_jog(owner='jsb', drz=45.0).ok is False  # > 30deg 거부
+    r_tcp = gw.step_jog(owner='jsb', dz=10.0, vel=25.0, coord_ref='tool')
+    assert r_tcp.ok is True and r_tcp.data.get('coord_ref') == 'tool'
+    assert gw.step_jog(owner='jsb', dx=5.0, coord_ref='world').ok is False
+    assert gw.step_jog(owner='jsb', dx=150.0).ok is False  # > 100mm 거부
+    assert gw.step_jog(owner='jsb', drz=60.0).ok is False  # > 45deg 거부
     assert gw.step_jog(owner='jsb').ok is False            # 0 이동 거부
 
     # 수직 후퇴 + 안전 홈 복귀 + 그리퍼 + 안전정지 리셋
@@ -50,7 +53,7 @@ def test_gateway_estop_bypasses_motion_lock():
         def reset_safety(self, robot_state=None) -> CommandResult:
             return CommandResult(True, 'ok')
 
-        def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0) -> CommandResult:
+        def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
             started.set()
             release_move.wait(timeout=2.0)
             return CommandResult(True, 'done')
@@ -143,4 +146,118 @@ def test_base_backend_reports_unsupported():
     gw = RobotGateway(Minimal())
     assert gw.set_robot_mode(mode='manual').ok is False
     assert gw.set_speed(percent=50).ok is False
+    assert gw.servo_off().ok is False
+    assert gw.estop_latched is True  # 백엔드가 미지원이어도 서버 래치는 반드시 잠긴다
     assert gw.speed_pct is None
+
+
+def test_gateway_estop_latch_blocks_subsequent_commands_until_cleared():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # 1단계 E-STOP → 서버 래치 활성화
+    r = gw.estop(owner='op1')
+    assert r.ok is True
+    assert gw.estop_latched is True
+
+    # 래치 상태에서는 후속 모션·그리퍼·모드 전환·AUTO 권한이 모두 거부됨
+    for res in (
+        gw.step_jog(owner='op1', dx=5.0),
+        gw.retract_z(owner='op1', dz=20.0),
+        gw.move_home(owner='op1'),
+        gw.gripper(owner='op1', action='close'),
+        gw.set_robot_mode(owner='op1', mode='manual'),
+        gw.acquire_auto_lease(owner='fsm'),
+    ):
+        assert res.ok is False
+        assert res.data.get('locked') is True
+
+    # 감속(set_speed)은 잠금 중에도 사전 안전 설정으로 허용
+    assert gw.set_speed(owner='op1', percent=15).ok is True
+
+    # 명시적 해제 후 정상 재개
+    assert gw.clear_estop(owner='op1').ok is True
+    assert gw.estop_latched is False
+    assert gw.step_jog(owner='op1', dx=5.0).ok is True
+
+
+def test_gateway_servo_off_ss1_and_reset_safety_recovery():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # 2단계 서보 차단(SS1) → 백엔드 서보 OFF + 서버 래치 잠금
+    r = gw.servo_off(owner='admin')
+    assert r.ok is True
+    assert backend.servo_powered is False
+    assert gw.estop_latched is True
+    assert gw.step_jog(owner='admin', dx=5.0).ok is False
+
+    # 안전정지·서보 리셋은 래치 중에도 허용되며, 성공 시 래치도 함께 해제
+    r_reset = gw.reset_safety(owner='admin', robot_state=3)
+    assert r_reset.ok is True
+    assert backend.servo_powered is True
+    assert gw.estop_latched is False
+    assert gw.step_jog(owner='admin', dx=5.0).ok is True
+
+
+def test_gateway_auto_lease_mediation_and_estop_revocation():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # AUTO 권한 획득 → 수동 조그/그리퍼 차단, 체크포인트 통과
+    assert gw.acquire_auto_lease(owner='block_fsm').ok is True
+    assert gw.op_mode == 'auto'
+    assert gw.check_auto_ok('block_fsm')[0] is True
+    assert gw.check_auto_ok('other_fsm')[0] is False
+    assert gw.acquire_auto_lease(owner='other_fsm').ok is False
+
+    jog_res = gw.step_jog(owner='hmi', dx=5.0)
+    assert jog_res.ok is False and jog_res.data.get('locked') is True
+
+    # E-STOP 발동 → AUTO 권한 즉시 회수 + 체크포인트 즉시 실패
+    assert gw.estop(owner='hmi').ok is True
+    assert gw.op_mode == 'manual'
+    assert gw.estop_latched is True
+    ok, reason = gw.check_auto_ok('block_fsm')
+    assert ok is False and '비상정지' in reason
+
+    # 해제 후 다시 수동/AUTO 정상 전환 가능
+    assert gw.clear_estop(owner='hmi').ok is True
+    assert gw.step_jog(owner='hmi', dx=5.0).ok is True
+    assert gw.acquire_auto_lease(owner='block_fsm').ok is True
+    assert gw.release_auto_lease(owner='block_fsm').ok is True
+    assert gw.op_mode == 'manual'
+
+
+def test_gateway_generic_primitives_and_moveit_path():
+    backend = MockBackend()
+    gw = RobotGateway(backend)
+
+    # AUTO 권한 없이는 caller='auto' 거부
+    assert gw.move_line(owner='fsm', pos=[300, 0, 200, 0, 180, 0]).ok is False
+    assert gw.acquire_auto_lease(owner='fsm').ok is True
+
+    # move_line (Base / User 좌표계 + 잘못된 user_coord_id 차단)
+    r = gw.move_line(owner='fsm', pos=[300, 10, 150, 0, 180, 0], coord_ref='base', mode='abs')
+    assert r.ok is True and backend.pose[0] == 300.0
+    r_u = gw.move_line(owner='fsm', pos=[15.95, 31.9, 28.5, 0, 180, 0], coord_ref='user', user_coord_id=101)
+    assert r_u.ok is True and r_u.data['user_coord_id'] == 101
+    assert gw.move_line(owner='fsm', pos=[0]*6, coord_ref='user', user_coord_id=99).ok is False
+
+    # move_joint + move_joint_path (MoveIt 궤적 실행 + 출발 자세 <= 2° 검증)
+    assert gw.move_joint(owner='fsm', pos_deg=[10, 0, 90, 0, 90, 0]).ok is True
+    bad_start = [[0, 0, 90, 0, 90, 0], [10, 5, 85, 0, 90, 10]]
+    assert gw.move_joint_path(owner='fsm', waypoints_deg=bad_start, vel=40.0).ok is False
+    waypoints = [[10, 0, 90, 0, 90, 0], [15, 5, 85, 0, 90, 10], [20, 10, 80, 0, 90, 20]]
+    rp = gw.move_joint_path(owner='fsm', waypoints_deg=waypoints, vel=40.0)
+    assert rp.ok is True and rp.data['waypoints'] == 3 and backend.joints == [20.0, 10.0, 80.0, 0.0, 90.0, 20.0]
+    assert gw.move_joint_path(owner='fsm', waypoints_deg=[]).ok is False
+
+    # force_control 활성 → E-STOP 발동 → force_control 해제(안전 정리는 래치 중에도 허용!)
+    assert gw.force_control(owner='fsm', enable=True, f_target=[0, 0, -10, 0, 0, 0], f_dir=[0, 0, 1, 0, 0, 0]).ok is True
+    assert backend.force_active is True
+    assert gw.gripper(owner='fsm', action='close', caller='auto').ok is True
+    assert gw.estop(owner='hmi').ok is True
+    assert gw.move_line(owner='fsm', pos=[300, 0, 200, 0, 180, 0]).ok is False  # E-STOP 차단
+    assert gw.force_control(owner='hmi', enable=False, caller='manual').ok is True  # 힘 해제는 허용
+    assert backend.force_active is False

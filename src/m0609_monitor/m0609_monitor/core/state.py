@@ -82,6 +82,7 @@ class Snapshot:
     node_events: list = field(default_factory=list)
     last_stop: object = None
     last_alarm: object = None       # Event
+    comm: dict = field(default_factory=dict)    # 통신 상태 (joint_hz, rtt_ms, loss_pct, streams 등)
     extra: dict = field(default_factory=dict)   # 추가 모듈이 넣는 값
 
     @property
@@ -119,6 +120,9 @@ class Store:
         self._last_stop = self._last_alarm = None
         self._over_force = False
         self._was_connected = False
+        self._joint_ts = deque(maxlen=60)
+        self._poll_metrics = deque(maxlen=40)   # (monotonic_t, ok, rtt_ms)
+        self._disconnects = 0
         self.extra = {}
 
     # ---- 입력 -------------------------------------------------------------
@@ -135,6 +139,7 @@ class Store:
                 if any(abs(new[n] - self._q.get(n, new[n])) > MOVING_EPS / 10 for n in ARM):
                     self._t_moved = now
                 self._t_joint = now
+                self._joint_ts.append(now)
             self._q.update(new)
 
     def on_state(self, code):
@@ -202,6 +207,13 @@ class Store:
             for t in texts:
                 self._node_events.appendleft(Event(time.strftime('%H:%M:%S'), 'node', t))
 
+    def on_poll_metric(self, ok, rtt_ms=None):
+        """드라이버 서비스 폴링 응답 지연(ms) 및 성공/실패를 기록한다."""
+        now = time.monotonic()
+        val = None if (not ok or rtt_ms is None or not np.isfinite(rtt_ms)) else max(0.0, float(rtt_ms))
+        with self._lock:
+            self._poll_metrics.append((now, bool(ok), val))
+
     def set_extra(self, key, value):
         with self._lock:
             self.extra[key] = value
@@ -228,12 +240,15 @@ class Store:
             connected = now - self._t_joint < cfg['lost_sec'] and self._t_joint > 0
             if connected != self._was_connected:
                 self._was_connected = connected
+                if not connected:
+                    self._disconnects += 1
                 self._log('info' if connected else 'err', '로봇 연결됨' if connected else '로봇 연결 끊김')
                 if not connected:       # 다시 연결됐을 때 예전 값을 믿지 않는다
                     self._system = self._state = self._tcp_offset = self._force = self._ext = None
                     self._t_state = self._t_force = self._t_ext = self._t_posx = 0.0
                     self._info.clear()
                     self._track.clear()
+                    self._joint_ts.clear()
             s = Snapshot(now=now, connected=connected, demo=self.demo, system=self._system, q=dict(self._q),
                          moving=connected and now - self._t_moved < 0.3, state=self._state, force=self._force, ext_torque=self._ext,
                          force_history=[h for h in self._hist if now - h[0] < 31], info=dict(self._info),
@@ -249,6 +264,46 @@ class Store:
             raw_posx = self._posx if self._posx is not None and now - self._t_posx < cfg['stale_sec'] else None
             posx = self._posx if now - self._t_posx < 0.5 else None
             offset, still = self._tcp_offset, now - self._t_moved > 0.5
+
+            # 통신 상태 집계 (최근 2초 joint_states 수신 주기 + 최근 40회 서비스 RTT/손실률)
+            recent_j = [t for t in self._joint_ts if now - t <= 2.0]
+            if len(recent_j) >= 2 and (recent_j[-1] - recent_j[0]) > 0.01:
+                joint_hz = (len(recent_j) - 1) / (recent_j[-1] - recent_j[0])
+            else:
+                joint_hz = 0.0
+            joint_age_ms = (now - self._t_joint) * 1000.0 if self._t_joint > 0 else None
+            polls = list(self._poll_metrics)
+            ok_rtts = [r for _, ok, r in polls if ok and r is not None]
+            loss_pct = (sum(1 for _, ok, _ in polls if not ok) / len(polls) * 100.0) if polls else 0.0
+            s.comm = {
+                'joint_hz': round(joint_hz, 1),
+                'joint_age_ms': None if joint_age_ms is None else round(joint_age_ms, 0),
+                'disconnects': self._disconnects,
+                'rtt_ms': round(ok_rtts[-1], 1) if ok_rtts else None,
+                'rtt_avg_ms': round(sum(ok_rtts) / len(ok_rtts), 1) if ok_rtts else None,
+                'loss_pct': round(loss_pct, 1),
+                'poll_count': len(polls),
+                'rtt_history': [round(r, 1) for r in ok_rtts[-30:]],
+                'streams': {
+                    'joint_states': {
+                        'status': 'ok' if connected else 'lost',
+                        'hz': round(joint_hz, 1),
+                        'age_ms': None if joint_age_ms is None else round(joint_age_ms, 0),
+                    },
+                    'robot_state': {
+                        'status': 'ok' if s.state_fresh else ('lost' if not connected else 'stale'),
+                        'age_ms': None if self._t_state <= 0 else round(s.state_age * 1000.0, 0),
+                    },
+                    'tool_force': {
+                        'status': 'ok' if s.force_fresh else ('lost' if not connected else 'stale'),
+                        'age_ms': None if self._t_force <= 0 else round(s.force_age * 1000.0, 0),
+                    },
+                    'ext_torque': {
+                        'status': 'ok' if s.ext_torque_fresh else ('lost' if not connected else 'stale'),
+                        'age_ms': None if self._t_ext <= 0 else round(s.ext_torque_age * 1000.0, 0),
+                    },
+                },
+            }
         s.fk = self.robot.fk(s.q)
         s.posx_fresh = raw_posx is not None
         if all(n in s.q for n in ARM):
@@ -265,8 +320,9 @@ class Store:
             s.posx = list(raw_posx)
         if s.tcp is not None:
             p = s.tcp[:3, 3].copy()
-            self._track.append((now, p))
-            old = next(((t, x) for t, x in self._track if now - t < 0.25), None)
+            with self._lock:
+                self._track.append((now, p))
+                old = next(((t, x) for t, x in self._track if now - t < 0.25), None)
             if old and now - old[0] > 0.05 and s.moving:
                 s.speed = float(np.linalg.norm(p - old[1]) / (now - old[0]) * 1000)
         return s

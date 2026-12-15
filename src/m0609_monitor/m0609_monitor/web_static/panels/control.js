@@ -1,7 +1,7 @@
 // 웹 HMI 쓰기 채널(ControlClient): 우선순위 제어권(seq 동기화), PIN/역할 모달, E-STOP 관리.
 const $ = id => document.getElementById(id);
 
-export function initControl({ onStatusChange, onEstop, onNote }) {
+export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) {
   let token = sessionStorage.getItem('m0609_ctrl_token') || '';
   let me = {
     control_enabled: false, has_control: false, is_local: false,
@@ -116,9 +116,14 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
     errEl.textContent = '';
   }
 
+  let downOnBackdrop = false;
   roleSel.onchange = updateForceVisibility;
   cancelBtn.onclick = closeModal;
-  modal.onclick = e => { if (e.target === modal) closeModal(); };
+  modal.onmousedown = e => { downOnBackdrop = (e.target === modal); };
+  modal.onclick = e => {
+    if (downOnBackdrop && e.target === modal) closeModal();
+    downOnBackdrop = false;
+  };
 
   form.onsubmit = async e => {
     e.preventDefault();
@@ -146,6 +151,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
       }
       token = data.token;
       sessionStorage.setItem('m0609_ctrl_token', token);
+      onTokenChange?.(token);
       me.control_enabled = true;
       me.has_control = true;
       me.owner = data.owner;
@@ -169,6 +175,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
       if (!me.has_control && token) {
         token = '';
         sessionStorage.removeItem('m0609_ctrl_token');
+        onTokenChange?.('');
       }
       serverOwner = me.owner;
       serverRole = me.role;
@@ -189,6 +196,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
     }
     token = '';
     sessionStorage.removeItem('m0609_ctrl_token');
+    onTokenChange?.('');
     me.has_control = false;
     me.role = null;
     serverOwner = null;
@@ -242,6 +250,7 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
       me.role = null;
       token = '';
       sessionStorage.removeItem('m0609_ctrl_token');
+      onTokenChange?.('');
       onNote?.(serverOwner ? `제어권이 ${serverOwner}(으)로 회수되었습니다` : '제어권이 만료/해제되었습니다', true);
     }
     if (prevEnabled !== me.control_enabled || prevOwner !== serverOwner || prevHas !== me.has_control) {
@@ -249,5 +258,20 @@ export function initControl({ onStatusChange, onEstop, onNote }) {
     }
   }
 
-  return { refreshMe, update, headers, hasControl };
+  // 브라우저 창이 열려 있는 동안 60초마다 Heartbeat로 제어권 자동 연장 (창을 닫으면 5분 후 자동 반납)
+  async function sendHeartbeat() {
+    if (!hasControl() || !token) return;
+    try {
+      const r = await fetch('/api/control/heartbeat', { method: 'POST', headers: headers() });
+      if (r.status === 403) await refreshMe();
+    } catch {
+      // 일시적 통신 끊김은 다음 주기에 재시도
+    }
+  }
+  setInterval(sendHeartbeat, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') sendHeartbeat();
+  });
+
+  return { refreshMe, update, headers, hasControl, getToken: () => token };
 }

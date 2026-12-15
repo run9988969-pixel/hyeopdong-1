@@ -75,6 +75,32 @@ def test_station_yaml_roundtrip_4point_and_many_lanes(tmp_path):
     assert loaded['lanes'][17]['id'] == 'lane_18'
 
 
+def test_station_yaml_v2_generalized_points_and_adaptive_frame(tmp_path):
+    p = tmp_path / 'config' / 'station_v2.yaml'
+    payload = {
+        'version': 2,
+        'board_frame': {'mode': 'controller_user', 'user_coord_id': 102},
+        'points': [
+            {'id': 'p00_00', 'group': 'board_ref', 'pose': [247.0, -190.0, 12.5, 140.0, 180.0, 170.0],
+             'meta': {'grid_r': 0, 'grid_c': 0}, 'note': '그리드 원점'},
+            {'id': 'safe_hover', 'group': 'safe', 'pose': [350.0, 0.0, 260.0, 0.0, 180.0, 0.0],
+             'meta': {'clearance_mm': 80}, 'note': '안전 경유점'},
+            {'id': 'lane_slope_red', 'group': 'feeder', 'pose': [310.0, 180.0, 45.0, 140.0, 180.0, 170.0],
+             'meta': {'block_type': 'slope', 'color': 'red', 'top_z_range': [8.0, 30.0]}, 'note': '지붕 레인'},
+        ],
+    }
+    saved = save_station(str(p), payload, tcp_name='GripperDA_v2')
+    loaded = load_station(saved)
+    assert loaded['version'] == 2
+    assert loaded['board_frame']['mode'] == 'controller_user'
+    assert loaded['board_frame']['user_coord_id'] == 102
+    ids = [pt['id'] for pt in loaded['points']]
+    assert ids == ['p00_00', 'safe_hover', 'lane_slope_red']
+    assert loaded['points'][0]['meta'] == {'grid_r': 0, 'grid_c': 0}
+    assert loaded['points'][1]['group'] == 'safe'
+    assert loaded['lanes'][0]['block_type'] == 'slope'
+
+
 def test_round_and_format_pose():
     assert format_pose(None) == '미설정'
     assert round_pose([1, 2, 3, 4, 5, 6]) == [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
