@@ -257,8 +257,13 @@ function refreshValues(s) {
     text('ratio', `${(r.ratio * 100).toFixed(0)}%`);
     text('dist', `팔을 편 정도, 어깨–손목 ${(r.distance * 1000).toFixed(0)} / ${(model.r_max * 1000).toFixed(0)} mm`);
     DIRS.forEach((d, i) => {
-      const [m, floor] = r.margins[d], mm = m * 1000, low = mm < model.warn_margin;
-      reachRows[i](m / 0.6, (low ? '▲ ' : '') + (mm > 600 ? '600 mm 이상' : `${mm.toFixed(0)} mm${floor ? ' 바닥' : ''}`), low ? C.low : C.blue);
+      // 막대 = 한계에 가까운 정도 (남은 거리 600 mm 이상이면 비어 있고, 한계에 닿으면 꽉 참)
+      // 색: 남은 거리 < 경고 기준(warn_margin) 빨강, < 경고 기준 2배 노랑, 그 밖 파랑
+      const [m, floor] = r.margins[d], mm = m * 1000;
+      const red = mm < model.warn_margin, yellow = !red && mm < model.warn_margin * 2;
+      const fill = 1 - Math.min(1, m / 0.6);
+      reachRows[i](fill, (red ? '■ ' : yellow ? '▲ ' : '') + (mm > 600 ? '600 mm 이상' : `${mm.toFixed(0)} mm${floor ? ' 바닥' : ''}`),
+        red ? C.stop : yellow ? C.warn : C.blue);
     });
   }
 
