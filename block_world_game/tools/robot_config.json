@@ -118,13 +118,13 @@
       "pick": [
         687.83,
         107.91,
-        42.25,
+        55.64,
         178.6,
         -179.06,
         118.74
       ],
       "capacity": null,
-      "pick_note": "taught 2026-12-14 (corrected), DR_BASE posx; grasp depth unconfirmed"
+      "pick_note": "Z 2026-12-15 measured: lane press contact 73.64 → grip 55.64 (was 42.25). DR_BASE posx"
     },
     "slope/blue": {
       "lane": 8,

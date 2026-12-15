@@ -61,10 +61,13 @@ LANE_Z_TOL = 10.0                      # 레인 블록 윗면이 예상과 이�
 TOUCH_PUSH, TOUCH_TH = 15.0, 10.0      # 판 높이 측정
 PRESS_STEPS = [20.0, 25.0, 30.0, 35.0] # 끼우기 (pick_place 와 같음)
 PRESS_HOLD = 1.0
+ROOF_GRIP_PRESS = 30.0   # 12/15 20→30. 지붕: 흔들어 놓은 뒤 잡은 채로 누르는 힘 (N). 한쪽만 누르면 낮은 쪽이 덜 꽂혀서 가운데로 누름. --roof-press 로 바꿈
 TOL_UP, TOL_DOWN = 1.0, 4.0            # 끼운 높이 허용 (목표보다 높으면 덜 들어감)
 TIMEOUT = 10.0
-LANE_TIMEOUT = 15.0                    # 레인 누르기 제한 시간 (8 N 은 느리게 내려감)
-LANE_FORCE_START = 10.0                # 예상 접촉 높이 + 이만큼까지는 movel, 그 아래만 힘 제어
+LANE_TIMEOUT = 30.0                    # 레인 누르기 제한 시간 (8 N 은 느리게 내려감). 12/15 15→30 (시작 높이 30 mm 로 늘려서)
+FZ_BIAS_MAX = 10.0                     # 닿기 전 외력이 이보다 크면 측정 중단 (추정 오차가 너무 큼)
+MIN_TRAVEL = 1.0                       # 힘 제어로 이만큼도 안 내려가고 접촉이면 오검출로 봄 (레인·판 터치만, 12/15)
+LANE_FORCE_START = 30.0                # 예상 접촉 높이 + 이만큼까지는 movel, 그 아래만 힘 제어. 12/15 10→30 (지붕 레인 movel 충돌)
 
 WIGGLE_AMP = [1.5, 1.5, 0.0, 0.0, 0.0, 2.0]
 WIGGLE_PERIOD = [1.0, 1.4, 1.0, 1.0, 1.0, 1.2]
@@ -112,12 +115,15 @@ class DryRobot:
     def release(self):
         self.log('그리퍼 열기')
 
-    def force_down(self, frame, push, th, hold=0.0, label='', timeout=TIMEOUT):
-        self.log(f'힘 제어로 내려가기 {push} N (멈춤 {th} N) {label} → 접촉 높이 측정')
+    def force_down(self, frame, push, th, hold=0.0, label='', timeout=TIMEOUT, min_travel=None):
+        chk = (f', 직전 외력만큼 목표·멈춤 힘을 올림, {min_travel} mm 미만 이동이면 오검출로 재시도'
+               if min_travel else '')
+        self.log(f'힘 제어로 내려가기 {push} N (멈춤 {th} N) {label} → 접촉 높이 측정{chk}')
         return None
 
-    def wiggle_place(self, z_ok):
-        self.log(f'흔들며 내려놓기 (사용자 z ≤ {z_ok:.2f} 이면 맞물림)')
+    def wiggle_place(self, z_ok, push=20.0, amp=None, timeout=None):
+        a = amp or WIGGLE_AMP
+        self.log(f'흔들며 내려놓기 {push:g} N, ±{a[0]:g} mm ±{a[5]:g}° (사용자 z ≤ {z_ok:.2f} 이면 맞물림)')
         return True
 
     def cur_z(self, frame):
@@ -160,6 +166,8 @@ class DsrRobot:
         return self.D.DR_BASE if frame == 'base' else self.USER
 
     def move(self, p, frame, v, label=''):
+        if label:   # 실물에서도 어느 동작에서 멈췄는지 알 수 있게
+            self.log(f"→ {label} ({frame} z={p[2]:.2f})")
         self.D.movel(self.posx(*p), v=v, a=v, ref=self.ref(frame))
 
     def _io(self, ch):
@@ -187,7 +195,35 @@ class DsrRobot:
         pos, _ = self.D.get_current_posx(ref=self.ref(frame))
         return pos[2]
 
-    def force_down(self, frame, push, th, hold=0.0, label='', timeout=TIMEOUT):
+    def tool_fz(self):
+        try:
+            return float(self.D.get_tool_force(ref=self.D.DR_BASE)[2])
+        except Exception:
+            return None
+
+    def force_down(self, frame, push, th, hold=0.0, label='', timeout=TIMEOUT, min_travel=None):
+        # min_travel: 접촉까지 이만큼은 내려가야 진짜 접촉. 못 내려가면 센서 치우침으로 보고 1번 재시도
+        tries = 2 if min_travel else 1
+        for k in range(tries):
+            z0, fz = self.cur_z(frame), self.tool_fz()
+            p_eff, th_eff = push, th
+            if min_travel and fz is not None:
+                # 닿기만 확인하는 측정: 외력 추정값이 닿기 전부터 치우쳐 있으면(12/15 4.5 N) 그만큼 기준을 올려 늘어난 힘만 봄
+                if abs(fz) > FZ_BIAS_MAX:
+                    raise Abort(f'{label}: 닿기 전 외력 Fz={fz:.2f} N 이 너무 큼 (>{FZ_BIAS_MAX}) → 펜던트 외력·자세 확인')
+                bias = max(fz, 0.0)
+                p_eff, th_eff = push + bias, th + bias
+            self.log(f'힘 제어 시작 {label}: z={z0:.2f}, 외력 Fz={fz if fz is None else round(fz, 2)} N '
+                     f'→ 목표 {p_eff:.2f} N, 멈춤 {th_eff:.2f} N')
+            z = self._force_down(frame, p_eff, th_eff, hold, label, timeout)
+            if not min_travel or z0 - z >= min_travel:
+                return z
+            self.log(f'⚠ {label}: {z0 - z:+.2f} mm 만 움직이고 접촉 판정 → 힘 센서 오검출로 봄')
+            if k + 1 < tries:
+                self.D.wait(0.5)
+        raise Abort(f'힘 센서 오검출 {label}: 내려가지 않았는데 {th} N 이상 (펜던트 외력 값 확인)')
+
+    def _force_down(self, frame, push, th, hold, label, timeout):
         D = self.D
         D.task_compliance_ctrl(STX_HARD)
         D.wait(0.5)
@@ -213,15 +249,16 @@ class DsrRobot:
         if not fut.done():
             raise Abort('move_stop 응답 없음')
 
-    def wiggle_place(self, z_ok):
+    def wiggle_place(self, z_ok, push=20.0, amp=None, timeout=None):
+        # push·amp·timeout 기본값 = 2×2·3×2 놓기와 같음. 지붕 앞뒤 낮게 잡기는 작게 (test_roof_regrasp)
         D = self.D
         D.task_compliance_ctrl(STX_SOFT)
         D.wait(0.5)
-        D.set_desired_force([0.0, 0.0, -20.0, 0.0, 0.0, 0.0], dir=F_DIR_Z)
-        D.amove_periodic(amp=WIGGLE_AMP, period=WIGGLE_PERIOD, atime=0.2, repeat=20, ref=D.DR_TOOL)
+        D.set_desired_force([0.0, 0.0, -push, 0.0, 0.0, 0.0], dir=F_DIR_Z)
+        D.amove_periodic(amp=amp or WIGGLE_AMP, period=WIGGLE_PERIOD, atime=0.2, repeat=20, ref=D.DR_TOOL)
         t0, ok = time.time(), True
         while D.check_position_condition(D.DR_AXIS_Z, max=z_ok, ref=self.USER) != 0:
-            if time.time() - t0 > WIGGLE_TIMEOUT:
+            if time.time() - t0 > (timeout or WIGGLE_TIMEOUT):
                 ok = False
                 break
             D.wait(0.01)
@@ -244,8 +281,9 @@ class DsrRobot:
 #  조립 동작
 # =========================================================
 class Builder:
-    def __init__(self, rb, cfg, step, dx=0.0, dy=0.0):
+    def __init__(self, rb, cfg, step, dx=0.0, dy=0.0, roof_press=ROOF_GRIP_PRESS):
         self.rb, self.cfg, self.step = rb, cfg, step
+        self.roof_press = roof_press                    # 지붕 잡은 채로 누르는 힘 (0 이면 안 함)
         self.dx, self.dy = dx, dy                       # 놓기 오프셋 (사용자 좌표계 mm)
         self.g = cfg['grasp_from_top_mm']
         self.tip = cfg.get('finger_tip_below_tcp_mm', 3.0)
@@ -272,7 +310,7 @@ class Builder:
         rb.move([x, y, self.safe_u(), 0, 180, C], 'user', V_FAST, '판 위')
         exp = self.cfg['plate_top_z'] + STUD_H + self.tip
         rb.move([x, y, exp + 15.0, 0, 180, C], 'user', V_SLOW, '터치 시작')
-        z = rb.force_down('user', TOUCH_PUSH, TOUCH_TH, label='판 돌기')
+        z = rb.force_down('user', TOUCH_PUSH, TOUCH_TH, label='판 돌기', min_travel=MIN_TRAVEL)
         rb.move([x, y, self.safe_u(), 0, 180, C], 'user', V_SLOW)
         if z is not None:
             self.contact0 = z
@@ -285,7 +323,7 @@ class Builder:
     def pick_lane(self, t):
         rb, p = self.rb, t['pick']
         abc = vertical_abc(p)
-        stud = STUD_H if t['type'] != 'slope' else 0.0
+        stud = STUD_H        # 지붕도 평평한 면에 돌기가 있어 닫은 손가락이 돌기에 먼저 닿음 (12/15)
         gz = p[2]                                            # 잡는 높이 (교시, 베이스 z)
         above = gz + self.g + stud + LANE_ABOVE
         exp_contact = gz + self.g + stud + self.tip           # 닫은 손가락 끝이 닿을 때 TCP
@@ -294,9 +332,10 @@ class Builder:
         rb.grip()                                            # 누르기용으로 모음
         rb.move([p[0], p[1], safe_b, *abc], 'base', V_FAST, '레인 위 (안전 높이)')
         rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기')
-        # 힘 제어는 느리므로 예상 접촉 10 mm 위까지는 천천히 movel (pick_place 와 같은 방식)
+        # 힘 제어는 느리므로 예상 접촉 LANE_FORCE_START 위까지는 천천히 movel (pick_place 와 같은 방식)
         rb.move([p[0], p[1], exp_contact + LANE_FORCE_START, *abc], 'base', V_CREEP, '누르기 시작 높이')
-        z = rb.force_down('base', LANE_PUSH, LANE_TH, hold=0.3, label='레인 블록 누르기', timeout=LANE_TIMEOUT)
+        z = rb.force_down('base', LANE_PUSH, LANE_TH, hold=0.3, label='레인 블록 누르기', timeout=LANE_TIMEOUT,
+                          min_travel=MIN_TRAVEL)
         if z is not None:
             d = z - exp_contact
             rb.log(f'레인 누르기 접촉 z={z:.2f} (예상 {exp_contact:.2f}, 차이 {d:+.2f})')
@@ -362,6 +401,13 @@ class Builder:
         rb.move([X, Y, Z + PLACE_START, 0, 180, C], 'user', V_SLOW, '흔들기 시작')
         if not rb.wiggle_place(Z + ENGAGE_MARGIN):
             rb.log(f'⚠ 흔들기 중 목표 높이 도달 못 함 (z={rb.cur_z("user")}) → 누르기로 확인')
+        if t['type'] == 'slope' and self.roof_press > 0:
+            # 지붕은 돌기 쪽 한 줄만 누를 수 있어서, 놓기 전에 잡은 채로 블록 가운데를 눌러 4칸을 고르게 끼움
+            z0 = rb.cur_z('user')
+            z1 = rb.force_down('user', self.roof_press, self.roof_press * 0.75, PRESS_HOLD,
+                               label=f'지붕 잡은 채로 누르기 {self.roof_press} N')
+            if z0 is not None and z1 is not None:
+                rb.log(f'지붕 잡은 채로 누르기: z {z0:.2f} → {z1:.2f} ({z1 - z0:+.2f} mm, 놓기 목표 {Z:.2f})')
         rb.release()
         # 닫은 손가락으로 누를 칸을 눌러 끼우기
         exp = (self.contact0 + t['base_mm'] + t['height_mm']) if self.contact0 is not None else None
@@ -400,6 +446,8 @@ def main():
     ap.add_argument('--step', action='store_true', help='단계마다 Enter 를 기다림 (기본: 한 번에 진행)')
     ap.add_argument('--dx', type=float, help='놓기 오프셋 x (사용자 mm, ③→① 쪽 +). 설정 place_offset 보다 우선')
     ap.add_argument('--dy', type=float, help='놓기 오프셋 y (사용자 mm, ③→④ 쪽 +). 설정 place_offset 보다 우선')
+    ap.add_argument('--roof-press', type=float, default=ROOF_GRIP_PRESS,
+                    help=f'지붕을 잡은 채로 누르는 힘 N (기본 {ROOF_GRIP_PRESS:g}, 0 이면 안 함)')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (끼움 높이 확인도 안 함)')
     a = ap.parse_args()
 
@@ -434,7 +482,7 @@ def main():
             sys.exit('취소')
 
     rb = DryRobot() if a.dry else DsrRobot(cfg)
-    b = Builder(rb, cfg, step=a.step and not a.dry, dx=dx, dy=dy)
+    b = Builder(rb, cfg, step=a.step and not a.dry, dx=dx, dy=dy, roof_press=a.roof_press)
     # 이미 놓인 블록 높이 반영 (--start)
     for t in tasks:
         if t['order'] < a.start:
