@@ -320,8 +320,9 @@ class Store:
             s.posx = list(raw_posx)
         if s.tcp is not None:
             p = s.tcp[:3, 3].copy()
-            self._track.append((now, p))
-            old = next(((t, x) for t, x in self._track if now - t < 0.25), None)
+            with self._lock:
+                self._track.append((now, p))
+                old = next(((t, x) for t, x in self._track if now - t < 0.25), None)
             if old and now - old[0] > 0.05 and s.moving:
                 s.speed = float(np.linalg.norm(p - old[1]) / (now - old[0]) * 1000)
         return s

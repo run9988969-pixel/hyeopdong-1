@@ -2,6 +2,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 import time
+from typing import Callable, Optional
 
 
 @dataclass
@@ -35,6 +36,27 @@ class RobotBackend(ABC):
 
     name = 'generic'
 
+    def set_cancel_checker(self, fn: Optional[Callable[[], bool]]) -> None:
+        """현재 실행 중인 직렬 모션의 abort_epoch 취소 검사기를 바인딩한다."""
+        self._cancel_fn = fn
+
+    def is_cancelled(self) -> bool:
+        fn = getattr(self, '_cancel_fn', None)
+        if fn is None:
+            return False
+        try:
+            return bool(fn())
+        except Exception:
+            return False
+
+    def get_robot_state(self) -> Optional[int]:
+        """최신 드라이버 상태 코드(DsrState 정수)를 반환한다. 미지원 시 None."""
+        return None
+
+    def current_joints(self) -> Optional[list]:
+        """현재 6축 관절각(deg)을 반환한다. 미지원 시 None."""
+        return None
+
     @abstractmethod
     def estop(self) -> CommandResult:
         """1단계 최우선 급정지(DR_QSTOP) 및 힘/순응제어 해제."""
@@ -45,11 +67,19 @@ class RobotBackend(ABC):
 
     @abstractmethod
     def reset_safety(self, robot_state=None) -> CommandResult:
-        """안전정지(SAFE_STOP / SAFE_OFF) 리셋 요청."""
+        """안전정지(SAFE_STOP / SAFE_OFF / SAFE_STOP2 / SAFE_OFF2 / RECOVERY) 리셋 요청."""
 
     @abstractmethod
     def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
         """지정 좌표계('base'=월드 | 'tool'=TCP) 기준 상대 스텝 이동 (mm, deg)."""
+
+    def jog(self, axis: int, ref: int, speed_pct: float) -> CommandResult:
+        """Hold-to-Run 연속 조그 시작/변경 (axis: 0..5 관절 / 6..11 직교, speed_pct: -100..+100)."""
+        return CommandResult(False, f'{self.name} 백엔드는 연속 조그(jog)를 지원하지 않습니다')
+
+    def jog_stop(self) -> CommandResult:
+        """Hold-to-Run 연속 조그 즉시 정지."""
+        return CommandResult(False, f'{self.name} 백엔드는 연속 조그 정지를 지원하지 않습니다')
 
     @abstractmethod
     def retract_z(self, dz=50.0, vel=30.0) -> CommandResult:

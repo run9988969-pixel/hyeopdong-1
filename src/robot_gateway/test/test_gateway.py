@@ -244,9 +244,11 @@ def test_gateway_generic_primitives_and_moveit_path():
     assert r_u.ok is True and r_u.data['user_coord_id'] == 101
     assert gw.move_line(owner='fsm', pos=[0]*6, coord_ref='user', user_coord_id=99).ok is False
 
-    # move_joint + move_joint_path (MoveIt 궤적 실행)
+    # move_joint + move_joint_path (MoveIt 궤적 실행 + 출발 자세 <= 2° 검증)
     assert gw.move_joint(owner='fsm', pos_deg=[10, 0, 90, 0, 90, 0]).ok is True
-    waypoints = [[0, 0, 90, 0, 90, 0], [10, 5, 85, 0, 90, 10], [20, 10, 80, 0, 90, 20]]
+    bad_start = [[0, 0, 90, 0, 90, 0], [10, 5, 85, 0, 90, 10]]
+    assert gw.move_joint_path(owner='fsm', waypoints_deg=bad_start, vel=40.0).ok is False
+    waypoints = [[10, 0, 90, 0, 90, 0], [15, 5, 85, 0, 90, 10], [20, 10, 80, 0, 90, 20]]
     rp = gw.move_joint_path(owner='fsm', waypoints_deg=waypoints, vel=40.0)
     assert rp.ok is True and rp.data['waypoints'] == 3 and backend.joints == [20.0, 10.0, 80.0, 0.0, 90.0, 20.0]
     assert gw.move_joint_path(owner='fsm', waypoints_deg=[]).ok is False
