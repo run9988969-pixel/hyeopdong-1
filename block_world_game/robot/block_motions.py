@@ -3,7 +3,7 @@
 
 build_run.py(게임 JSON 실로봇 조립)와 block_control DoosanSkills(공정 FSM)가 같이 쓴다.
 경로 원칙: 쌓인 블록 근처에서는 수직으로만, 수평 이동은 안전 높이에서만.
-  레인은 위로 높이 못 올리므로 LANE_LIFT 만 들고 판 안 출입점까지 수평으로 나와서 올린다.
+  레인은 위로 높이 못 올리므로 그 자리 최대 높이까지만 들고 판 안 출입점까지 수평으로 나와서 한 번 더 올린다.
 
 단계 (Motions):
   rise_first()          시작: 현재 자세에서 먼저 수직으로 안전 높이
@@ -35,9 +35,17 @@ V_SLOW, A_SLOW = 25, 25
 V_CREEP = 10
 
 # ---------- 레인 출입 (레인 위로는 높이 못 올림) ----------
-# 레인에서 잡은 뒤 LANE_LIFT 만큼만 들고, 그 높이 그대로 판 안쪽 '출입점'까지 수평으로 들어와서
-# 거기서 안전 높이로 올라간다. 레인으로 갈 때는 반대 (출입점 위 안전 높이 → 내려옴 → 레인으로 수평).
-# 출입점 = 레인 위치를 판 가장자리에서 LANE_ENTRY_IN 만큼 안쪽으로 당긴 점 (설정 lane_entry_in_mm)
+# 팔이 올라갈 수 있는 높이는 자리마다 다르다: 먼 레인은 낮고, 판 가운데 쪽은 높다.
+# 그래서 레인에서는 그 자리에서 갈 수 있는 최대 높이(기구학으로 계산, 특이점 여유 둠)까지 들고,
+# 그 높이 그대로 판 안쪽 '출입점'까지 수평으로 들어와서 거기서 한 번 더 안전 높이로 올린다.
+# 레인으로 갈 때는 반대 (출입점 위 안전 높이 → 내려옴 → 레인으로 수평 → 레인 대기로 내려옴).
+# 출입점 = 레인 위치를 판 가장자리에서 LANE_ENTRY_IN 만큼 안쪽으로 당긴 점 (설정 lane_entry_in_mm).
+#   거기서 안전 높이까지 못 올라가면 ENTRY_STEP 씩 더 안쪽(가운데 쪽)으로 옮겨 본다.
+# 레인에서 바로 안전 높이까지 갈 수 있으면 출입점 없이 레인에서 수직으로 올린다.
+REACH_STEP = 5.0          # 최대 높이 찾기: 이만큼씩 올려 가며 IK
+REACH_SING_DEG = 15.0     # 최대 높이 찾기: J3·J5 가 0° 에서 이만큼 안쪽이면 거기서 멈춤 (경로 검사 10° 보다 여유)
+LIFT_BELOW_MAX = 10.0     # 찾은 최대 높이에서 이만큼 아래까지만 듦
+ENTRY_STEP = 20.0         # 출입점에서 안전 높이까지 못 가면 이만큼씩 안쪽으로
 LANE_ENTRY_IN = 60.0      # 판 가장자리에서 안쪽으로 (mm)
 LANE_PATH_CLEAR = 40.0    # 레인 ↔ 출입점 낮은 통로 양옆 여유 (손가락·블록 반폭, mm)
 LANE_PATH_ABOVE = 10.0    # 통로 높이가 놓인 블록 돌기 윗면보다 이만큼은 높아야 함 (mm)
@@ -53,7 +61,7 @@ STUD_H = 4.5
 SAFE_MIN_U = 120.0       # 판 위 이동 최소 높이 (사용자 좌표계 z)
 SAFE_ABOVE_TOP = 40.0    # 지금까지 쌓인 가장 높은 윗면 + 이만큼 위로 이동
 LANE_ABOVE = 40.0        # 레인 블록 (돌기) 윗면 위 대기 높이 - 가정 (레인 벽 높이 미정)
-LANE_LIFT = 50.0         # 잡은 뒤 들어 올리는 높이 - 가정
+LANE_LIFT = 50.0         # 잡은 뒤 최소한 이만큼은 듦 (기구학이 없으면 이만큼만 - 예전 방식)
 PRESS_LIFT = 2.5         # 누른 뒤 열기 전에 올라가는 높이
 PLACE_START = 6.0        # 놓기: 계산한 높이 + 이만큼에서 흔들기 시작 (pick_place 와 같음, 12/14 10→6)
 ENGAGE_MARGIN = 3.0      # 흔들기: 놓기 높이 + 이만큼까지 내려가면 맞물린 것으로 봄
@@ -102,6 +110,14 @@ def vertical_abc(posx, yaw_off=0.0):
     return [0.0, 180.0, round(c, 3)]
 
 
+def base_goal(p):
+    """베이스 posx (mm, ZYZ deg) → 4x4 (m)"""
+    g = np.eye(4)
+    g[:3, :3] = R.from_euler('ZYZ', p[3:6], degrees=True).as_matrix()
+    g[:3, 3] = np.asarray(p[:3], float) / 1000.0
+    return g
+
+
 def wrap180(a):
     return (a + 180.0) % 360.0 - 180.0
 
@@ -133,10 +149,7 @@ class DryRobot:
     def _goal(self, p, frame):
         if frame == 'user':
             return self.kin.user_pose(p[0], p[1], p[2], p[5])
-        g = np.eye(4)
-        g[:3, :3] = R.from_euler('ZYZ', p[3:6], degrees=True).as_matrix()
-        g[:3, 3] = np.asarray(p[:3], float) / 1000.0
-        return g
+        return base_goal(p)
 
     def _check(self, p, frame, label):
         from scipy.spatial.transform import Slerp
@@ -346,6 +359,9 @@ class Motions:
         self.board_w = cfg.get('board_mm', 24 * cfg.get('pitch_mm', 15.95))
         self.entry_in = float(cfg.get('lane_entry_in_mm', LANE_ENTRY_IN))
         self.lane_entry = cfg.get('lane_entry', True)
+        self.kin = None             # 레인 최대 높이·출입점 계산용 (처음 쓸 때 불러옴)
+        self._kin_tried = False
+        self._lane_plans = {}       # 레인별 들기 높이·출입점 (자리·자세만으로 정해지므로 한 번만 계산)
 
     # ---------- 레인 출입점 ----------
     def u2b(self, u):
@@ -354,11 +370,17 @@ class Motions:
     def b2u(self, b):
         return self.B.T @ (np.asarray(b, float) - self.O)
 
-    def entry_point(self, t, base_z):
+    def entry_xy(self, t, ein=None):
+        """레인 t 의 출입점 (사용자 x, y): 레인 위치를 판 가장자리에서 ein 만큼 안쪽으로 당긴 점"""
+        ein = min(self.entry_in if ein is None else ein, self.board_w / 2.0)
+        lane_u = self.b2u(t['pick'][:3])
+        lo, hi = ein, self.board_w - ein
+        return float(np.clip(lane_u[0], lo, hi)), float(np.clip(lane_u[1], lo, hi))
+
+    def entry_point(self, t, base_z, ein=None):
         """레인 t 의 출입점 (베이스 x, y) 와 통로 검사. base_z = 통로 높이 (베이스)."""
         lane_u = self.b2u(t['pick'][:3])
-        lo, hi = self.entry_in, self.board_w - self.entry_in
-        ex, ey = float(np.clip(lane_u[0], lo, hi)), float(np.clip(lane_u[1], lo, hi))
+        ex, ey = self.entry_xy(t, ein)
         path_z = base_z - self.O[2]                       # 통로 높이 (사용자 z, 판 기울기 무시 — safe_u 와 같은 근사)
         a, b = np.array(lane_u[:2]), np.array([ex, ey])
         for q in self.placed:
@@ -376,6 +398,76 @@ class Motions:
                             f"(윗면 {top:.0f})이 걸림 → lane_entry_in_mm 조정 또는 놓는 순서 확인")
         e = self.u2b([ex, ey, 0.0])
         return float(e[0]), float(e[1])
+
+    # ---------- 레인 최대 높이 · 출입점 ----------
+    def _load_kin(self):
+        if not self._kin_tried:
+            self._kin_tried = True
+            try:
+                import plan_build
+                self.kin, _ = plan_build.model(self.cfg)
+            except Exception as e:
+                self.rb.log(f'⚠ 기구학을 불러오지 못함 ({e}) → 레인에서 {LANE_LIFT:.0f} mm 만 들고 출입점은 고정')
+        return self.kin
+
+    def reach_up(self, x, y, z0, z1, abc):
+        """(x, y) 에서 툴을 세운 채 베이스 z0 → z1 로 수직으로 올라갈 때 갈 수 있는 가장 높은 z.
+        REACH_STEP 씩 IK 로 따라가며 도달 불가·특이점 근처(REACH_SING_DEG)·관절 튐에서 멈춤. z0 부터 안 되면 None."""
+        kin = self.kin
+
+        def ok(q):
+            return q is not None and min(abs(np.rad2deg(q[2])), abs(np.rad2deg(q[4]))) >= REACH_SING_DEG
+        q = kin.ik(base_goal([x, y, z0, *abc]), np.deg2rad(HOME_DEG))
+        if not ok(q):
+            return None
+        best, z = z0, z0
+        while z < z1:
+            z = min(z + REACH_STEP, z1)
+            nq = kin.ik(base_goal([x, y, z, *abc]), q)
+            if not ok(nq) or np.rad2deg(np.max(np.abs(nq - q))) > JUMP_DEG:
+                break
+            best, q = z, nq
+        return best
+
+    def lane_plan(self, t):
+        """레인 t 에서 들 높이(베이스 z)와 출입점 (사용자 xy, 없으면 None = 레인에서 바로 안전 높이)."""
+        p = t['pick']
+        top = self.O[2] + self.safe_u()                   # 안전 높이 (베이스 z) — 쌓일수록 바뀔 수 있음
+        key = (t['lane'], round(p[0], 1), round(p[1], 1), round(p[2], 1), round(top, 1))
+        if key in self._lane_plans:
+            return self._lane_plans[key]
+        abc = vertical_abc(p)
+        gz = p[2]
+        plan = {'lift': gz + LANE_LIFT, 'ein': self.entry_in, 'entry': self.entry_xy(t), 'max': None}
+        if self._load_kin() is not None:
+            zmax = self.reach_up(p[0], p[1], gz, top, abc)
+            if zmax is None:
+                self.rb.log(f"⚠ 레인 {t['lane']} 잡는 자세부터 여유가 없음 (특이점 {REACH_SING_DEG:.0f}° 안쪽?) → {LANE_LIFT:.0f} mm 만 듦")
+            elif zmax >= top - 0.5:
+                plan.update(lift=top, entry=None, max=zmax)
+            else:
+                plan.update(lift=max(gz + LANE_LIFT, zmax - LIFT_BELOW_MAX), max=zmax)
+                if zmax - LIFT_BELOW_MAX < gz + LANE_LIFT:
+                    self.rb.log(f"⚠ 레인 {t['lane']}: 최대 높이가 잡는 높이 +{zmax - gz:.0f} mm 뿐 → 최소 {LANE_LIFT:.0f} mm 는 듦 (경로 검사 확인)")
+                ein, found = self.entry_in, False
+                while ein <= self.board_w / 2.0 + 1e-6:
+                    eb = self.u2b([*self.entry_xy(t, ein), 0.0])
+                    r = self.reach_up(eb[0], eb[1], plan['lift'], top, abc)
+                    if r is not None and r >= top - 0.5:
+                        plan.update(ein=ein, entry=self.entry_xy(t, ein))
+                        found = True
+                        break
+                    ein += ENTRY_STEP
+                if not found:
+                    raise Abort(f"레인 {t['lane']}: 판 안 어디서도 들기 높이 → 안전 높이로 못 올라감 → 안전 높이·레인 좌표 확인")
+        if t.get('lane') is not None:
+            e = plan['entry']
+            where = ('출입점 없이 레인에서 바로 안전 높이' if e is None else
+                     f"판 가장자리 {plan['ein']:.0f} mm 안쪽 출입점 (사용자 {e[0]:.0f}, {e[1]:.0f})에서 안전 높이로")
+            mx = '' if plan['max'] is None else f" (그 자리 최대 {plan['max'] - gz:+.0f})"
+            self.rb.log(f"레인 {t['lane']} 들기 계획: 잡는 높이 {plan['lift'] - gz:+.0f} mm 까지 듦{mx} → {where}")
+        self._lane_plans[key] = plan
+        return plan
 
     def safe_u(self):
         return max(SAFE_MIN_U, self.max_top + SAFE_ABOVE_TOP + 40.0)
@@ -432,11 +524,17 @@ class Motions:
         rb.log(f"레인 {t['lane']} ({t['type']} {t['color']}) 집기")
         rb.grip()                                            # 누르기용으로 모음
         if self.lane_entry:
-            ex, ey = self.entry_point(t, above)
+            plan = self.lane_plan(t)
             hb = self.O[2] + self.safe_u()
-            rb.move([ex, ey, hb, *abc], 'base', V_FAST, '출입점 위 (판 안, 안전 높이)')
-            rb.move([ex, ey, above, *abc], 'base', V_SLOW, '출입점에서 수직으로 내려옴')
-            rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기 (수평 진입)')
+            if plan['entry'] is None:
+                rb.move([p[0], p[1], hb, *abc], 'base', V_FAST, '레인 위 (안전 높이, 여기서 바로 내려갈 수 있음)')
+            else:
+                cz = max(plan['lift'], above)                 # 통로 높이 = 나올 때 드는 높이
+                ex, ey = self.entry_point(t, cz, plan['ein'])
+                rb.move([ex, ey, hb, *abc], 'base', V_FAST, '출입점 위 (판 안, 안전 높이)')
+                rb.move([ex, ey, cz, *abc], 'base', V_SLOW, '출입점에서 수직으로 내려옴')
+                rb.move([p[0], p[1], cz, *abc], 'base', V_SLOW, '레인 위로 수평 진입')
+            rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기')
         else:
             rb.move([p[0], p[1], safe_b, *abc], 'base', V_FAST, '레인 위 (안전 높이)')
             rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기')
@@ -466,12 +564,18 @@ class Motions:
         rb.release()
         rb.move([p[0], p[1], grip_z, *abc], 'base', V_CREEP, '잡는 높이')
         rb.grip()
-        rb.move([p[0], p[1], grip_z + LANE_LIFT, *abc], 'base', V_CREEP, '들어 올리기')
         if self.lane_entry:
-            ex, ey = self.entry_point(t, grip_z + LANE_LIFT)
-            rb.move([ex, ey, grip_z + LANE_LIFT, *abc], 'base', V_SLOW, '출입점으로 수평 진출 (판 안)')
-            rb.move([ex, ey, self.O[2] + self.safe_u(), *abc], 'base', V_SLOW, '판 안에서 안전 높이로')
+            plan = self.lane_plan(t)
+            lz = max(plan['lift'], grip_z + LANE_LIFT)
+            rb.move([p[0], p[1], grip_z + LANE_LIFT, *abc], 'base', V_CREEP, '들어 올리기')
+            if lz > grip_z + LANE_LIFT + 0.5:
+                rb.move([p[0], p[1], lz, *abc], 'base', V_SLOW, '레인에서 갈 수 있는 최대 높이까지')
+            if plan['entry'] is not None:
+                ex, ey = self.entry_point(t, lz, plan['ein'])
+                rb.move([ex, ey, lz, *abc], 'base', V_SLOW, '출입점으로 수평 진출 (판 안)')
+                rb.move([ex, ey, self.O[2] + self.safe_u(), *abc], 'base', V_SLOW, '판 안에서 한 번 더 들기 (안전 높이)')
         else:
+            rb.move([p[0], p[1], grip_z + LANE_LIFT, *abc], 'base', V_CREEP, '들어 올리기')
             rb.move([p[0], p[1], safe_b, *abc], 'base', V_SLOW)
         return g
 
