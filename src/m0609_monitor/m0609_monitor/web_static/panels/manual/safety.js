@@ -1,5 +1,6 @@
-// 수동 제어·안전 복구 서브모듈: 단일 대표 상태 배너, 상황별 복구 스텝퍼, E-STOP/리셋/SS1, 모드/속도, 후퇴/홈, 그리퍼.
+// 수동 제어·안전 복구 서브모듈: 상황별 복구 스텝퍼, E-STOP/리셋/SS1, 모드/속도, 후퇴/홈, 그리퍼.
 import { deriveStatusModel } from '/panels/status_model.js';
+import { confirmDialog } from '/panels/confirm.js';
 
 const $ = id => document.getElementById(id);
 
@@ -332,7 +333,10 @@ export function initSafety(control, { onNote, onRender }) {
 
   clearEstopBtn.onclick = async () => {
     if (!writable || busy || !estopLatched) return;
-    if (!window.confirm('주변 위험 요소를 모두 제거하셨습니까?\n서버 비상정지(E-STOP) 잠금을 해제합니다.')) return;
+    if (!(await confirmDialog(
+      '주변 위험 요소를 모두 제거하셨습니까?\n서버 비상정지(E-STOP) 잠금을 해제합니다.',
+      { title: '비상정지 해제', okLabel: '해제 실행', danger: true },
+    ))) return;
     busy = true;
     setRecoveryFeedback('⏳ 비상정지 잠금 해제 요청 중...', 'info');
     renderButtons();
@@ -356,7 +360,10 @@ export function initSafety(control, { onNote, onRender }) {
 
   servoOffBtn.onclick = async () => {
     if (!writable) return;
-    if (!window.confirm('2단계 하드 차단(SS1): 급정지 후 서보 전원을 차단(STATE_SAFE_OFF)합니다.\n외부 스크립트까지 드라이버 단에서 완전히 정지됩니다. 진행할까요?')) return;
+    if (!(await confirmDialog(
+      '2단계 하드 차단(SS1): 급정지 후 서보 전원을 차단(STATE_SAFE_OFF)합니다.\n외부 스크립트까지 드라이버 단에서 완전히 정지됩니다. 진행할까요?',
+      { title: '서보 전원 차단 (SS1)', okLabel: '서보 차단', danger: true },
+    ))) return;
     armed = false;
     renderButtons();
     try {
@@ -372,7 +379,10 @@ export function initSafety(control, { onNote, onRender }) {
 
   resetBtn.onclick = async () => {
     if (!writable || busy) return;
-    if (!window.confirm('충돌·장애물 원인을 확인하고 제거하셨습니까?\n안전정지(SAFE_STOP) 또는 서보 꺼짐(SAFE_OFF) 리셋을 전송합니다.')) return;
+    if (!(await confirmDialog(
+      '충돌·장애물 원인을 확인하고 제거하셨습니까?\n안전정지(SAFE_STOP) 또는 서보 꺼짐(SAFE_OFF) 리셋을 전송합니다.',
+      { title: '안전정지 · 서보 리셋', okLabel: '리셋 전송', danger: true },
+    ))) return;
     setRecoveryFeedback('⏳ 제어기에 안전정지·서보 리셋 전송 중... (최대 5~10초 응답 대기)', 'info');
     const ok = await callManual('reset_safety');
     const msg = statusEl.textContent || (ok ? '리셋 완료' : '리셋 실패');
@@ -413,18 +423,27 @@ export function initSafety(control, { onNote, onRender }) {
     callManual('retract_z', { dz: 50.0, vel });
   };
 
-  homeBtn.onclick = () => {
-    if (!window.confirm('필요 시 수직 안전 후퇴 후 홈 위치(0,0,90,0,90,0)로 이동합니다. 진행할까요?')) return;
+  homeBtn.onclick = async () => {
+    if (!(await confirmDialog(
+      '필요 시 수직 안전 후퇴 후 홈 위치(0,0,90,0,90,0)로 이동합니다. 진행할까요?',
+      { title: '안전 홈 복귀', okLabel: '홈 이동' },
+    ))) return;
     callManual('move_home', { safe_z: 120.0, vel_j: 25.0 });
   };
 
-  modeManualBtn.onclick = () => {
-    if (!window.confirm('직접교시(손 조작) 모드로 바꿉니다.\n로봇 손목의 직접교시 버튼을 누른 채 손으로 끌 수 있고, 그동안 PC 조그·홈은 막힙니다.\n주변에 사람이 다칠 위험이 없는지 확인하셨습니까?')) return;
+  modeManualBtn.onclick = async () => {
+    if (!(await confirmDialog(
+      '직접교시(손 조작) 모드로 바꿉니다.\n로봇 손목의 직접교시 버튼을 누른 채 손으로 끌 수 있고, 그동안 PC 조그·홈은 막힙니다.\n주변에 사람이 다칠 위험이 없는지 확인하셨습니까?',
+      { title: '직접교시 모드 전환', okLabel: '전환' },
+    ))) return;
     callManual('robot_mode', { mode: 'manual' });
   };
 
-  modeAutoBtn.onclick = () => {
-    if (!window.confirm('PC 원격제어 모드로 바꿉니다.\n직접교시 버튼에서 손을 떼고 로봇에서 떨어졌는지 확인하셨습니까?')) return;
+  modeAutoBtn.onclick = async () => {
+    if (!(await confirmDialog(
+      'PC 원격제어 모드로 바꿉니다.\n직접교시 버튼에서 손을 떼고 로봇에서 떨어졌는지 확인하셨습니까?',
+      { title: 'PC 원격제어 모드 전환', okLabel: '전환' },
+    ))) return;
     callManual('robot_mode', { mode: 'auto' });
   };
 

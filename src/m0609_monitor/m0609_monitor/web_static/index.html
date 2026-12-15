@@ -47,6 +47,13 @@
       <span><strong>외력</strong> <code id="mini-force">–</code></span>
       <span><strong>상태</strong> <code id="mini-state">–</code></span>
     </div>
+    <div class="safety-strip inline-strip" id="safety-state-strip">
+      <div class="sbadge" id="badge-packml"><span>PackML</span><b>IDLE</b></div>
+      <div class="sbadge" id="badge-estop"><span>E-STOP</span><b>해제됨</b></div>
+      <div class="sbadge" id="badge-servo"><span>서보</span><b>확인 중</b></div>
+      <div class="sbadge" id="badge-hwmode"><span>모드</span><b>확인 중</b></div>
+    </div>
+    <div class="stop-snapshot" id="stop-snapshot" hidden></div>
     <section class="panel live-log-panel" id="live-log-panel">
       <div class="log-head">
         <h2>실시간 통합 로그 <small id="live-log-count">0건</small></h2>
@@ -65,13 +72,6 @@
   <section class="tab-col">
     <!-- 탭 1: 모니터링 (핵심 운전 지표만) -->
     <div class="tab-pane" data-tab-pane="monitor">
-      <section class="panel safety" id="safety">
-        <h2>안전 상태 <small>상태 표시</small></h2>
-        <div class="kv"><span>연결 대상</span><div><b id="target">–</b> <small id="target-note"></small></div></div>
-        <div class="state"><span id="icon">○</span><div><strong id="state">–</strong><small id="code"></small></div></div>
-        <div id="facts"></div>
-        <ul id="events"></ul>
-      </section>
       <section class="panel tcp">
         <h2>TCP 위치와 자세 <small id="speed"></small></h2>
         <div id="tcp" class="tcpgrid"></div>
@@ -93,24 +93,7 @@
       <section class="panel manual-panel">
         <h2>수동 제어 · 안전 복구 <small>범용 robot_gateway</small></h2>
 
-        <!-- 1) 단일 대표 상태 배너 + 압축 보조 칩 -->
-        <div class="hero-status lost" id="hero-status">
-          <div class="hero-top">
-            <span class="hero-icon" id="hero-icon">○</span>
-            <div class="hero-text">
-              <strong id="hero-title">로봇 상태 확인 중</strong>
-              <small id="hero-sub">로봇 연결 상태를 확인하고 있습니다.</small>
-            </div>
-          </div>
-          <div class="safety-strip compact" id="safety-state-strip">
-            <div class="sbadge" id="badge-packml"><span>PackML</span><b>IDLE</b></div>
-            <div class="sbadge" id="badge-estop"><span>E-STOP</span><b>해제됨</b></div>
-            <div class="sbadge" id="badge-servo"><span>서보</span><b>확인 중</b></div>
-            <div class="sbadge" id="badge-hwmode"><span>모드</span><b>확인 중</b></div>
-          </div>
-        </div>
-
-        <!-- 2) 이상·복구 시에만 자동 전개되는 상황별 복구 가이드 카드 -->
+        <!-- 1) 이상·복구 시에만 자동 전개되는 상황별 복구 가이드 카드 -->
         <div class="recovery-card" id="recovery-card" hidden>
           <div class="recovery-head">
             <strong id="recovery-heading">복구 순서</strong>
@@ -394,7 +377,7 @@
 
 <!-- 제어권 획득 PIN / 역할 모달 -->
 <div id="auth-modal" class="modal-backdrop" hidden>
-  <form id="auth-form" class="modal-card">
+  <form id="auth-form" class="modal-card" autocomplete="off">
     <h3>제어권 획득</h3>
     <div id="auth-hints" class="modal-hints"></div>
     <label>역할 선택
@@ -404,10 +387,10 @@
       </select>
     </label>
     <label>표시 이름
-      <input id="auth-name" type="text" maxlength="32" required>
+      <input id="auth-name" type="text" maxlength="32" autocomplete="off" data-lpignore="true" data-1p-ignore="true" required>
     </label>
     <label>PIN
-      <input id="auth-pin" type="password" autocomplete="off" placeholder="PIN 입력 (로컬 PC는 빈 칸 가능)">
+      <input id="auth-pin" class="pin-mask" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="PIN 입력 (로컬 PC는 빈 칸 가능)">
     </label>
     <label id="auth-force-wrap" class="modal-check" hidden>
       <input id="auth-force" type="checkbox">
@@ -419,6 +402,18 @@
       <button type="submit" class="primary">제어권 획득</button>
     </div>
   </form>
+</div>
+
+<!-- 비차단 확인 모달 (브라우저 window.confirm 대체 — SSE 무중단 · Linux/Wayland 팝업 누락 방지) -->
+<div id="confirm-modal" class="modal-backdrop" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <h3 id="confirm-title">작업 확인</h3>
+    <p id="confirm-msg" style="margin:4px 0 12px;white-space:pre-line;color:var(--text);font-size:14px;line-height:1.5"></p>
+    <div class="modal-actions">
+      <button type="button" id="confirm-cancel">취소</button>
+      <button type="button" id="confirm-ok" class="primary">확인</button>
+    </div>
+  </div>
 </div>
 
 <script type="module" src="/app.js"></script>

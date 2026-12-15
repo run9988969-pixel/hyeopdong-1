@@ -3,6 +3,8 @@
 // - 드롭다운 / 리스트 / 그리드 3가지 보기 전환 (목록 위 인라인 편집기 + 부드러운 스크롤)
 // - 선택 삭제 모드(체크박스로 여러 점 골라 일괄 삭제)
 // - 키/값 개별 행 메타데이터 편집기 + 6축 전체 좌표 표시
+import { confirmDialog } from '/panels/confirm.js';
+
 const $ = id => document.getElementById(id);
 
 function fmtFullPose(p) {
@@ -370,10 +372,13 @@ export function initPoints(control, { onNote }) {
     deleteSet.clear();
     render();
   };
-  delConfirmBtn.onclick = () => {
+  delConfirmBtn.onclick = async () => {
     if (!station || deleteSet.size === 0) return;
     const names = [...deleteSet].sort((a, b) => a - b).map(i => station.points[i]?.id).filter(Boolean);
-    if (!window.confirm(`선택한 ${names.length}개 점을 삭제할까요?\n(${names.join(', ')})`)) return;
+    if (!(await confirmDialog(
+      `선택한 ${names.length}개 점을 삭제할까요?\n(${names.join(', ')})`,
+      { title: '티칭 포인트 삭제', okLabel: '삭제', danger: true },
+    ))) return;
     station.points = station.points.filter((_, i) => !deleteSet.has(i));
     deleteMode = false;
     deleteSet.clear();

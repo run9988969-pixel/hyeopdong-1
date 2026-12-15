@@ -174,12 +174,11 @@ manualPanel = initManual(controlPanel, {
 });
 
 function refreshSafety(s) {
-  let t = {real: ['실제 로봇', '실물이 움직입니다', C.real], virtual: ['시뮬레이션', '실물은 움직이지 않습니다', C.info]}[s.connected ? s.system : null]
-    || ['확인 안 됨', '실제 로봇일 수 있습니다', C.warn];
-  if (s.demo) t = ['예시 데이터', '로봇과 연결되지 않은 화면입니다', C.info];
-  else if (!s.connected) t = ['없음', '로봇 값이 들어오지 않습니다', C.lost];
-  text('target', t[0]); text('target-note', t[1]);
-  $('target').style.color = head.target.style.color = t[2];
+  let t = {real: ['실제 로봇', C.real], virtual: ['시뮬레이션', C.info]}[s.connected ? s.system : null]
+    || ['확인 안 됨', C.warn];
+  if (s.demo) t = ['예시 데이터', C.info];
+  else if (!s.connected) t = ['없음', C.lost];
+  head.target.style.color = t[1];
   head.target.textContent = t[0];
   head.link.textContent = s.connected ? '정상' : '끊김';
   head.link.style.color = s.connected ? '' : C.stop;
@@ -187,36 +186,14 @@ function refreshSafety(s) {
   head.mode.style.color = s.info.mode === 0 ? C.warn : '';
   head.speed.textContent = ['일반', '감속'][s.info.speed_mode] ?? '–';
 
-  let name = s.state_ko, code = `${s.state_name} (${s.state})`;
-  if (s.grade === 'lost') { name = '연결 안 됨'; code = `/${model.ns}/joint_states 값을 기다리는 중`; }
-  else if (s.grade === 'unknown') {
-    name = s.moving ? '움직이는 중' : '상태 확인 중';
-    code = s.state === null ? '드라이버 응답을 기다리는 중' : `드라이버 응답 대기, 마지막 상태 ${s.state_age.toFixed(0)}초 전: ${s.state_ko}`;
-  } else if (!s.state_fresh) code += `, ${s.state_age.toFixed(0)}초 전 확인`;
-  text('icon', ICON[s.grade]); text('state', name); text('code', code);
-  $('icon').style.color = $('state').style.color = C[s.grade];
-  $('safety').classList.toggle('alert', s.grade === 'stop');
+  let name = s.state_ko;
+  if (s.grade === 'lost') name = '연결 안 됨';
+  else if (s.grade === 'unknown') name = s.moving ? '움직이는 중' : '상태 확인 중';
 
   // 좌측 3D 하단 미니 바 갱신
   text('mini-state', `${ICON[s.grade]} ${name}`);
   $('mini-state').style.color = C[s.grade];
 
-  const p = s.last_stop, alarm = s.last_alarm ? `${s.last_alarm.clock}  ${s.last_alarm.text}` : '없음';
-  const facts = s.grade === 'stop' && p
-    ? [['멈춘 순간 외력', p.force === null ? '측정값 없음' : `${p.force} N`],
-      ['멈춘 위치', p.tcp ? `X ${p.tcp[0]} / Y ${p.tcp[1]} / Z ${p.tcp[2]} mm` : '측정값 없음'], ['알람', alarm]]
-    : [['마지막 멈춤', p ? `${p.clock}  ${p.name}` : '없음'], ['알람', alarm]];
-  const key = JSON.stringify([facts, s.events]);
-  if (refreshSafety.key !== key) {
-    refreshSafety.key = key;
-    $('facts').replaceChildren(...facts.map(([k, v]) => { const d = el('div', '', 'kv'); d.append(el('span', k), el('div', v)); return d; }));
-    $('events').replaceChildren(...s.events.slice(0, 6).map(e => {
-      const li = el('li'), i = el('span', LOG[e.level][0]);
-      i.style.color = LOG[e.level][1];
-      li.append(el('time', e.clock), i, el('span', e.text));
-      return li;
-    }));
-  }
   const stModel = deriveStatusModel({
     connected: Boolean(s.connected),
     demo: Boolean(s.demo),
@@ -231,6 +208,26 @@ function refreshSafety(s) {
     moving: Boolean(s.moving),
   });
   setSceneStatus(stModel.level, `${stModel.icon} ${stModel.pill}`);
+
+  // 정지/알람 이상 시에만 좌측 1줄 멈춤 스냅샷 노출 (평소엔 숨김)
+  const p = s.last_stop;
+  const snapEl = $('stop-snapshot');
+  if (snapEl) {
+    const showSnap = s.grade === 'stop' || stModel.level === 'stop';
+    if (showSnap && (p || s.last_alarm)) {
+      const parts = [];
+      if (p) {
+        if (p.force !== null && p.force !== undefined) parts.push(`외력 ${p.force} N`);
+        if (p.tcp) parts.push(`위치 (${p.tcp[0]}, ${p.tcp[1]}, ${p.tcp[2]}) mm`);
+      }
+      if (s.last_alarm) parts.push(`${s.last_alarm.clock} ${s.last_alarm.text}`);
+      const snapText = parts.length ? `멈춤 스냅샷 · ${parts.join(' · ')}` : '';
+      snapEl.hidden = !snapText;
+      if (snapText && snapEl.textContent !== snapText) snapEl.textContent = snapText;
+    } else {
+      snapEl.hidden = true;
+    }
+  }
 
   let b = stModel.banner;
   let cls = stModel.level === 'stop' ? 'stop' : stModel.level === 'warn' ? 'warn' : '';
@@ -488,9 +485,8 @@ function watchdog() {
   text('comm-mini', '연결 끊김');
   setBanner('○ 모니터 서버와 연결 끊김' + (last ? ', 화면은 마지막으로 받은 값' : ''), '', false);
   setSceneStatus('lost', '○ 서버 연결 끊김');
-  text('icon', ICON.lost); text('state', '연결 안 됨'); text('code', '모니터 서버에서 값이 오지 않음');
-  $('icon').style.color = $('state').style.color = C.lost;
-  $('safety').classList.remove('alert');
+  text('mini-state', `${ICON.lost} 연결 안 됨`);
+  $('mini-state').style.color = C.lost;
   head.link.textContent = '끊김';
   head.link.style.color = C.stop;
   document.body.classList.add('lost');

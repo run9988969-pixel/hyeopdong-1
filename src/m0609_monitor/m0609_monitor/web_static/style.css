@@ -31,6 +31,7 @@ button.primary:hover:not(:disabled){background:#2d6eb0}
 #ctrl-lock.ctrl-busy{background:#3a2f15;border-color:var(--warn);color:var(--warn)}
 button:disabled,input:disabled,select:disabled{opacity:.52;cursor:not-allowed}
 input,select{font:inherit;color:var(--text);background:var(--bg);border:1px solid #454d53;border-radius:4px;padding:4px 8px}
+.pin-mask{-webkit-text-security:disc}
 
 #banner{margin:0;padding:0 16px;font-size:15px;font-weight:700;color:var(--warn);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 #banner:has(#banner-text:empty){display:none}
@@ -148,6 +149,11 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .speed-row input[type=range]{flex:1;min-width:160px}
 #manual-servo-off:not(:disabled){border-color:#c93b3b;color:#ff9b9b}
 .safety-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.safety-strip.inline-strip{margin-top:0;gap:6px}
+.safety-strip.inline-strip .sbadge{flex-direction:row;align-items:center;justify-content:space-between;padding:4px 8px;gap:6px;min-width:0}
+.safety-strip.inline-strip .sbadge span{font-size:11px;flex:0 0 auto}
+.safety-strip.inline-strip .sbadge b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stop-snapshot{padding:5px 10px;border-radius:6px;border:1px solid #9c3434;background:rgba(56,22,23,.85);color:#ffd6d6;font-size:12px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .safety-strip.compact .sbadge{padding:4px 8px}
 .safety-strip.compact .sbadge span{font-size:11px}
 .safety-strip.compact .sbadge b{font-size:12px}
