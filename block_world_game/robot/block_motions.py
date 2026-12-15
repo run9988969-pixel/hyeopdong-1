@@ -215,7 +215,9 @@ class DsrRobot:
         # 클래스 안에서 DR_init.__dsr__x 로 쓰면 파이썬이 이름을 _DsrRobot__dsr__x 로 바꿔 버림 → setattr 사용
         setattr(DR_init, '__dsr__id', ROBOT_ID)
         setattr(DR_init, '__dsr__model', ROBOT_MODEL)
-        rclpy.init()
+        self.own_rclpy = not rclpy.ok()          # block_control 처럼 게이트웨이가 먼저 켰으면 그대로 씀
+        if self.own_rclpy:
+            rclpy.init()
         self.rclpy = rclpy
         self.node = rclpy.create_node('block_world_run', namespace=ROBOT_ID)
         setattr(DR_init, '__dsr__node', self.node)
@@ -320,7 +322,8 @@ class DsrRobot:
         self.safe_release()
         try:
             self.node.destroy_node()
-            self.rclpy.shutdown()
+            if self.own_rclpy:
+                self.rclpy.shutdown()
         except Exception:
             pass
 
@@ -377,8 +380,16 @@ class Motions:
         e = self.u2b([ex, ey, 0.0])
         return float(e[0]), float(e[1])
 
+    def set_design(self, tasks):
+        """도면을 받을 때마다: 도면 전체에서 가장 높은 블록 윗면으로 안전 높이를 한 번 정한다.
+        (쌓이는 대로 높이를 올리는 대신 처음부터 끝까지 같은 높이로 이동 → 경로가 매번 같음)"""
+        self.design_top = max([self.cfg['plate_top_z']] + [t['block_top_z'] for t in tasks])
+        self.rb.log(f'도면 최고 윗면 사용자 z {self.design_top:.1f} → 안전 높이 {self.safe_u():.1f} '
+                    f'(블록 {len(tasks)}개, 최고 + {SAFE_ABOVE_TOP + 40.0:.0f} mm, 최소 {SAFE_MIN_U:.0f})')
+
     def safe_u(self):
-        return max(SAFE_MIN_U, self.max_top + SAFE_ABOVE_TOP + 40.0)
+        top = self.design_top if getattr(self, 'design_top', None) is not None else self.max_top
+        return max(SAFE_MIN_U, top + SAFE_ABOVE_TOP + 40.0)
 
     def rise_first(self):
         """시작할 때 지금 자세에서 비스듬히 가지 않고, 먼저 제자리에서 수직으로 안전 높이까지 올라간다.

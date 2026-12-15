@@ -43,6 +43,8 @@ def main():
     ap.add_argument('--step', action='store_true', help='단계마다 Enter 를 기다림 (기본: 한 번에 진행)')
     ap.add_argument('--dx', type=float, help='놓기 오프셋 x (사용자 mm, ③→① 쪽 +). 설정 place_offset 보다 우선')
     ap.add_argument('--dy', type=float, help='놓기 오프셋 y (사용자 mm, ③→④ 쪽 +). 설정 place_offset 보다 우선')
+    ap.add_argument('--safe-by-placed', action='store_true',
+                    help='예전 방식: 안전 높이를 지금까지 쌓인 최고 높이로 (기본은 도면 전체 최고 높이로 처음에 한 번)')
     ap.add_argument('--no-lane-entry', action='store_true',
                     help='예전 방식: 레인 바로 위에서 안전 높이까지 올림 (기본은 판 안 출입점에서 올림)')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (끼움 높이 확인도 안 함)')
@@ -82,6 +84,8 @@ def main():
     b = Builder(rb, cfg, step=a.step and not a.dry, dx=dx, dy=dy)
     # 이미 놓인 블록 높이 반영 (--start)
     b.board_w = data['board']['cols'] * data['board']['pitch_mm']
+    if not a.safe_by_placed:
+        b.set_design(tasks)
     b.lane_entry = not a.no_lane_entry
     for t in tasks:
         if t['order'] < a.start:

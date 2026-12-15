@@ -43,6 +43,8 @@ def load(args):
         json.dump(cfg, tmp, ensure_ascii=False)
         tmp.close()
         cfg_path = tmp.name
+    board = json.loads(Path(args.plan).read_text(encoding='utf-8')).get('board') or {}
+    cfg['board_mm'] = board.get('cols', 24) * board.get('pitch_mm', cfg.get('pitch_mm', 15.95))
     return cfg, cfg_path, avoid_run.load_tasks(args.plan, cfg)
 
 
@@ -120,6 +122,10 @@ def main():
         s.add_argument('--sim', action='store_true', help='로봇 없이, 운반만 실제 MoveIt 계획 (Mock 게이트웨이)')
         s.add_argument('--virtual', action='store_true',
                        help='두산 에뮬레이터 가상 로봇 + RViz 블록 (sim/start_virtual.sh 먼저, sim/env.sh source)')
+        s.add_argument('--dry', action='store_true',
+                       help='로봇 없이 실로봇 스킬(DoosanSkills) 동작 목록·경로 검사 (Mock 게이트웨이 + DryRobot)')
+        s.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀')
+        s.add_argument('--moveit', action='store_true', help='운반을 MoveIt 회피 경로로 (보류 중, 기본은 안전 높이)')
         s.add_argument('--progress', help='AssemblyProgress JSON lines 저장 파일')
         s.add_argument('--empty', action='store_true', help='실로봇 운반 시 손에 블록 없음')
         s.add_argument('--vel', type=float, default=15.0, help='실로봇 운반 관절 속도 deg/s')
@@ -134,7 +140,7 @@ def main():
     a = ap.parse_args()
 
     cfg, cfg_path, tasks = load(a)
-    a.mock = a.mock or a.sim
+    a.mock = a.mock or a.sim or a.dry
     if a.virtual:
         return run_virtual(a, cfg, cfg_path, tasks)
     if not a.mock and input("실제 로봇이 움직일 수 있습니다. 시작하려면 'start' 입력: ").strip() != 'start':
@@ -144,14 +150,21 @@ def main():
     if a.sim:
         import avoid_run
         skills = SimSkills(cfg_path, fail, pick_pose_deg=avoid_run.SIM_START_DEG)
+    elif a.dry:
+        import block_motions
+        skills = DoosanSkills(cfg, cfg_path, tasks, robot=block_motions.DryRobot(cfg), calib=not a.no_calib,
+                              board_w=cfg['board_mm'])
     elif a.mock:
         skills = MockSkills(fail)
     else:
-        skills = DoosanSkills(cfg_path, vel=a.vel, held=not a.empty)
+        skills = DoosanSkills(cfg, cfg_path, tasks, calib=not a.no_calib, moveit=a.moveit, vel=a.vel,
+                              board_w=cfg['board_mm'])
     try:
         if a.cmd == 'run_plan':
             runner = SkillRunner(rb.gw, skills, tasks, order_id=Path(a.plan).stem, on_progress=printer(a.progress))
             state = runner.run(start=a.start, upto=a.upto)
+            if a.dry:
+                skills.robot.report()
             sys.exit(0 if state == 'DONE' else 1)
         # test_skill: 한 블록의 한 단계만 (앞 순서는 놓였다고 봄)
         by = {t['order']: t for t in tasks}
