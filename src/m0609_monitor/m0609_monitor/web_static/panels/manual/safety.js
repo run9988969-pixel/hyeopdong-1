@@ -81,17 +81,20 @@ export function initSafety(control, { onNote, onRender }) {
     armChk.checked = armed;
 
     const active = writable && armed && !busy && !blocked;
-    const isSafeStopped = lastState === 3 || lastState === 5;
+    const isSafeStopped = [3, 5, 8, 9, 10].includes(lastState);
     clearEstopBtn.disabled = !(writable && estopLatched && !busy);
     clearEstopBtn.classList.toggle('danger-pulse', writable && estopLatched);
     clearEstopBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
       : !estopLatched ? '현재 E-STOP 잠금 상태가 아닙니다'
       : busy ? '명령 완료 대기 중' : '클릭해 E-STOP 서버 잠금을 해제합니다';
 
-    resetBtn.disabled = !(writable && !busy);
+    // 안전 리셋은 E-STOP 처럼 이동 명령 대기(busy)와 상관없이 누를 수 있어야 한다
+    // (안전정지 순간 진행 중이던 이동 호출이 시간 초과까지 busy 로 남음)
+    resetBtn.disabled = !writable;
     resetBtn.classList.toggle('danger-pulse', writable && isSafeStopped);
     resetBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
-      : busy ? '명령 완료 대기 중' : '제어기 안전정지(SAFE_STOP) 또는 서보꺼짐(SAFE_OFF) 리셋';
+      : lastState === 6 ? '비상정지(EMERGENCY_STOP): 물리 버튼을 먼저 해제하세요'
+      : '제어기 안전정지(SAFE_STOP/2)·서보꺼짐(SAFE_OFF/2)·복구 모드 리셋';
 
     servoOffBtn.disabled = !writable;
     servoOffBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'

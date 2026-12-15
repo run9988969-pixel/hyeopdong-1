@@ -29,6 +29,7 @@ class RobotGateway:
         self.backend = backend
         self._on_event = on_event
         self._motion_lock = threading.Lock()
+        self._reset_lock = threading.Lock()     # 안전 리셋끼리만 겹치지 않게 (이동 잠금과 별개)
         self._state_lock = threading.Lock()
         self._audit_lock = threading.Lock()
         self._audit = deque(maxlen=max_audit)
@@ -231,12 +232,18 @@ class RobotGateway:
         return self._record(owner, action, res)
 
     def reset_safety(self, owner='hmi', robot_state=None) -> CommandResult:
-        res = self._run_serialized(
-            owner, 'reset_safety',
-            lambda: self.backend.reset_safety(robot_state=robot_state),
-            allow_when_estopped=True,
-            allow_when_auto=True,
-        )
+        """안전정지·서보 리셋. E-STOP 처럼 이동 잠금(_motion_lock)을 기다리지 않는다.
+        안전정지가 걸리면 진행 중이던 이동 서비스 호출이 시간 초과까지 잠금을 쥐고 있어,
+        이동 명령 뒤에 줄을 세우면 리셋 버튼이 '다른 동작 실행 중'으로 거부되기 때문."""
+        if not self._reset_lock.acquire(blocking=False):
+            return self._record(owner, 'reset_safety', CommandResult(False, '안전 리셋이 이미 진행 중입니다'))
+        try:
+            res = self.backend.reset_safety(robot_state=robot_state)
+        except Exception as e:
+            res = CommandResult(False, f'reset_safety 실행 오류: {e}')
+        finally:
+            self._reset_lock.release()
+        res = self._record(owner, 'reset_safety', res)
         if res.ok:
             with self._state_lock:
                 self._estop_latched = False

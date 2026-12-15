@@ -259,3 +259,74 @@ def test_gateway_generic_primitives_and_moveit_path():
     assert gw.move_line(owner='fsm', pos=[300, 0, 200, 0, 180, 0]).ok is False  # E-STOP 차단
     assert gw.force_control(owner='hmi', enable=False, caller='manual').ok is True  # 힘 해제는 허용
     assert backend.force_active is False
+
+
+def test_gateway_reset_safety_not_blocked_by_motion():
+    """안전정지 순간 진행 중이던 이동 호출이 잠금을 쥐고 있어도 리셋은 거부되지 않아야 한다."""
+    started = threading.Event()
+    release_move = threading.Event()
+
+    class StuckBackend(MockBackend):
+        def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
+            started.set()
+            release_move.wait(timeout=2.0)
+            return CommandResult(False, '안전정지로 이동 중단')
+
+    gw = RobotGateway(StuckBackend())
+    t = threading.Thread(target=lambda: gw.step_jog(owner='a', dx=5.0))
+    t.start()
+    assert started.wait(timeout=1.0)
+    assert gw.busy is True
+
+    r = gw.reset_safety(owner='b', robot_state=5)
+    assert r.ok is True, r.message
+    release_move.set()
+    t.join(timeout=2.0)
+
+
+def _fake_doosan(responses):
+    """서비스 없이 DoosanBackend.reset_safety 의 명령 순서만 확인하는 가짜 백엔드."""
+    from robot_gateway.backends.doosan_backend import DoosanBackend
+
+    class Req:
+        robot_control = None
+
+    class Srv:
+        Request = Req
+
+    be = DoosanBackend.__new__(DoosanBackend)
+    be._srvs = {'set_robot_control': (Srv, None)}
+    be.sent = []
+
+    def _call(key, req, timeout=None):
+        be.sent.append(req.robot_control)
+        ok = responses.get(req.robot_control, True)
+        return ok, '' if ok else 'rejected'
+
+    be._call = _call
+    return be
+
+
+def test_doosan_reset_safety_sequence_by_state(monkeypatch):
+    import robot_gateway.backends.doosan_backend as db
+    monkeypatch.setattr(db.time, 'sleep', lambda s: None)
+
+    for state, codes in {5: [2], 3: [3], 9: [4, 7], 10: [5, 7], 8: [7], None: [2]}.items():
+        be = _fake_doosan({})
+        r = be.reset_safety(robot_state=state)
+        assert r.ok is True, (state, r.message)
+        assert be.sent == codes, (state, be.sent)
+
+    # 비상정지(6)는 명령을 보내지 않고 물리 버튼 해제를 안내
+    be = _fake_doosan({})
+    r = be.reset_safety(robot_state=6)
+    assert r.ok is False and '물리' in r.message and be.sent == []
+
+    # 대기(1)는 보낼 것 없음
+    be = _fake_doosan({})
+    assert be.reset_safety(robot_state=1).ok is True and be.sent == []
+
+    # 복구 진입은 됐는데 복구 해제가 거부되면 어디서 멈췄는지 알려 준다
+    be = _fake_doosan({7: False})
+    r = be.reset_safety(robot_state=9)
+    assert r.ok is False and be.sent == [4, 7] and '복구 모드 해제 실패' in r.message

@@ -12,9 +12,28 @@ from ..backend import CommandResult, RobotBackend
 DR_QSTOP = 1
 # ServoOff.srv: 0=STOP_TYPE_QUICK_STO(STO), 1=STOP_TYPE_QUICK(SS1)
 STOP_TYPE_QUICK = 1
-# SetRobotControl.srv: 2=CONTROL_RESET_SAFET_STOP, 3=CONTROL_RESET_SAFET_OFF
+# SetRobotControl.srv: 2=CONTROL_RESET_SAFET_STOP, 3=CONTROL_RESET_SAFET_OFF,
+# 4=CONTROL_RECOVERY_SAFE_STOP(SAFE_STOP2→RECOVERY), 5=CONTROL_RECOVERY_SAFE_OFF(SAFE_OFF2→RECOVERY),
+# 7=CONTROL_RESET_RECOVERY(RECOVERY→STANDBY)
 CONTROL_RESET_SAFE_STOP = 2
 CONTROL_RESET_SAFE_OFF = 3
+CONTROL_RECOVERY_SAFE_STOP = 4
+CONTROL_RECOVERY_SAFE_OFF = 5
+CONTROL_RESET_RECOVERY = 7
+# 로봇 상태(GetRobotState) → 리셋에 보낼 SetRobotControl 순서
+#   3 SAFE_OFF → 3 / 5 SAFE_STOP → 2 / 9 SAFE_STOP2 → 4, 7 / 10 SAFE_OFF2 → 5, 7 / 8 RECOVERY → 7
+#   6 EMERGENCY_STOP 은 소프트웨어로 풀 수 없음 (물리 비상정지 버튼 해제 필요)
+RESET_SEQUENCE = {
+    3: ((CONTROL_RESET_SAFE_OFF, '서보 꺼짐(SAFE_OFF) 리셋'),),
+    5: ((CONTROL_RESET_SAFE_STOP, '안전정지(SAFE_STOP) 리셋'),),
+    9: ((CONTROL_RECOVERY_SAFE_STOP, '안전정지2(SAFE_STOP2) → 복구 모드'),
+        (CONTROL_RESET_RECOVERY, '복구 모드 해제')),
+    10: ((CONTROL_RECOVERY_SAFE_OFF, '서보 꺼짐2(SAFE_OFF2) → 복구 모드'),
+         (CONTROL_RESET_RECOVERY, '복구 모드 해제')),
+    8: ((CONTROL_RESET_RECOVERY, '복구 모드 해제'),),
+}
+STATE_EMERGENCY_STOP = 6
+STATE_STANDBY = 1
 # DSR_ROBOT2.py: ON=1, OFF=0 / RG2: DO 1=닫기(잡기), DO 2=열기(놓기)
 DO_ON = 1
 DO_OFF = 0
@@ -122,14 +141,27 @@ class DoosanBackend(RobotBackend):
         )
 
     def reset_safety(self, robot_state=None) -> CommandResult:
+        """로봇 상태에 맞는 SetRobotControl 명령(들)을 보낸다 (RESET_SEQUENCE).
+        상태를 모르면(None) 예전처럼 SAFE_STOP 리셋(2)만 시도한다."""
+        if robot_state == STATE_EMERGENCY_STOP:
+            return CommandResult(False, '비상정지(EMERGENCY_STOP) 상태: 소프트웨어로 해제할 수 없습니다 — '
+                                        '물리 비상정지 버튼을 돌려 해제한 뒤 다시 리셋하세요')
+        if robot_state == STATE_STANDBY:
+            return CommandResult(True, '이미 대기(STANDBY) 상태입니다 — 리셋할 안전정지가 없습니다')
+        seq = RESET_SEQUENCE.get(robot_state, ((CONTROL_RESET_SAFE_STOP, '안전정지(SAFE_STOP) 리셋'),))
         srv_cls, _ = self._srvs['set_robot_control']
-        # STATE_SAFE_OFF(3)이면 3, 기본(STATE_SAFE_STOP=5)이면 2
-        code = CONTROL_RESET_SAFE_OFF if robot_state == 3 else CONTROL_RESET_SAFE_STOP
-        req = srv_cls.Request()
-        req.robot_control = code
-        ok, msg = self._call('set_robot_control', req, timeout=5.0)
-        label = '서보 꺼짐(SAFE_OFF)' if code == CONTROL_RESET_SAFE_OFF else '안전정지(SAFE_STOP)'
-        return CommandResult(ok, f'{label} 리셋 완료' if ok else f'{label} 리셋 실패: {msg}')
+        done = []
+        for code, label in seq:
+            req = srv_cls.Request()
+            req.robot_control = code
+            ok, msg = self._call('set_robot_control', req, timeout=5.0)
+            if not ok:
+                prev = f" ({' → '.join(done)} 완료 후)" if done else ''
+                return CommandResult(False, f'{label} 실패{prev}: {msg} [상태 {robot_state}, 명령 {code}]',
+                                     data={'robot_state': robot_state, 'control': code})
+            done.append(label)
+            time.sleep(0.2)          # 상태 전이(SAFE_STOP2 → RECOVERY 등) 대기
+        return CommandResult(True, ' → '.join(done) + ' 완료', data={'robot_state': robot_state})
 
     def step_jog(self, dx=0.0, dy=0.0, dz=0.0, drz=0.0, vel=30.0, coord_ref='base') -> CommandResult:
         srv_cls, _ = self._srvs['move_line']
