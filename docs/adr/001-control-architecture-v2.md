@@ -52,9 +52,9 @@
   - *대안 A*: `m0609_monitor` 안에 둔 채 TTL만 추가.
   - *대안 B (채택)*: `robot_gateway` 코어를 독립 데몬(`m0609_arbiter`)으로 분리하고, TTL + 주기적 Heartbeat 기반 `LeaseManager`(`AUTO` / `DEV` / `HMI_MANUAL`) 도입.
 - **채택 근거**:
-  1. **장애 격리 (Fault Isolation)**: 웹 프론트/백엔드(VTK·Three.js·SSE·녹화)나 `block_fsm`이 크래시·재기동하더라도, 최하단 안전·제어권 데몬(`m0609_arbiter`)은 살아 남아 E-STOP 래치와 수동 복구를 보장해야 함.
-  2. **자동 안전 정지 (Fail-Safe on Disconnect)**: `AUTO`(5~10초) · `DEV`(10~30초) Lease가 Heartbeat 끊김으로 만료되면 Arbiter가 즉시 `MoveStop(SLOW)` + `HELD`로 전이시켜 제어 주체 없는 로봇 방치를 방지.
-  3. **역할 분리**: `DEV` 모드는 `IDLE` 상태에서 관리자 허용 하에 단위테스트만 수행하고, `AUTO` 모드는 `EXECUTE` 상태에서 전체 조립 공정만 수행하도록 경계를 명확화.
+  1. **장애 격리 및 RBAC 우회 차단**: 웹 프론트/백엔드나 `block_fsm`이 재기동하더라도 최하단 `m0609_arbiter`는 살아 남아 E-STOP 래치와 수동 복구를 유지함. 동시에 `m0609_arbiter`는 **`127.0.0.1:8608` 로컬 루프백 전용**으로 바인딩해 외부 단말(브라우저·`GatewayClient`)이 반드시 `:8609` RBAC 관문을 거치도록 강제.
+  2. **단일 제어권 토큰(Single Authority Token)**: `ControlGate`(PIN·역할 인증)와 `LeaseManager`(점유·TTL)가 이중 토큰으로 충돌하지 않도록 인증 통과 시 `LeaseManager`가 단일 `X-Control-Token`을 발급(`HMI_MANUAL`/`AUTO`/`DEV`).
+  3. **자동 안전 정지 (Fail-Safe on Disconnect)**: `AUTO`(5~10초) · `DEV`(10~30초) Lease가 Heartbeat 끊김으로 만료되면 Arbiter가 즉시 `MoveStop(SLOW)` + `HELD`로 전이시켜 제어 주체 없는 로봇 방치를 방지.
 
 ---
 
@@ -78,7 +78,7 @@
 |---|---|---|
 | `dsr_controller2.cpp:2413-2435` | `motion/move_stop`만 독립 `cb_group_`에 있고, `move_line`/`move_joint`/`get_robot_state`/`set_robot_control`/`set_robot_mode`/`change_operation_speed`/`servo_off`/`jog`가 **모두 기본 `MutuallyExclusive` 콜백 그룹**에 묶여 있음 | ① Arbiter 노드에 `MultiThreadedExecutor` + 콜백 그룹 분리 적용 ② **드라이버 모션 호출을 비동기 `sync_type=1`(`amovel`/`amovej`/`amovesj`, `dsr_controller2.cpp:443-465`) + `check_motion` 폴링으로 전환**해 드라이버 콜백 그룹 블로킹 원천 제거 (`set_speed` 3초 타임아웃 문제도 동시 해결) |
 | `dsr_controller2.cpp:409-414` | `set_robot_control_cb`가 `Drfl->set_robot_control()` 반환값을 무시하고 **무조건 `res->success = true`** 반환 | `CLEARING` · `RESET_RECOVERY` 성공 여부를 `res.success`로 판단하지 않고 **호출 후 `GetRobotState` 폴링으로 실제 `STANDBY`/`RECOVERY` 전이 확인** |
-| `dsr_controller2.cpp:3056-3098` | `OnMonitoringStateCB` 내부에 `STATE_SAFE_STOP` → `CONTROL_RESET_SAFET_STOP`, `STATE_SAFE_STOP2/OFF2` → `CONTROL_RECOVERY_*` **자동 리셋 코드가 활성화**되어 있음 | PackML의 "작업자 확인 후 복구" 원칙과 경합하지 않도록 드라이버 자동 리셋 비활성화(패치) 점검을 실물 체크포인트로 고정 |
+| `dsr_controller2.cpp:3056-3098` & `monitor.yaml:20-22` | `OnMonitoringStateCB` 내부 자동 리셋 활성(`SAFE_STOP` 등) + `get_robot_state` 호출마다 드라이버 터미널 로그 출력 | ① 드라이버 자동 리셋 비활성화(패치) 점검 ② 평시 폴링은 `2~5 Hz` 유지하되 **푸시 토픽 `/dsr01/error`(안전 제어기 `group=5`/치명 `level=3`) 및 `/dsr01/robot_disconnection` 수신 즉시 `ABORTING` 트리거**로 이중화해 로그 폭주와 폴링 누락 동시 해결 |
 | 두산 제어기 실기 특성 (`SetRobotMode`) | `ROBOT_MODE_MANUAL(0)`은 직접교시(손 조작) 모드라 PC 원격 모션과 제약이 다름 | 복구 중 자동 재기동 차단은 `SetRobotMode(MANUAL)` 강제가 아니라 **Arbiter `PackMLState.MANUAL_RECOVERY`(AUTO/DEV Lease 거부)**로 보장하고, 직접교시는 운영자가 명시 선택 시에만 전환 |
 
 ---

@@ -3,7 +3,7 @@
 > **상태**: 목표 아키텍처 및 인터페이스 계약 기준서 (v2.0)  
 > **작성일**: 2026-12-15  
 > **기준 브랜치**: `feat/web-hmi` (`651c91f`) + `feat/moveit-avoid` (`2c0f42b`) 통합 기준  
-> **관련 문서**: [설계 근거·대안 비교(ADR-001)](./adr/001-control-architecture-v2.md) · [웹 분리·RBAC 계획(web_plan.md)](./web_plan.md) · [단위·통합 테스트 피라미드 가이드(unit_test_guide.md)](./unit_test_guide.md) · [개발 참고 메모(dev_guide.md)](./dev_guide.md) · [안전·버튼 흐름](../src/robot_gateway/README.md)
+> **관련 문서**: [문서 목차(docs/README.md)](./README.md) · [상세 설계서](./design/v2_detailed_design.md) · [하드웨어·TF 관계도](./design/hardware_topology.md) · [노드·프로세스 관계도](./design/node_topology.md) · [통합 인터페이스 명세](./design/interface_spec.md) · [설계 근거(ADR-001)](./adr/001-control-architecture-v2.md) · [웹·RBAC 계획](./web_plan.md) · [테스트 가이드](./unit_test_guide.md)
 
 ---
 
@@ -51,8 +51,8 @@ flowchart TB
             SKILLS["BoardCoordinateMapper + AssemblySkills (Mock / Doosan · BrickPlacement)"]
         end
 
-        subgraph ARB["4. 독립 중앙 중재기 (m0609_arbiter / robot_gateway 데몬)"]
-            CORE["PackML 상태머신 · LeaseManager(TTL/Heartbeat) · 250ms Deadman Watchdog · 감사 로그"]
+        subgraph ARB["4. 독립 중앙 중재기 (m0609_arbiter — 127.0.0.1:8608 루프백 전용)"]
+            CORE["PackML 상태머신 · 단일 LeaseManager(TTL/Heartbeat) · 250ms Deadman Watchdog · 감사 로그"]
             BACKEND["RobotBackend (Doosan / Mock) — MultiThreadedExecutor · 비동기 amovel/amovej/amovesj"]
         end
 
@@ -63,7 +63,7 @@ flowchart TB
 
     USER_UI --> CWEB
     OP_UI --> HMI
-    DEV_HIL -- "HTTP API (DEV Lease + Heartbeat)" --> CORE
+    DEV_HIL -- "HTTP + Heartbeat (:8609 RBAC 검증 -> DEV Lease)" --> HMI
 
     CWEB -- "POST /api/plan/check" --> APLAN
     CWEB -- "주문 제출 · 정상 정지" --> FSM
@@ -106,9 +106,9 @@ flowchart TB
 - **실물 로봇 검증 (HIL)**: 팀원 PC는 `GatewayClient`로 메인 PC Arbiter에 `DEV` 역할 Lease를 요청해 물리 공차·힘제어·그리퍼 검증만 순차 수행합니다.
 - **과도기 전환 안내**: 독립 Arbiter 데몬(`m0609_arbiter`)과 `DEV` Lease가 코드로 완성되기 전까지는, 현재 `m0609_monitor`에 구현된 HTTP API(`GatewayClient` `/api/gateway/*`)와 로컬 `sodvir` / 실물 단독 테스트를 그대로 병행하며, 독립 데몬 준비 완료 시점에 메인 PC를 `LOCALHOST` 격리로 일괄 전환합니다.
 
-### 3.2 독립 Arbiter 프로세스 및 TTL + Heartbeat `LeaseManager`
-- `RobotGateway` 코어를 `m0609_monitor` 웹 서버에서 분리해 **독립 중앙 데몬(`m0609_arbiter`)**으로 실행합니다.
-- 한 시점에 오직 **1명의 `owner_id`**만 실행 권한(Lease)을 보유하며, 모든 Lease는 **TTL(만료 시간) + 주기적 Heartbeat 갱신**으로 관리됩니다.
+### 3.2 독립 Arbiter 프로세스 및 단일 `LeaseManager` (TTL + Heartbeat)
+- `RobotGateway` 코어를 `m0609_monitor` 웹 서버에서 분리해 **독립 중앙 데몬(`m0609_arbiter`, `127.0.0.1:8608` 루프백 전용)**으로 실행합니다. 외부 브라우저와 원격 `GatewayClient`는 모두 `:8609` RBAC 관문을 거쳐 내부 Arbiter로 전달되므로 `:8608` 직접 우회가 차단됩니다.
+- **단일 제어권 토큰(Single Authority Token)**: `ControlGate`는 PIN·역할 인증만 담당하고, 통과 시 **`LeaseManager`가 단일 `X-Control-Token`을 발급**해 한 시점에 오직 1명의 `owner_id`만 실행 권한을 보유합니다. 모든 Lease는 **TTL + 주기적 Heartbeat**로 관리됩니다.
 
 | Lease 역할 (`role`) | 허용 PackML 상태 | 기본 TTL | Heartbeat 끊김/만료 시 처리 | 용도 |
 |---|---|---|---|---|
@@ -149,7 +149,7 @@ stateDiagram-v2
     ABORTED --> CLEARING: "운영자 CLEAR_FAULT (물리 E-STOP 해제 확인)"
     CLEARING --> ABORTED: "SetRobotControl 후 GetRobotState 미전환"
     CLEARING --> MANUAL_RECOVERY: "리셋/RECOVERY 진입 확인 + HMI_MANUAL Lease"
-    MANUAL_RECOVERY --> IDLE: "RECOVERY 탈출 + Safe Home 도달 + State DB(RETRY/SKIP) + PlanningScene 재동기화"
+    MANUAL_RECOVERY --> IDLE: "RECOVERY 탈출 (+ 공정 중단 시 Safe Home·DB·Scene 재동기화)"
 ```
 
 #### 두산 `DsrState` ↔ `SetRobotControl` 복구 매핑
@@ -181,9 +181,9 @@ stateDiagram-v2
 2. **`set_robot_control_cb` 무조건 `true` 반환 버그 (`dsr_controller2.cpp:409-414`)**:
    - 드라이버가 `Drfl->set_robot_control()` 반환값을 무시하고 항상 `res->success = true`를 돌려줍니다.
    - **대응**: `CLEARING` 및 `RESET_RECOVERY` 성공 여부는 서비스 반환값이 아니라 **호출 후 `GetRobotState` 폴링으로 목표 상태(`STANDBY` 또는 `RECOVERY`) 전이 여부를 직접 확인**해 판정합니다.
-3. **드라이버 내부 자동 리셋 콜백 점검 (`dsr_controller2.cpp:3056-3098`)**:
-   - `OnMonitoringStateCB` 내부에 `STATE_SAFE_STOP` → `CONTROL_RESET_SAFET_STOP`, `STATE_SAFE_STOP2/OFF2` → `CONTROL_RECOVERY_*` 자동 호출 코드가 활성화되어 있습니다.
-   - **대응**: 실물 운용 시 자동 리셋이 PackML 복구 절차(작업자 확인 후 복구)와 경합하지 않도록 드라이버 자동 리셋 비활성화 패치 적용 여부를 사전 검증·관리합니다.
+3. **드라이버 내부 자동 리셋 콜백 점검 및 `/dsr01/error` 이중 감지 (`dsr_controller2.cpp:3056-3098`)**:
+   - `OnMonitoringStateCB` 내부에 `STATE_SAFE_STOP` → `CONTROL_RESET_SAFET_STOP`, `STATE_SAFE_STOP2/OFF2` → `CONTROL_RECOVERY_*` 자동 호출 코드가 활성화되어 있습니다. 또한 `get_robot_state` 호출 시 드라이버 터미널에 로그가 출력되므로(`monitor.yaml`) 평시 폴링은 `2~5 Hz`로 유지합니다.
+   - **대응**: 실물 운용 시 드라이버 자동 리셋 비활성화(패치)를 점검하고, 폴링 사이 상태가 먼저 리셋되어도 놓치지 않도록 **푸시 토픽 `/dsr01/error`(안전 제어기 `group=5` · 치명 `level=3`) 및 `/dsr01/robot_disconnection` 수신 즉시 `ABORTING`을 트리거**하도록 이중화합니다.
 4. **`SetRobotMode(MANUAL)` 전환과 PC 조그 호환성**:
    - 두산 제어기에서 `ROBOT_MODE_MANUAL(0)`은 직접교시(손 조작) 모드이므로 PC 원격 `Jog`/`MoveLine`과 동작 조건이 다릅니다. 자동 재기동 차단은 **Arbiter의 `PackMLState.MANUAL_RECOVERY`(AUTO/DEV Lease 거부)**로 강제하고, `ROBOT_MODE_MANUAL`은 작업자가 명시적으로 `[직접교시]`를 선택할 때만 전환합니다.
 
@@ -207,7 +207,7 @@ stateDiagram-v2
    - 블록마다 서브프로세스를 새로 띄우지 않고 호스트 PC에 `move_group`(컨트롤러 미연결, `plan_only`) 1개를 상주시켜 `PlanningScene`(판 + 기배치 블록 + 그리퍼 하우징/손가락 + 파지 블록)을 실시간 유지하고, HMI에 3D 계획 경로·장애물 미리보기를 제공합니다.
 2. **구간별 하이브리드 모션 (2단 폴백)**:
    - **자유 공간 운반 — 1단계 기본 경로**: 동적 `safe_z`(현재 최고층 + 여유 높이) 상공 경유 직선/관절 이동 + `PlanningScene` 사전 충돌·IK·관절한계·IK 점프(`≤ 15°`) 검증.
-   - **자유 공간 운반 — 2단계 조건부 폴백**: `PlanningScene` 검증에서 인접 고층 벽·지붕 손목 회전 등으로 직선 상공 이동이 막히거나 저고도 우회가 필요할 때만 `OMPL(RRTConnect, 다중 시도 최단 경로)`로 계획 → 경유점 간격 축소·충돌 재검증(`check_joint_path`: 2~100점, 관절 범위, 이웃 차 `≤ 20°`, 출발각 차 `≤ 2°`) → `dsr_controller2` `MoveSplineJoint` 실행.
+   - **자유 공간 운반 — 2단계 조건부 폴백**: `PlanningScene` 검증에서 인접 고층 벽·지붕 손목 회전 등으로 직선 상공 이동이 막히거나 저고도 우회가 필요할 때만 `OMPL(RRTConnect, 다중 시도 최단 경로)`로 계획 → **`MoveSplineJoint` 스플라인 이탈 대비 장애물 패딩 마진 기본 `10 mm`(실물 실측에 따라 `10~15 mm` 조정) + 경유점 간격 `≤ 10°`** → `check_joint_path`(관절 범위, 이웃 차 `≤ 20°`, 출발각 차 `≤ 2°`, `vel ≤ 60 deg/s`, `acc ≤ 120 deg/s²`) 검증 후 `dsr_controller2` `MoveSplineJoint` 실행.
    - **수직 접근·이탈 (Approach / Retract)**: `MoveLine`(직교 수직 직선) 또는 `Pilz LIN` 기반 직선 검증.
    - **최종 압입·검사 (Press / Verify)**: `dsr_controller2` `TaskComplianceCtrl` + `SetDesiredForce` + 와이글·당김검사(`BrickPlacement`).
 3. **`State DB ↔ PlanningScene` 강제 재동기화**:
@@ -228,65 +228,17 @@ stateDiagram-v2
 
 ---
 
-## 7. 모듈 간 표준 데이터 계약 (Contract-First)
+## 7. 모듈 간 표준 데이터 계약 (Contract-First 요약)
 
-### 7.1 규칙 단일화 (`config/assembly_rules.json` + `assembly_planner`)
-- 판 규격(`24×24`, `pitch_mm=15.95`, `layer_mm=19.0`, `max_layer=7`, `max_top_mm=133.0`, `finger_clearance=2`)과 블록 타입(`2x2`, `3x2`, `slope`)·활성 제약 규칙을 단일 설정 파일과 Python 규칙 플러그인 1벌로 관리합니다.
-- 사용자 웹 설계 화면(`block_world_game`)은 `POST /api/plan/check`로 동일 엔진을 호출하고, 기존 `sample1.json`/CSV 등 과도기 입력은 `OrderAdapter`가 `MapDesign`으로 정규화합니다.
+> **상세 스키마·JSON 예시·HTTP/SSE API·상태 코드(`200/400/403/409/423/503`)·`dsr_msgs2` 서비스 일람 원본**: [docs/design/interface_spec.md](./design/interface_spec.md)
 
-### 7.2 표준 데이터 스키마 5종
-
-1. **`MapDesign` (순수 설계도 — 사용자 웹 → 주문 저장소)**:
-   - `version`, `board {cols, rows, pitch_mm, layer_mm}`, `blocks [{id, type, color, x, y, layer, base_mm, rotation}]`.
-   - `order`·`grip`·`press` 등 실행 계획 정보는 포함하지 않으며, 높이는 `slope`(1.5층=28.5 mm) 대응을 위해 `base_mm` 절대 높이 기준을 사용합니다.
-2. **`AssemblyPlan` (실행 계획 — `assembly_planner` → `block_fsm`)**:
-   - `robot_ready`, `ungrippable`, `violations`, `blocks [{order, id, type, color, x, y, layer, base_mm, rotation, grip, placement_strategy, press}]`.
-3. **`AssemblyStateDB` & `AssemblyProgress` (공정 상태·원자성 — `block_fsm` ↔ HMI / `PlanningScene` / 사용자 웹)**:
-   ```json
-   {
-     "order_id": "ORD-001",
-     "fsm_state": "PLACING",
-     "packml_state": "EXECUTE",
-     "total_blocks": 42,
-     "completed_ids": [1, 2, 3],
-     "interrupted_block": null,
-     "active_block": { "order": 4, "id": 14, "type": "slope", "color": "red", "layer": 1 },
-     "holding_block": { "type": "slope", "color": "red" },
-     "db_synced": true,
-     "scene_synced": true,
-     "alert": null
-   }
-   ```
-   - `ABORTED` 발생 시 진행 중이던 블록을 `interrupted_block` (`status: "UNKNOWN_INTERRUPTED"`, `db_synced: false`)로 마킹하고, 운영자의 `RETRY` 또는 `SKIP` 확정 + `PlanningScene` 재동기화(`scene_synced: true`)가 완료되어야 `IDLE` 전환을 허용합니다.
-4. **일반화 티칭 스키마 (`config/station.yaml` v2 — 적응형 좌표계 유지)**:
-   - `version: 2`, `tcp_name`, `board_frame: { mode: "software_mapper" | "controller_user", user_coord_id: 101 }`, 단일 `points` 배열(`{id, group, pose, coord_ref, meta, note}`).
-   - 기본 3~4점(`p00`, `p_x`, `p_y`, `p_xy`) 기하 검증(변 길이·직각도 `90±2°`·오른손 좌표계)과 향후 N×M 그리드 보정 확장을 스키마 수정 없이 수용합니다.
-5. **Arbiter 게이트웨이 API 계약 (`m0609_arbiter`, 현행 `GatewayClient` 호환 확장)**:
-   - 모든 쓰기 요청 헤더: `X-Monitor: 1`, `X-Control-Token: <token>` (로컬 E-STOP만 예외), 공통 응답 형태: `{"ok": bool, "message": str, "data": dict}`.
-
-   | 구분 | 엔드포인트 | 주요 요청 필드 (JSON) | 주요 응답 / 비고 |
-   |---|---|---|---|
-   | **상태 조회** | `GET /api/state` | *(없음)* | `connected`, `state`(`dsr_state`), `packml_state`, `lease`, `safe_home_ok`, `q`, `posx`, `force`, `comm`, `operation` |
-   | **티칭 조회** | `GET /api/station` | `?file=<name>` *(선택)* | `path`, `filename`, `files`, `data` (`station.yaml` v2) |
-   | **Lease 관리** *(v2 확장, 현행 `/api/auto/*` 호환)* | `POST /api/lease/acquire`<br>`POST /api/lease/renew`<br>`POST /api/lease/release` | `client_id`, `role`(`AUTO`\|`DEV`\|`HMI_MANUAL`), `ttl_sec`, `preempt`<br>`token`, `ttl_sec` / `token` | 승인 시 `token`, `expires_at`, `owner`, `role` 반환 (타 점유 시 `409`) |
-   | **PackML 전이** *(v2 확장, 현행 `/api/estop*` 호환)* | `POST /api/transition` | `command`(`CLEAR_FAULT`\|`ENTER_MANUAL`\|`EXIT_RECOVERY`\|`START_AUTO`\|`HOLD`\|`RESUME`\|`SOFT_STOP`\|`SERVO_OFF`), `db_synced`, `safe_home_ok` | 상태 전이 결과 및 최신 `packml_state`, `dsr_state` 반환 |
-   | **직교 이동** | `POST /api/gateway/move_line` | `owner`, `pos`(`[X,Y,Z,A,B,C]`), `vel`, `acc`, `coord_ref`(`base`\|`tool`\|`user`), `mode`(`abs`\|`rel`), `user_coord_id`(101~200) | `CommandResult` (`amovel` + 완료 대기) |
-   | **관절 이동** | `POST /api/gateway/move_joint` | `owner`, `pos_deg`(`[J1..J6]`), `vel`, `acc`, `mode`(`abs`\|`rel`) | `CommandResult` (`amovej` + 완료 대기) |
-   | **관절 경로** | `POST /api/gateway/move_joint_path` | `owner`, `waypoints_deg`(`[[J1..J6], ...]`, 1~100점), `vel`, `acc` | `check_joint_path` 검증 후 `MoveSplineJoint` 실행 *(기존 `follow_joint_path` 호환 별칭)* |
-   | **힘·순응제어** | `POST /api/gateway/force` | `owner`, `enable`, `f_target`, `f_dir`, `stiffness`, `coord_ref`, `user_coord_id`, `mod` | `enable=false`는 E-STOP 래치 중에도 해제 허용 |
-   | **그리퍼** | `POST /api/gateway/gripper` | `owner`, `action`(`open`\|`close`) | RG2 DO 1·2 엣지 트리거 안전 시퀀스 실행 |
-   | **수동 조그** | `POST /api/manual/{step_jog, retract_z, move_home, robot_mode, speed}`<br>`POST /api/manual/jog_hold` *(v2)* | `step_jog`: `dx, dy, dz, drz, vel, coord_ref`<br>`jog_hold`: `axis, ref, vel, deadman_pressed, seq` | `jog_hold`는 50~100 ms 하트비트, 250 ms 단절 시 Watchdog 즉시 정지 |
-
-   - **HTTP 상태 코드 규약** *(현행 `m0609_monitor` / `GatewayClient` 구현 기준 통일)*:
-
-   | HTTP 코드 | 의미 | 대표 발생 조건 |
-   |---:|---|---|
-   | **`200 OK`** | 정상 처리 | 조회 성공 또는 모션·전이·Lease 요청 완료 (`ok: true`) |
-   | **`400 Bad Request`** | 입력값 오류 | 잘못된 JSON, 좌표·속도·스텝 한계 초과, 웨이포인트 개수/관절 범위 위반 |
-   | **`403 Forbidden`** | 인증·권한 부족 | PIN 불일치, 유효 토큰 누락/만료, 역할 권한 부족(예: `operator`의 `admin` 설정 호출) |
-   | **`409 Conflict`** | 제어권·상태 경합 | 타 사용자/개발자 점유 중 비강제 인수 시도, 물리 E-STOP 미해제 상태에서 `CLEAR_FAULT`, 허용되지 않는 PackML 전이 |
-   | **`423 Locked`** | 안전·모드 잠금 차단 | E-STOP 래치/`ABORTED` 상태, `DsrState` 안전정지 중 모션 요청, `AUTO`/`MANUAL` 모드 충돌 (`GatewayLockedError`) |
-   | **`503 Service Unavailable`** | 하위 드라이버 불가 | `dsr_controller2` 서비스 미준비, 드라이버 연결 끊김 또는 응답 불가 |
+- **규칙 단일화 (`config/assembly_rules.json` + `assembly_planner`)**: 판 규격(`24×24`, `pitch=15.95 mm`, `layer=19.0 mm`, `max_layer=7` `133 mm`)·블록(`2x2`/`3x2`/`slope`)·제약 규칙을 Python 플러그인 1벌로 관리하며, 사용자 웹은 `POST /api/plan/check`로 동일 엔진을 호출합니다.
+- **5종 표준 스키마 경계**:
+  1. **`MapDesign`**: 사용자 웹 출력 순수 설계도 (`base_mm` 절대 높이 기준, 순서·파지·가압 미포함).
+  2. **`AssemblyPlan`**: `assembly_planner` 출력 (`order`, `grip`, `regrasp`, `placement_strategy`, `press`).
+  3. **`AssemblyProgress` & `AssemblyStateDB`**: 공정 상태·원자성 관리 (`ABORTED` 시 `UNKNOWN_INTERRUPTED` 마킹 → `RETRY`/`SKIP` 확정 + `PlanningScene` 재동기화).
+  4. **`config/station.yaml` v2**: 적응형 보드 좌표계(`software_mapper` | `controller_user`, `flip_y`, `plate_top_z_mm`) + 단일 `points` 배열(`board_ref` · `feeder` · `regrasp` · `safe` · `custom`).
+  5. **Arbiter 게이트웨이 API**: 단일 `X-Control-Token` 기반 `GET /api/state`, `POST /api/lease/*`, `POST /api/transition`, `POST /api/gateway/{move_line,move_joint,move_joint_path,force,gripper}`, `POST /api/manual/*`.
 
 ---
 
@@ -297,21 +249,24 @@ hyeopdong-1/
 ├── config/                         # 공유 설정 (단일 진실 공급원)
 │   ├── assembly_rules.json         # 판·블록 규격 및 배치 제약 파라미터
 │   └── station.yaml                # 실측 티칭 좌표 v2 (software_mapper | controller_user)
-├── docs/                           # 설계·테스트·운영 문서
-│   ├── architecture.md             # 본 문서 (To-Be v2.0 아키텍처 및 계약 기준서)
+├── docs/                           # 설계·관계도·인터페이스·테스트 문서 (목차: docs/README.md)
+│   ├── README.md                   # 관점별 전체 문서 목차
+│   ├── architecture.md             # 본 문서 (To-Be v2.0 아키텍처 기준서)
 │   ├── web_plan.md                 # 작업자 HMI(:8609) · 사용자 웹(:8610) RBAC 구성
-│   ├── unit_test_guide.md          # L1~L4 테스트 피라미드 및 SkillRunner 호환 가이드
+│   ├── unit_test_guide.md          # 권장 L1~L4 테스트 피라미드 및 SkillRunner 가이드
 │   ├── dev_guide.md                # 개발·기록 참고 메모
+│   ├── adr/                        # 아키텍처 의사결정 기록 (ADR-001)
+│   ├── design/                     # 상세 설계서 · 하드웨어/노드 관계도 · 통합 인터페이스 명세
 │   └── tests/                      # 단위·통합·실기 검증 기록
 ├── block_world_game/               # 3D 설계 웹 원형 및 MoveIt 회피 선행 검증 코드 (COLCON_IGNORE)
 ├── settings/net/                   # 호스트 로컬 격리 / 개발 환경 스크립트 (COLCON_IGNORE)
 ├── legacy/                         # 초기 DRL·단독 스크립트 보관 (COLCON_IGNORE)
 └── src/
-    ├── robot_gateway/              # [독립 Arbiter 데몬 + GatewayClient]
-    │                               # PackML · TTL Lease · Watchdog · 비동기 Doosan/Mock 백엔드 · check_joint_path
-    ├── assembly_planner/           # [계획] 규칙 플러그인 · 순서/파지/배치/가압 계획 · OrderAdapter
+    ├── robot_gateway/              # [독립 Arbiter 데몬(127.0.0.1:8608) + GatewayClient]
+    │                               # PackML · 단일 TTL Lease · Watchdog · 비동기 Doosan/Mock 백엔드 · check_joint_path
+    ├── assembly_planner/           # [계획] 규칙 플러그인 · 순서/파지/재파지/배치/가압 계획 · OrderAdapter
     ├── moveit_planner/             # [충돌검증/회피] 상주 Plan-only move_group · PlanningScene · OMPL/Pilz 폴백
     ├── block_control/              # [공정] block_fsm · AssemblyStateDB · BoardCoordinateMapper · SkillRunner · AssemblySkills
-    ├── m0609_monitor/              # [운영자·관리자 HMI :8609] RBAC 게이트웨이 · 3D · 통신/센서 진단 · 수동·티칭·복구
+    ├── m0609_monitor/              # [외부 RBAC 관문 :8609] 3D · 통신/센서 진단 · 수동·티칭·복구 · 원격 GatewayClient 프록시
     └── client_web/                 # [사용자 웹 :8610] 설계·주문(block_world_game 통합) + 실시간 조립 관전
 ```

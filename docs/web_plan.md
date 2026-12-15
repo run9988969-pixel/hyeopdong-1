@@ -2,7 +2,7 @@
 
 > **상태**: To-Be v2.0 기준 웹 분리·권한·데이터 계약 계획  
 > **기준 브랜치**: `feat/web-hmi`  
-> **관련 문서**: [시스템 아키텍처 v2.0](./architecture.md) · [단위·통합 테스트 가이드](./unit_test_guide.md)
+> **관련 문서**: [문서 목차](./README.md) · [시스템 아키텍처 v2.0](./architecture.md) · [통합 인터페이스 명세](./design/interface_spec.md) · [단위·통합 테스트 가이드](./unit_test_guide.md)
 
 ---
 
@@ -35,40 +35,13 @@
 
 ---
 
-## 3. 모듈 간 웹 데이터 계약 (v2.0 기준)
+## 3. 모듈 간 웹 데이터 계약 요약
 
-### ① 주문 설계 입력 (`MapDesign` — 사용자 웹 → `assembly_planner` / `Order Store`)
-```json
-{
-  "version": 1,
-  "board": { "cols": 24, "rows": 24, "pitch_mm": 15.95, "layer_mm": 19.0 },
-  "blocks": [
-    { "id": 14, "type": "slope", "color": "red", "x": 10, "y": 8, "layer": 1, "base_mm": 0.0, "rotation": 0 },
-    { "id": 16, "type": "2x2", "color": "blue", "x": 10, "y": 9, "layer": 3, "base_mm": 28.5, "rotation": 0 }
-  ]
-}
-```
-- 24×24 보드, 최대 7층(`133 mm`), 블록 타입 `2x2` · `3x2` · `slope`(1.5층=28.5 mm, `base_mm` 절대 높이 기준).
-- 설계 화면은 `POST /api/plan/check`로 백엔드 `assembly_planner`와 동일한 제약 규칙을 실시간 검증합니다.
+> 전체 JSON 스키마 및 API 엔드포인트 원본은 [docs/design/interface_spec.md](./design/interface_spec.md)에서 단일 관리합니다.
 
-### ② 실시간 조립 진행 (`AssemblyProgress` — `block_fsm` → `:8609` HMI & `:8610` 사용자 웹)
-```json
-{
-  "order_id": "ORD-001",
-  "fsm_state": "PLACING",
-  "packml_state": "EXECUTE",
-  "total_blocks": 42,
-  "completed_ids": [1, 2, 3],
-  "interrupted_block": null,
-  "active_block": { "order": 4, "id": 14, "type": "slope", "color": "red", "layer": 1 },
-  "holding_block": { "type": "slope", "color": "red" },
-  "db_synced": true,
-  "scene_synced": true,
-  "queue_count": 1
-}
-```
-- `holding_block`이 있으면 3D 디지털 트윈이 TCP 끝에 해당 블록을 부착해 이동 표시하고, 배치 완료 시 `completed_ids`에 추가해 판 위 격자 위치에 고정합니다.
-- `interrupted_block`이 발생하면(`ABORTED` 후 `UNKNOWN_INTERRUPTED`) 운영자 HMI(`:8609`)에 `RETRY` / `SKIP` 확정 UI가 활성화되며, 사용자 웹(`:8610`)에는 "점검 중(대기)" 단순 상태등만 표시합니다.
+- **`MapDesign` (설계 입력)**: 24×24 보드, 최대 7층(`133 mm`), 블록(`2x2`·`3x2`·`slope`), `base_mm` 절대 높이 기준. 설계 화면은 `POST /api/plan/check`로 `assembly_planner`와 동일한 규칙을 실시간 검증합니다.
+- **`AssemblyProgress` (실시간 진행)**: `holding_block`이 있으면 3D 디지털 트윈이 TCP 끝에 블록을 부착해 이동 표시하고, 배치 완료 시 `completed_ids`에 추가해 판 위에 고정합니다. `interrupted_block` 발생 시 운영자 HMI(`:8609`)에 `RETRY`/`SKIP` 확정 UI를 띄우고, 사용자 웹(`:8610`)에는 "점검 중(대기)" 단순 상태등만 표시합니다.
+- **외부 `GatewayClient` 진입 경로**: 원격 개발자 클라이언트도 `:8609` HMI Gateway에서 인증·RBAC 검증을 통과한 뒤 내부 루프백 Arbiter(`127.0.0.1:8608`)로 전달됩니다.
 
 ---
 
