@@ -238,7 +238,7 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
   const KEY_MAP = {
     w: '+x', s: '-x', a: '+y', d: '-y', e: '+z', q: '-z',
     c: '+rz', z: '-rz',
-    i: '+rx', k: '-rx', l: '+ry', j: '-ry', o: '+rz', u: '-rz',
+    i: '+ry', k: '-ry', l: '+rx', j: '-rx', o: '+rz', u: '-rz',
   };
 
   // 캡처 단계에서 처리하여 드롭다운·버튼·체크박스·숫자 입력창 포커스 중에도

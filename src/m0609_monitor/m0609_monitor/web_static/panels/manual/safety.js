@@ -441,7 +441,7 @@ export function initSafety(control, { onNote, onRender }) {
       '필요 시 수직 안전 후퇴 후 홈 위치(0,0,90,0,90,0)로 이동합니다. 진행할까요?',
       { title: '안전 홈 복귀', okLabel: '홈 이동' },
     ))) return;
-    callManual('move_home', { safe_z: 120.0, vel_j: 25.0 });
+    callManual('move_home', { safe_z: 120.0, vel_j: 12.0 });
   };
 
   modeManualBtn.onclick = async () => {
