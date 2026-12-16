@@ -110,6 +110,7 @@ class BlockFSM:
         self._sync_reporter = sync_reporter or _make_default_sync_reporter(gateway, arbiter_url=arbiter_url)
 
         self._lock = threading.RLock()
+        self._cache_lock = threading.Lock()
         self._stop_watcher = threading.Event()
         self._stop_worker = threading.Event()
         self._watcher_thread: Optional[threading.Thread] = None
@@ -171,7 +172,7 @@ class BlockFSM:
             pass
 
     def _get_cached_or_live_state(self) -> Dict[str, Any]:
-        with self._lock:
+        with self._cache_lock:
             return dict(self.cached_state)
 
     def _make_skills(self) -> AssemblySkills:
@@ -224,7 +225,7 @@ class BlockFSM:
         except Exception:
             raw = {}
 
-        with self._lock:
+        with self._cache_lock:
             for k in ('q', 'system', 'gripper_rad', 'gripper_fresh', 'packml_state', 'safe_home_ok'):
                 if k in raw:
                     self.cached_state[k] = raw[k]
@@ -232,8 +233,9 @@ class BlockFSM:
             for k, v in raw.items():
                 if k not in self.cached_state:
                     self.cached_state[k] = v
-
             pstate = str(self.cached_state.get('packml_state') or '').upper()
+
+        with self._lock:
             active_now = self.state in ACTIVE_STATES
             oid = self.active_order_id
 
@@ -286,6 +288,8 @@ class BlockFSM:
 
     # ---- 공개 API -----------------------------------------------------------
     def status(self) -> Dict[str, Any]:
+        with self._cache_lock:
+            cached_copy = copy.deepcopy(self.cached_state)
         with self._lock:
             interrupted = self.state_db.get_interrupted_steps()
             return {
@@ -298,7 +302,7 @@ class BlockFSM:
                 'queued_count': self.state_db.queued_count(),
                 'unresolved_interrupted_count': len(interrupted),
                 'interrupted_steps': interrupted,
-                'cached_state': copy.deepcopy(self.cached_state),
+                'cached_state': cached_copy,
             }
 
     def submit_order(self, map_design: Any) -> Tuple[bool, int, Dict[str, Any]]:
@@ -353,16 +357,21 @@ class BlockFSM:
                 target_order = self.state_db.get_order(cand['order_id'])
 
             oid = target_order['order_id']  # type: ignore[index]
-            self.station_loader.reload_if_changed()
-            # 미해결 중단 단계 == 0 이 검증되었으므로 동기화 완료 보고
-            self._report_sync(True, True, None)
-
             prefer_resume = (target_order['status'] == 'PAUSED')  # type: ignore[index]
-            ok_arb, code_arb, msg_arb = self._acquire_and_start_arbiter(prefer_resume=prefer_resume)
-            if not ok_arb:
-                self._set_state(IDLE, alert=msg_arb)
-                return False, code_arb, {'ok': False, 'error': msg_arb}
+            # 네트워크/ROS 아비터 호출 중 self._lock 점유 금지 (데드락 방지) — 상태만 먼저 예약
+            self.state = PLANNING
+            self.alert = None
 
+        self.station_loader.reload_if_changed()
+        # 미해결 중단 단계 == 0 이 검증되었으므로 동기화 완료 보고
+        self._report_sync(True, True, None)
+
+        ok_arb, code_arb, msg_arb = self._acquire_and_start_arbiter(prefer_resume=prefer_resume)
+        if not ok_arb:
+            self._set_state(IDLE, alert=msg_arb)
+            return False, code_arb, {'ok': False, 'error': msg_arb}
+
+        with self._lock:
             self.active_order_id = oid
             self.placed_blocks = self.state_db.get_placed_blocks(oid)
             self.state_db.set_order_status(oid, 'RUNNING')

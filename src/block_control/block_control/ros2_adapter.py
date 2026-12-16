@@ -19,7 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from action_msgs.msg import GoalStatus
 from rclpy.action import ActionClient
-from rclpy.callback_groups import CallbackGroup, ReentrantCallbackGroup
+from rclpy.callback_groups import CallbackGroup, MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
@@ -78,8 +78,11 @@ class Ros2GatewayAdapter(GatewayAdapter):
         self._cancel_requested: bool = False
         self._goal_handle_ready_ev = threading.Event()
 
+        # /cell/arbiter/status 구독은 전용 MutuallyExclusiveCallbackGroup으로 분리해
+        # 10 Hz 상태 푸시가 MultiThreadedExecutor 스레드 풀을 점유(고갈)하지 않도록 차단한다.
+        self._status_cb_group = MutuallyExclusiveCallbackGroup()
         status_qos = QoSProfile(
-            depth=10,
+            depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
             durability=DurabilityPolicy.TRANSIENT_LOCAL,
         )
@@ -88,7 +91,7 @@ class Ros2GatewayAdapter(GatewayAdapter):
             '/cell/arbiter/status',
             self._on_arbiter_status,
             status_qos,
-            callback_group=self._cb_group,
+            callback_group=self._status_cb_group,
         )
 
         self._lease_cli = self._node.create_client(

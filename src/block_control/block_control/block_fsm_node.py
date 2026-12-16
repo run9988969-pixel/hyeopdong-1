@@ -309,7 +309,7 @@ class BlockFsmLifecycleNode(LifecycleNode):
         fsm = self.fsm
         if fsm is None:
             return
-        with fsm._lock:
+        with fsm._cache_lock:
             for k in ('q', 'system', 'gripper_rad', 'gripper_fresh', 'packml_state', 'safe_home_ok'):
                 if k in st:
                     fsm.cached_state[k] = st[k]
@@ -322,10 +322,11 @@ class BlockFsmLifecycleNode(LifecycleNode):
         if fsm is None:
             return
         with self._abort_lock:
-            with fsm._lock:
+            with fsm._cache_lock:
                 fsm.cached_state['packml_state'] = 'ABORTED'
                 if 'estop_latched' in st:
                     fsm.cached_state['estop_latched'] = bool(st['estop_latched'])
+            with fsm._lock:
                 active_now = fsm.state in ACTIVE_STATES
             if not active_now:
                 return
@@ -739,7 +740,7 @@ def main(args: Optional[List[str]] = None) -> None:
         db_path=parsed.db_path,
         station_config=parsed.station_config,
     )
-    executor = MultiThreadedExecutor(num_threads=4)
+    executor = MultiThreadedExecutor(num_threads=6)
     executor.add_node(node)
 
     def _sig_handler(_signum: int, _frame: Any) -> None:
