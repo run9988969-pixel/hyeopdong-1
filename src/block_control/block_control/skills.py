@@ -51,6 +51,12 @@ class AssemblySkills(ABC):
     def pick(self, task) -> SkillResult:
         """레인에서 task 블록을 집어 들어 올린다."""
 
+    def regrasp(self, task) -> SkillResult:
+        """방향 전환 지그(재파지 스테이션)를 이용해 파지 축을 전환한다. 기본 No-op."""
+        if not (isinstance(task, dict) and task.get('needs_regrasp')):
+            return SkillResult.success('재파지 불필요')
+        return SkillResult.success('재파지 완료 (기본 No-op)')
+
     @abstractmethod
     def transport(self, task, placed) -> SkillResult:
         """집은 블록을 놓을 자리 위(접근점)까지 옮긴다. placed: 이미 놓인 블록 task 목록 (피할 대상)."""
@@ -87,6 +93,11 @@ class MockSkills(AssemblySkills):
         if r.ok:
             self.holding = {'type': task['type'], 'color': task['color']}
         return r
+
+    def regrasp(self, task):
+        if not (isinstance(task, dict) and task.get('needs_regrasp')):
+            return SkillResult.success('재파지 불필요 (Mock)')
+        return self._step('regrasp', task, '방향 전환 재파지 (Mock)')
 
     def transport(self, task, placed):
         return self._step('transport', task, f'놓을 자리 위로 운반 (Mock, 피할 블록 {len(placed)}개)')
@@ -240,9 +251,32 @@ class SimSkills(MockSkills):
 
     name = 'sim'
 
-    def __init__(self, cfg_path, fail=None, margin=None, pick_pose_deg=None):
+    def __init__(
+        self,
+        cfg_path,
+        fail=None,
+        margin=None,
+        pick_pose_deg=None,
+        *,
+        cfg=None,
+        tasks=None,
+        robot=None,
+    ):
         super().__init__(fail)
-        self.real = DoosanSkills(cfg_path, margin=margin)
+        if cfg is None:
+            import json
+            from pathlib import Path
+            p = Path(cfg_path)
+            cfg = json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}
+        self.real = DoosanSkills(
+            cfg,
+            cfg_path,
+            list(tasks or []),
+            robot=robot,
+            calib=False,
+            moveit=True,
+            margin=margin,
+        )
         self.pick_pose_deg = pick_pose_deg      # Mock 집기 뒤 가짜 로봇을 둘 자세 (레인 위로 돌아간 것처럼)
 
     def pick(self, task):
