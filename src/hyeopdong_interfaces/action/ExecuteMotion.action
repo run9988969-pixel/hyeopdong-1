@@ -1,0 +1,32 @@
+uint8 TYPE_MOVE_LINE = 1
+uint8 TYPE_MOVE_JOINT = 2
+uint8 TYPE_MOVE_JOINT_PATH = 3
+uint8 TYPE_MOVE_HOME = 4
+uint8 TYPE_RETRACT_Z = 5
+uint8 TYPE_STEP_JOG = 6
+
+uint8 motion_type
+string lease_token
+string owner_id
+string caller
+float64[6] target_pose
+float64[] waypoints_flat
+float32 vel
+float32 acc
+string coord_ref
+int32 user_coord_id
+string mode
+float32 safe_z
+float32 current_z
+bool has_current_z
+bool check_start
+---
+bool ok
+uint16 http_equiv_code
+string error_code
+string message
+float64[6] final_pose
+---
+float32 elapsed_sec
+float64[6] current_pose
+float32 progress_ratio

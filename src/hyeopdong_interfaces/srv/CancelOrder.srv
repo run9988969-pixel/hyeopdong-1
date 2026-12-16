@@ -1,0 +1,7 @@
+string order_id
+string reason
+---
+bool ok
+uint16 http_equiv_code
+string new_order_status
+string message

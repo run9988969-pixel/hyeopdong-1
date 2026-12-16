@@ -1,0 +1,9 @@
+builtin_interfaces/Time stamp
+string lease_token
+string owner_id
+string session_key
+uint8 axis
+uint8 coord_ref
+float32 speed_pct
+bool deadman_pressed
+uint64 seq

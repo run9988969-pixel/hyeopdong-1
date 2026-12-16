@@ -1,0 +1,7 @@
+string order_id
+string operator_id
+---
+bool ok
+uint16 http_equiv_code
+string new_fsm_state
+string message

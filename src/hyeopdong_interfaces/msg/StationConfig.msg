@@ -1,0 +1,5 @@
+builtin_interfaces/Time stamp
+uint64 station_version
+float64 plate_top_z_mm
+string board_frame_mode
+string station_yaml_json

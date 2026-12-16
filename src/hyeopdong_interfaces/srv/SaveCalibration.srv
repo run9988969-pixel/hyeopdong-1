@@ -1,0 +1,6 @@
+string filename
+string station_yaml_json
+---
+bool ok
+uint64 station_version
+string message

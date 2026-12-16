@@ -1,0 +1,13 @@
+string order_id
+string decision
+int32 step_order
+bool gripper_cleared
+bool regrasp_station_cleared
+bool gripper_open_verified
+---
+bool ok
+uint16 http_equiv_code
+string new_fsm_state
+string new_order_status
+uint32 unresolved_count
+string message

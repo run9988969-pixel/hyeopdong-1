@@ -1,0 +1,33 @@
+uint8 OP_ACQUIRE = 1
+uint8 OP_RENEW = 2
+uint8 OP_RELEASE = 3
+uint8 OP_VALIDATE = 4
+uint8 OP_UPGRADE = 5
+uint8 OP_SET_DEV_MODE = 6
+
+uint8 op
+string owner_id
+string role
+string auth_role
+string token
+string new_role
+float32 ttl_sec
+bool preempt
+bool touch
+bool dev_enabled
+string[] allowed_lease_roles
+string[] allowed_auth_roles
+---
+bool ok
+uint16 http_equiv_code
+string token
+string owner_id
+string role
+string auth_role
+uint64 seq
+float32 ttl_sec
+float32 ttl_remaining
+bool locked
+bool dev_enabled
+string record_json
+string message

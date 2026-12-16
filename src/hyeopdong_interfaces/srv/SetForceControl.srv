@@ -1,0 +1,14 @@
+bool enable
+string lease_token
+string owner_id
+string caller
+float64[6] f_target
+uint8[6] f_dir
+float64[6] stiffness
+string coord_ref
+int32 user_coord_id
+uint8 mod
+---
+bool ok
+uint16 http_equiv_code
+string message

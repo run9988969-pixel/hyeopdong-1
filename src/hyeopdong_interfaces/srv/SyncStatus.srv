@@ -1,0 +1,6 @@
+bool db_synced
+bool scene_synced
+string interrupted_block_json
+---
+bool ok
+string message
