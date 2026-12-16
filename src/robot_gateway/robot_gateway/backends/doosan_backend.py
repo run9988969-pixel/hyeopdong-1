@@ -189,13 +189,17 @@ class DoosanBackend(RobotBackend):
 
         from dsr_msgs2.srv import (
             ChangeOperationSpeed,
+            CheckForceCondition,
             CheckMotion,
+            CheckPositionCondition,
             GetCurrentPosj,
             GetCurrentPosx,
             GetRobotState,
+            GetToolForce,
             Jog,
             MoveJoint,
             MoveLine,
+            MovePeriodic,
             MoveSplineJoint,
             MoveStop,
             ReleaseComplianceCtrl,
@@ -240,6 +244,10 @@ class DoosanBackend(RobotBackend):
                 MoveSplineJoint,
                 _make_client(node, MoveSplineJoint, f'{controller}/motion/move_spline_joint', io_cb_group),
             ),
+            'move_periodic': (
+                MovePeriodic,
+                _make_client(node, MovePeriodic, f'{controller}/motion/move_periodic', io_cb_group),
+            ),
             'check_motion': (
                 CheckMotion,
                 _make_client(node, CheckMotion, f'{controller}/motion/check_motion', io_cb_group),
@@ -252,6 +260,18 @@ class DoosanBackend(RobotBackend):
             'get_posx': (
                 GetCurrentPosx,
                 _make_client(node, GetCurrentPosx, f'{controller}/aux_control/get_current_posx', io_cb_group),
+            ),
+            'get_tool_force': (
+                GetToolForce,
+                _make_client(node, GetToolForce, f'{controller}/aux_control/get_tool_force', io_cb_group),
+            ),
+            'check_force': (
+                CheckForceCondition,
+                _make_client(node, CheckForceCondition, f'{controller}/force/check_force_condition', io_cb_group),
+            ),
+            'check_pos': (
+                CheckPositionCondition,
+                _make_client(node, CheckPositionCondition, f'{controller}/force/check_position_condition', io_cb_group),
             ),
             'release_force': (
                 ReleaseForce,
@@ -867,6 +887,391 @@ class DoosanBackend(RobotBackend):
             return CommandResult(True, f'힘·순응제어 활성 ({coord_ref})')
         self._force_active = False
         return CommandResult(True, f'순수 순응제어 활성 ({coord_ref})')
+
+    # ---- 원자적 힘 제어 프리미티브 (25 Hz 스로틀링 · 안전 종료 순서 강제) ---
+    _DR_COND_NONE = -10000.0
+    _FORCE_POLL_SEC = 0.04   # 25 Hz (dsr_controller2 서비스 큐 보호)
+    _FZ_BIAS_MAX_N = 10.0
+    _STX_HARD = [3000.0, 3000.0, 500.0, 300.0, 300.0, 300.0]
+    _STX_SOFT = [1000.0, 1000.0, 500.0, 200.0, 200.0, 200.0]
+    _STX_SLIDE = [3000.0, 3000.0, 300.0, 200.0, 200.0, 200.0]
+    _DEFAULT_WIGGLE_AMP = [1.5, 1.5, 0.0, 0.0, 0.0, 2.0]
+    _DEFAULT_WIGGLE_PERIOD = [1.0, 1.4, 1.0, 1.0, 1.0, 1.2]
+
+    def _get_tool_force_base(self) -> Optional[list]:
+        srv_cls, _ = self._srvs['get_tool_force']
+        req = srv_cls.Request()
+        req.ref = 0  # DR_BASE
+        ok, res, _ = self._call_raw('get_tool_force', req, timeout=1.5)
+        if ok and res is not None and getattr(res, 'success', False):
+            tf = getattr(res, 'tool_force', None)
+            if tf is not None and len(tf) >= 6:
+                return [float(v) for v in tf[:6]]
+        return None
+
+    def _sleep_cancelable(self, sec: float) -> bool:
+        """sec 동안 20ms 간격으로 취소를 감시하며 대기. 취소되면 True."""
+        end = time.monotonic() + max(0.0, float(sec))
+        while time.monotonic() < end:
+            if self.is_cancelled():
+                return True
+            time.sleep(min(0.02, max(0.0, end - time.monotonic())))
+        return self.is_cancelled()
+
+    def _wait_motion_stopped(self, timeout_sec: float = 1.5) -> bool:
+        """비동기 모션이 완전히 정지(check_motion == 0)할 때까지 대기한다."""
+        chk_cls, _ = self._srvs['check_motion']
+        deadline = time.monotonic() + max(0.2, float(timeout_sec))
+        while time.monotonic() < deadline:
+            ok, res, _ = self._call_raw('check_motion', chk_cls.Request(), timeout=1.0)
+            if ok and res is not None and int(getattr(res, 'status', 0)) == 0:
+                return True
+            time.sleep(self._FORCE_POLL_SEC)
+        return False
+
+    def _stop_and_release_force(self, stop_motion: bool = False, settle_sec: float = 0.0) -> None:
+        """비동기 모션 정지(check_motion==0) 확인 후 force -> compliance 역순 해제."""
+        if stop_motion:
+            self._fire_move_stop(DR_SSTO)
+            if not self._wait_motion_stopped(timeout_sec=1.5):
+                self._fire_move_stop(DR_QSTOP)
+                self._wait_motion_stopped(timeout_sec=0.8)
+            if settle_sec > 0.0:
+                time.sleep(settle_sec)
+        try:
+            self.force_control(enable=False, timeout=2.0)
+        except Exception:
+            pass
+
+    def _safety_aborted(self) -> Optional[int]:
+        cur = self.get_robot_state()
+        if cur in (3, 5, 6, 9, 10):
+            return cur
+        return None
+
+    def force_down(
+        self,
+        push_n: float = 15.0,
+        threshold_n: float = 10.0,
+        hold_sec: float = 0.0,
+        timeout_sec: float = 10.0,
+        min_travel_mm: float = 0.0,
+        stiffness=None,
+    ) -> CommandResult:
+        stx = [float(v) for v in stiffness[:6]] if (stiffness is not None and len(stiffness) == 6 and any(v > 0 for v in stiffness)) else list(self._STX_HARD)
+        tries = 2 if float(min_travel_mm) > 0.0 else 1
+        last_travel = 0.0
+        last_pose = None
+
+        for attempt in range(tries):
+            if self.is_cancelled():
+                return CommandResult(False, 'force_down 시작 전 중단됨', data={'locked': True})
+            p0 = self.current_posx(ref=0)
+            z0 = float(p0[2]) if p0 is not None else None
+            push_eff = float(push_n)
+            th_eff = float(threshold_n)
+
+            if float(min_travel_mm) > 0.0:
+                tf = self._get_tool_force_base()
+                if tf is not None:
+                    fz0 = float(tf[2])
+                    if abs(fz0) > self._FZ_BIAS_MAX_N:
+                        return CommandResult(
+                            False,
+                            f'힘 센서 초기 바이어스 초과 (Fz={fz0:.2f} N > {self._FZ_BIAS_MAX_N:.1f} N)',
+                            data={'error_code': 'FORCE_BIAS'},
+                        )
+                    bias = max(fz0, 0.0)
+                    push_eff += bias
+                    th_eff += bias
+
+            met = False
+            aborted_msg = ''
+            aborted_locked = False
+            try:
+                fc_res = self.force_control(
+                    enable=True,
+                    f_target=[0.0, 0.0, -push_eff, 0.0, 0.0, 0.0],
+                    f_dir=[0, 0, 1, 0, 0, 0],
+                    stiffness=stx,
+                    coord_ref='base',
+                    mod=0,
+                )
+                if not fc_res.ok:
+                    return CommandResult(False, f'force_down 시작 실패: {fc_res.message}')
+                if self._sleep_cancelable(0.15):
+                    aborted_msg = 'force_down 중단됨 (취소 감지)'
+                    aborted_locked = True
+                else:
+                    cf_cls, _ = self._srvs['check_force']
+                    cf_req = cf_cls.Request()
+                    cf_req.axis = 2  # DR_AXIS_Z
+                    cf_req.min = float(th_eff)
+                    cf_req.max = self._DR_COND_NONE
+                    cf_req.ref = 0   # DR_BASE
+                    deadline = time.monotonic() + max(0.5, float(timeout_sec))
+                    while time.monotonic() < deadline:
+                        if self.is_cancelled():
+                            aborted_msg = 'force_down 중단됨 (취소 감지)'
+                            aborted_locked = True
+                            break
+                        bad_dsr = self._safety_aborted()
+                        if bad_dsr is not None:
+                            aborted_msg = f'force_down 안전정지 중단 (DsrState={bad_dsr})'
+                            aborted_locked = True
+                            break
+                        ok_cf, res_cf, _ = self._call_raw('check_force', cf_req, timeout=1.5)
+                        if ok_cf and res_cf is not None and bool(getattr(res_cf, 'success', False)):
+                            met = True
+                            break
+                        time.sleep(self._FORCE_POLL_SEC)
+                    if met and float(hold_sec) > 0.0:
+                        if self._sleep_cancelable(float(hold_sec)):
+                            aborted_msg = 'force_down 유지 중 중단됨 (취소 감지)'
+                            aborted_locked = True
+                            met = False
+                    last_pose = self.current_posx(ref=0)
+            finally:
+                self._stop_and_release_force(stop_motion=False)
+
+            if aborted_msg:
+                return CommandResult(False, aborted_msg, data={'locked': aborted_locked})
+            if not met:
+                return CommandResult(
+                    False,
+                    f'force_down 접촉 타임아웃 ({push_eff:.1f} N, {timeout_sec:.1f} s)',
+                    data={
+                        'error_code': 'FORCE_TIMEOUT',
+                        'condition_met': False,
+                        'final_pose': last_pose or self.pose or [0.0] * 6,
+                    },
+                )
+            z1 = float(last_pose[2]) if last_pose is not None else 0.0
+            last_travel = (z0 - z1) if (z0 is not None and last_pose is not None) else float(min_travel_mm)
+            if float(min_travel_mm) <= 0.0 or last_travel >= float(min_travel_mm):
+                return CommandResult(
+                    True,
+                    f'force_down 접촉 완료 (push={push_eff:.1f}N, z={z1:.2f}mm, travel={last_travel:.2f}mm)',
+                    data={
+                        'condition_met': True,
+                        'contact_z_mm': z1,
+                        'travel_mm': round(last_travel, 3),
+                        'final_pose': list(last_pose) if last_pose is not None else (self.pose or [0.0] * 6),
+                        'pose': list(last_pose) if last_pose is not None else (self.pose or [0.0] * 6),
+                    },
+                )
+            if attempt + 1 < tries:
+                if self._sleep_cancelable(0.3):
+                    return CommandResult(False, 'force_down 재시도 대기 중 중단됨', data={'locked': True})
+
+        return CommandResult(
+            False,
+            f'힘 센서 오검출 (하강 {last_travel:+.2f} mm < 최소 {float(min_travel_mm):.2f} mm)',
+            data={
+                'error_code': 'FORCE_FALSE_TRIGGER',
+                'condition_met': False,
+                'contact_z_mm': float(last_pose[2]) if last_pose is not None else 0.0,
+                'travel_mm': round(last_travel, 3),
+                'final_pose': list(last_pose) if last_pose is not None else (self.pose or [0.0] * 6),
+            },
+        )
+
+    def wiggle_place(
+        self,
+        target_z_max_mm: float = 0.0,
+        push_n: float = 20.0,
+        amp=None,
+        period=None,
+        timeout_sec: float = 5.0,
+        periodic_ref: str = 'tool',
+        stiffness=None,
+    ) -> CommandResult:
+        if self.is_cancelled():
+            return CommandResult(False, 'wiggle_place 시작 전 중단됨', data={'locked': True})
+        stx = [float(v) for v in stiffness[:6]] if (stiffness is not None and len(stiffness) == 6 and any(v > 0 for v in stiffness)) else list(self._STX_SOFT)
+        amp_vec = [float(v) for v in amp[:6]] if (amp is not None and len(amp) == 6 and any(abs(v) > 1e-9 for v in amp)) else list(self._DEFAULT_WIGGLE_AMP)
+        per_vec = [float(v) for v in period[:6]] if (period is not None and len(period) == 6 and all(v > 0 for v in period)) else list(self._DEFAULT_WIGGLE_PERIOD)
+        ref_code = 1 if str(periodic_ref or 'tool').strip().lower() == 'tool' else 0
+
+        p0 = self.current_posx(ref=0)
+        z0 = float(p0[2]) if p0 is not None else 0.0
+        engaged = False
+        motion_started = False
+        aborted_msg = ''
+        aborted_locked = False
+        try:
+            fc_res = self.force_control(
+                enable=True,
+                f_target=[0.0, 0.0, -float(push_n), 0.0, 0.0, 0.0],
+                f_dir=[0, 0, 1, 0, 0, 0],
+                stiffness=stx,
+                coord_ref='base',
+                mod=0,
+            )
+            if not fc_res.ok:
+                return CommandResult(False, f'wiggle_place 힘 제어 시작 실패: {fc_res.message}')
+            if self._sleep_cancelable(0.15):
+                aborted_msg = 'wiggle_place 중단됨 (취소 감지)'
+                aborted_locked = True
+            else:
+                mp_cls, _ = self._srvs['move_periodic']
+                mp_req = mp_cls.Request()
+                mp_req.amp = amp_vec
+                mp_req.periodic = per_vec
+                mp_req.acc = 0.2
+                mp_req.repeat = 20
+                mp_req.ref = ref_code
+                mp_req.sync_type = 1  # ASYNC
+                ok_mp, msg_mp = self._call('move_periodic', mp_req, timeout=3.0)
+                if not ok_mp:
+                    return CommandResult(False, f'wiggle_place move_periodic 실패: {msg_mp}')
+                motion_started = True
+
+                cp_cls, _ = self._srvs['check_pos']
+                cp_req = cp_cls.Request()
+                cp_req.axis = 2  # DR_AXIS_Z
+                cp_req.min = self._DR_COND_NONE
+                cp_req.max = float(target_z_max_mm)
+                cp_req.ref = 0   # DR_BASE
+                cp_req.mode = 0  # DR_MV_MOD_ABS
+                cp_req.pos = [0.0] * 6
+
+                chk_cls, _ = self._srvs['check_motion']
+                deadline = time.monotonic() + max(0.5, float(timeout_sec))
+                while time.monotonic() < deadline:
+                    if self.is_cancelled():
+                        aborted_msg = 'wiggle_place 중단됨 (취소 감지)'
+                        aborted_locked = True
+                        break
+                    bad_dsr = self._safety_aborted()
+                    if bad_dsr is not None:
+                        aborted_msg = f'wiggle_place 안전정지 중단 (DsrState={bad_dsr})'
+                        aborted_locked = True
+                        break
+                    ok_cp, res_cp, _ = self._call_raw('check_pos', cp_req, timeout=1.5)
+                    if ok_cp and res_cp is not None and bool(getattr(res_cp, 'success', False)):
+                        engaged = True
+                        break
+                    ok_cm, res_cm, _ = self._call_raw('check_motion', chk_cls.Request(), timeout=1.0)
+                    if ok_cm and res_cm is not None and int(getattr(res_cm, 'status', 1)) == 0:
+                        break
+                    time.sleep(self._FORCE_POLL_SEC)
+        finally:
+            self._stop_and_release_force(stop_motion=motion_started, settle_sec=0.2)
+
+        if aborted_msg:
+            return CommandResult(False, aborted_msg, data={'locked': aborted_locked})
+        p1 = self.current_posx(ref=0) or p0 or [0.0] * 6
+        z1 = float(p1[2])
+        return CommandResult(
+            True,
+            f'wiggle_place {"맞물림 완료" if engaged else "타임아웃(미맞물림)"} (z={z1:.2f}mm, 목표<={target_z_max_mm:.2f}mm)',
+            data={
+                'condition_met': engaged,
+                'contact_z_mm': z1,
+                'travel_mm': round(z0 - z1, 3),
+                'final_pose': list(p1),
+                'pose': list(p1),
+            },
+        )
+
+    def slide_to(
+        self,
+        target_pose_base,
+        vel: float = 5.0,
+        force_limit_n: float = 5.0,
+        push_n: float = 5.0,
+        timeout_sec: float = 8.0,
+        stiffness=None,
+    ) -> CommandResult:
+        if self.is_cancelled():
+            return CommandResult(False, 'slide_to 시작 전 중단됨', data={'locked': True})
+        stx = [float(v) for v in stiffness[:6]] if (stiffness is not None and len(stiffness) == 6 and any(v > 0 for v in stiffness)) else list(self._STX_SLIDE)
+        p0 = self.current_posx(ref=0)
+        tf0 = self._get_tool_force_base()
+        fx0, fy0 = (float(tf0[0]), float(tf0[1])) if tf0 is not None else (0.0, 0.0)
+
+        hit = False
+        motion_started = False
+        aborted_msg = ''
+        aborted_locked = False
+        try:
+            fc_res = self.force_control(
+                enable=True,
+                f_target=[0.0, 0.0, -float(push_n), 0.0, 0.0, 0.0],
+                f_dir=[0, 0, 1, 0, 0, 0],
+                stiffness=stx,
+                coord_ref='base',
+                mod=0,
+            )
+            if not fc_res.ok:
+                return CommandResult(False, f'slide_to 힘 제어 시작 실패: {fc_res.message}')
+            if self._sleep_cancelable(0.15):
+                aborted_msg = 'slide_to 중단됨 (취소 감지)'
+                aborted_locked = True
+            else:
+                ml_cls, _ = self._srvs['move_line']
+                ml_req = ml_cls.Request()
+                ml_req.pos = [float(v) for v in target_pose_base[:6]]
+                v = max(1.0, float(vel))
+                ml_req.vel = [v, 30.0]
+                ml_req.acc = [v * 2.0, 60.0]
+                ml_req.time = 0.0
+                ml_req.radius = 0.0
+                ml_req.ref = 0    # DR_BASE
+                ml_req.mode = 0   # ABS
+                ml_req.blend_type = 0
+                ml_req.sync_type = 1  # ASYNC
+                ok_ml, msg_ml = self._call('move_line', ml_req, timeout=3.0)
+                if not ok_ml:
+                    return CommandResult(False, f'slide_to move_line 실패: {msg_ml}')
+                motion_started = True
+
+                # 초기 가속 구간 스킵
+                if self._sleep_cancelable(0.15):
+                    aborted_msg = 'slide_to 중단됨 (취소 감지)'
+                    aborted_locked = True
+                else:
+                    chk_cls, _ = self._srvs['check_motion']
+                    deadline = time.monotonic() + max(0.5, float(timeout_sec))
+                    while time.monotonic() < deadline:
+                        if self.is_cancelled():
+                            aborted_msg = 'slide_to 중단됨 (취소 감지)'
+                            aborted_locked = True
+                            break
+                        bad_dsr = self._safety_aborted()
+                        if bad_dsr is not None:
+                            aborted_msg = f'slide_to 안전정지 중단 (DsrState={bad_dsr})'
+                            aborted_locked = True
+                            break
+                        tf = self._get_tool_force_base()
+                        if tf is not None:
+                            dfxy = math.hypot(float(tf[0]) - fx0, float(tf[1]) - fy0)
+                            if dfxy > float(force_limit_n):
+                                hit = True
+                                break
+                        ok_cm, res_cm, _ = self._call_raw('check_motion', chk_cls.Request(), timeout=1.0)
+                        if ok_cm and res_cm is not None and int(getattr(res_cm, 'status', 1)) == 0:
+                            break
+                        time.sleep(self._FORCE_POLL_SEC)
+        finally:
+            self._stop_and_release_force(stop_motion=motion_started, settle_sec=0.2)
+
+        if aborted_msg:
+            return CommandResult(False, aborted_msg, data={'locked': aborted_locked})
+        p1 = self.current_posx(ref=0) or p0 or [0.0] * 6
+        travel = math.hypot(float(p1[0]) - float(p0[0]), float(p1[1]) - float(p0[1])) if p0 is not None else 0.0
+        return CommandResult(
+            True,
+            f'slide_to {"측면 접촉 정지" if hit else "목표 도달"} (travel={travel:.2f}mm)',
+            data={
+                'condition_met': hit,
+                'contact_z_mm': float(p1[2]),
+                'travel_mm': round(travel, 3),
+                'final_pose': list(p1),
+                'pose': list(p1),
+            },
+        )
 
     def _set_do(self, index, value):
         srv_cls, _ = self._srvs['set_do']

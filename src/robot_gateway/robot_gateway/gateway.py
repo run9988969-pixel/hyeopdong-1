@@ -874,3 +874,125 @@ class RobotGateway:
             allow_when_estopped=not on,
             caller=caller,
         )
+
+    def force_down(
+        self,
+        owner='fsm',
+        push_n: float = 15.0,
+        threshold_n: float = 10.0,
+        hold_sec: float = 0.0,
+        timeout_sec: float = 10.0,
+        min_travel_mm: float = 0.0,
+        stiffness=None,
+        caller='auto',
+    ) -> CommandResult:
+        p = max(1.0, min(60.0, float(push_n)))
+        th = max(0.5, min(60.0, float(threshold_n)))
+        h = max(0.0, min(5.0, float(hold_sec)))
+        to = max(0.5, min(60.0, float(timeout_sec)))
+        mt = max(0.0, min(50.0, float(min_travel_mm)))
+        stx = None
+        if stiffness is not None:
+            try:
+                stx = self._vec6(stiffness, 'stiffness')
+            except ValueError as e:
+                return self._record(owner, 'force_down', CommandResult(False, str(e)))
+
+        def _call():
+            try:
+                return self.backend.force_down(
+                    push_n=p,
+                    threshold_n=th,
+                    hold_sec=h,
+                    timeout_sec=to,
+                    min_travel_mm=mt,
+                    stiffness=stx,
+                )
+            finally:
+                with self._state_lock:
+                    self._force_active = False
+                    self._comp_active = False
+
+        return self._run_serialized(owner, 'force_down', _call, caller=caller)
+
+    def wiggle_place(
+        self,
+        owner='fsm',
+        target_z_max_mm: float = 0.0,
+        push_n: float = 20.0,
+        amp=None,
+        period=None,
+        timeout_sec: float = 5.0,
+        periodic_ref: str = 'tool',
+        stiffness=None,
+        caller='auto',
+    ) -> CommandResult:
+        p = max(1.0, min(50.0, float(push_n)))
+        to = max(0.5, min(30.0, float(timeout_sec)))
+        pref = 'base' if str(periodic_ref or 'tool').strip().lower() == 'base' else 'tool'
+        amp_v = per_v = stx = None
+        try:
+            if amp is not None:
+                amp_v = self._vec6(amp, 'amp')
+            if period is not None:
+                per_v = self._vec6(period, 'period')
+            if stiffness is not None:
+                stx = self._vec6(stiffness, 'stiffness')
+        except ValueError as e:
+            return self._record(owner, 'wiggle_place', CommandResult(False, str(e)))
+
+        def _call():
+            try:
+                return self.backend.wiggle_place(
+                    target_z_max_mm=float(target_z_max_mm),
+                    push_n=p,
+                    amp=amp_v,
+                    period=per_v,
+                    timeout_sec=to,
+                    periodic_ref=pref,
+                    stiffness=stx,
+                )
+            finally:
+                with self._state_lock:
+                    self._force_active = False
+                    self._comp_active = False
+
+        return self._run_serialized(owner, 'wiggle_place', _call, caller=caller)
+
+    def slide_to(
+        self,
+        owner='fsm',
+        target_pose_base=None,
+        vel: float = 5.0,
+        force_limit_n: float = 5.0,
+        push_n: float = 5.0,
+        timeout_sec: float = 8.0,
+        stiffness=None,
+        caller='auto',
+    ) -> CommandResult:
+        try:
+            vec = self._vec6(target_pose_base, 'target_pose_base')
+            stx = self._vec6(stiffness, 'stiffness') if stiffness is not None else None
+        except ValueError as e:
+            return self._record(owner, 'slide_to', CommandResult(False, str(e)))
+        v = max(1.0, min(50.0, float(vel)))
+        fl = max(0.5, min(30.0, float(force_limit_n)))
+        p = max(0.5, min(40.0, float(push_n)))
+        to = max(0.5, min(30.0, float(timeout_sec)))
+
+        def _call():
+            try:
+                return self.backend.slide_to(
+                    target_pose_base=vec,
+                    vel=v,
+                    force_limit_n=fl,
+                    push_n=p,
+                    timeout_sec=to,
+                    stiffness=stx,
+                )
+            finally:
+                with self._state_lock:
+                    self._force_active = False
+                    self._comp_active = False
+
+        return self._run_serialized(owner, 'slide_to', _call, caller=caller)

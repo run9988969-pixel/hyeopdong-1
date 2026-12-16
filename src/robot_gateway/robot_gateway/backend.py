@@ -118,6 +118,43 @@ class RobotBackend(ABC):
         """순응·힘제어 시작(enable=True) 및 해제(enable=False)."""
         return CommandResult(False, f'{self.name} 백엔드는 force_control을 지원하지 않습니다')
 
+    def force_down(
+        self,
+        push_n: float = 15.0,
+        threshold_n: float = 10.0,
+        hold_sec: float = 0.0,
+        timeout_sec: float = 10.0,
+        min_travel_mm: float = 0.0,
+        stiffness=None,
+    ) -> CommandResult:
+        """Z 하향 순응+힘 가압 후 목표 힘 도달 시 정지하고 실측 접촉 Base Z를 반환한다."""
+        return CommandResult(False, f'{self.name} 백엔드는 force_down을 지원하지 않습니다')
+
+    def wiggle_place(
+        self,
+        target_z_max_mm: float = 0.0,
+        push_n: float = 20.0,
+        amp=None,
+        period=None,
+        timeout_sec: float = 5.0,
+        periodic_ref: str = 'tool',
+        stiffness=None,
+    ) -> CommandResult:
+        """하향 가압 + 비동기 주기 진동(amove_periodic) 중 목표 Base Z 이하 도달 시 정지한다."""
+        return CommandResult(False, f'{self.name} 백엔드는 wiggle_place를 지원하지 않습니다')
+
+    def slide_to(
+        self,
+        target_pose_base,
+        vel: float = 5.0,
+        force_limit_n: float = 5.0,
+        push_n: float = 5.0,
+        timeout_sec: float = 8.0,
+        stiffness=None,
+    ) -> CommandResult:
+        """하향 가압 유지 + 저속 직선 이동 중 측면 외력 변화(ΔFxy) 감지 시 정지한다."""
+        return CommandResult(False, f'{self.name} 백엔드는 slide_to를 지원하지 않습니다')
+
     def reset_demo_estop(self) -> CommandResult:
         """데모 백엔드 전용 정지 해제 (실기 백엔드에서는 미지원)."""
         return CommandResult(False, '실기 백엔드에서는 지원하지 않습니다')

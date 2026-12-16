@@ -264,6 +264,77 @@ class GatewayClient:
             'coord_ref': coord_ref, 'user_coord_id': user_coord_id, 'mod': int(mod),
         })
 
+    def force_down(
+        self,
+        push_n: float = 15.0,
+        threshold_n: float = 10.0,
+        hold_sec: float = 0.0,
+        timeout_sec: float = 10.0,
+        min_travel_mm: float = 0.0,
+        stiffness=None,
+    ) -> CommandResult:
+        return self._post_cmd(
+            '/api/gateway/force_down',
+            {
+                'owner': self._owner_arg(),
+                'push_n': float(push_n),
+                'threshold_n': float(threshold_n),
+                'hold_sec': float(hold_sec),
+                'timeout_sec': float(timeout_sec),
+                'min_travel_mm': float(min_travel_mm),
+                'stiffness': None if stiffness is None else list(stiffness),
+            },
+            timeout=max(self.timeout, float(timeout_sec) + 15.0),
+        )
+
+    def wiggle_place(
+        self,
+        target_z_max_mm: float = 0.0,
+        push_n: float = 20.0,
+        amp=None,
+        period=None,
+        timeout_sec: float = 5.0,
+        periodic_ref: str = 'tool',
+        stiffness=None,
+    ) -> CommandResult:
+        return self._post_cmd(
+            '/api/gateway/wiggle_place',
+            {
+                'owner': self._owner_arg(),
+                'target_z_max_mm': float(target_z_max_mm),
+                'push_n': float(push_n),
+                'amp': None if amp is None else list(amp),
+                'period': None if period is None else list(period),
+                'timeout_sec': float(timeout_sec),
+                'periodic_ref': str(periodic_ref or 'tool'),
+                'stiffness': None if stiffness is None else list(stiffness),
+            },
+            timeout=max(self.timeout, float(timeout_sec) + 15.0),
+        )
+
+    def slide_to(
+        self,
+        target_pose_base,
+        vel: float = 5.0,
+        force_limit_n: float = 5.0,
+        push_n: float = 5.0,
+        timeout_sec: float = 8.0,
+        stiffness=None,
+    ) -> CommandResult:
+        return self._post_cmd(
+            '/api/gateway/slide_to',
+            {
+                'owner': self._owner_arg(),
+                'target_pose_base': [float(v) for v in target_pose_base[:6]],
+                'vel': float(vel),
+                'force_limit_n': float(force_limit_n),
+                'push_n': float(push_n),
+                'timeout_sec': float(timeout_sec),
+                'stiffness': None if stiffness is None else list(stiffness),
+            },
+            timeout=max(self.timeout, float(timeout_sec) + 15.0),
+        )
+
     def gripper(self, action='open') -> CommandResult:
         return self._post_cmd('/api/gateway/gripper', {'owner': self._owner_arg(), 'action': action})
 

@@ -411,6 +411,10 @@ class Ros2GatewayProxy:
                 'http_code': code,
                 'error_code': str(r.error_code or ''),
                 'pose': [float(v) for v in r.final_pose],
+                'final_pose': [float(v) for v in r.final_pose],
+                'condition_met': bool(r.condition_met),
+                'contact_z_mm': float(r.contact_z_mm),
+                'travel_mm': float(r.travel_mm),
                 'locked': code == 423,
                 'conflict': code == 409,
             },
@@ -839,3 +843,81 @@ class Ros2GatewayProxy:
             str(resp.message or ''),
             data={'http_code': int(resp.http_equiv_code)},
         )
+
+    def force_down(
+        self,
+        owner='fsm',
+        push_n=15.0,
+        threshold_n=10.0,
+        hold_sec=0.0,
+        timeout_sec=10.0,
+        min_travel_mm=0.0,
+        stiffness=None,
+        caller='auto',
+    ) -> CommandResult:
+        goal = ExecuteMotion.Goal()
+        goal.motion_type = ExecuteMotion.Goal.TYPE_FORCE_DOWN
+        goal.owner_id = str(owner or 'fsm')
+        goal.caller = str(caller or 'auto')
+        goal.force_push_n = float(push_n)
+        goal.force_threshold_n = float(threshold_n)
+        goal.hold_sec = float(hold_sec)
+        goal.timeout_sec = float(timeout_sec)
+        goal.min_travel_mm = float(min_travel_mm)
+        if stiffness is not None and len(stiffness) == 6:
+            goal.stiffness = [float(v) for v in stiffness]
+        return self._send_motion_goal(goal, timeout=max(self.motion_timeout, float(timeout_sec) + 15.0))
+
+    def wiggle_place(
+        self,
+        owner='fsm',
+        target_z_max_mm=0.0,
+        push_n=20.0,
+        amp=None,
+        period=None,
+        timeout_sec=5.0,
+        periodic_ref='tool',
+        stiffness=None,
+        caller='auto',
+    ) -> CommandResult:
+        goal = ExecuteMotion.Goal()
+        goal.motion_type = ExecuteMotion.Goal.TYPE_WIGGLE_PLACE
+        goal.owner_id = str(owner or 'fsm')
+        goal.caller = str(caller or 'auto')
+        goal.target_z_max_mm = float(target_z_max_mm)
+        goal.force_push_n = float(push_n)
+        goal.timeout_sec = float(timeout_sec)
+        goal.periodic_ref = str(periodic_ref or 'tool')
+        if amp is not None and len(amp) == 6:
+            goal.periodic_amp = [float(v) for v in amp]
+        if period is not None and len(period) == 6:
+            goal.periodic_period = [float(v) for v in period]
+        if stiffness is not None and len(stiffness) == 6:
+            goal.stiffness = [float(v) for v in stiffness]
+        return self._send_motion_goal(goal, timeout=max(self.motion_timeout, float(timeout_sec) + 15.0))
+
+    def slide_to(
+        self,
+        owner='fsm',
+        target_pose_base=None,
+        vel=5.0,
+        force_limit_n=5.0,
+        push_n=5.0,
+        timeout_sec=8.0,
+        stiffness=None,
+        caller='auto',
+    ) -> CommandResult:
+        if target_pose_base is None or len(target_pose_base) != 6:
+            return CommandResult(False, 'target_pose_base는 정확히 6개 값이어야 합니다')
+        goal = ExecuteMotion.Goal()
+        goal.motion_type = ExecuteMotion.Goal.TYPE_SLIDE_TO
+        goal.owner_id = str(owner or 'fsm')
+        goal.caller = str(caller or 'auto')
+        goal.target_pose = [float(v) for v in target_pose_base]
+        goal.vel = float(vel)
+        goal.force_threshold_n = float(force_limit_n)
+        goal.force_push_n = float(push_n)
+        goal.timeout_sec = float(timeout_sec)
+        if stiffness is not None and len(stiffness) == 6:
+            goal.stiffness = [float(v) for v in stiffness]
+        return self._send_motion_goal(goal, timeout=max(self.motion_timeout, float(timeout_sec) + 15.0))

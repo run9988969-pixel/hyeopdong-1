@@ -153,6 +153,40 @@ def handle_gateway_post(handler, path, token, _is_local):
             mod=body.get('mod', 0),
             caller=caller,
         )
+    elif action == 'force_down':
+        res = gw.force_down(
+            owner=owner_for_call,
+            push_n=body.get('push_n', 15.0),
+            threshold_n=body.get('threshold_n', 10.0),
+            hold_sec=body.get('hold_sec', 0.0),
+            timeout_sec=body.get('timeout_sec', 10.0),
+            min_travel_mm=body.get('min_travel_mm', 0.0),
+            stiffness=body.get('stiffness'),
+            caller=caller,
+        )
+    elif action == 'wiggle_place':
+        res = gw.wiggle_place(
+            owner=owner_for_call,
+            target_z_max_mm=body.get('target_z_max_mm', 0.0),
+            push_n=body.get('push_n', 20.0),
+            amp=body.get('amp'),
+            period=body.get('period'),
+            timeout_sec=body.get('timeout_sec', 5.0),
+            periodic_ref=body.get('periodic_ref', 'tool'),
+            stiffness=body.get('stiffness'),
+            caller=caller,
+        )
+    elif action == 'slide_to':
+        res = gw.slide_to(
+            owner=owner_for_call,
+            target_pose_base=body.get('target_pose_base'),
+            vel=body.get('vel', 5.0),
+            force_limit_n=body.get('force_limit_n', 5.0),
+            push_n=body.get('push_n', 5.0),
+            timeout_sec=body.get('timeout_sec', 8.0),
+            stiffness=body.get('stiffness'),
+            caller=caller,
+        )
     elif action == 'gripper':
         res = gw.gripper(owner=owner_for_call, action=body.get('action', 'open'), caller=caller)
     else:

@@ -1030,6 +1030,48 @@ class ArbiterLifecycleNode(LifecycleNode):
                 coord_ref=req.coord_ref or 'base',
             )
 
+        if mtype == ExecuteMotion.Goal.TYPE_FORCE_DOWN:
+            stx = [float(v) for v in req.stiffness]
+            return gw.force_down(
+                owner=owner,
+                push_n=float(req.force_push_n) if req.force_push_n > 0.0 else 15.0,
+                threshold_n=float(req.force_threshold_n) if req.force_threshold_n > 0.0 else 10.0,
+                hold_sec=float(req.hold_sec) if req.hold_sec > 0.0 else 0.0,
+                timeout_sec=float(req.timeout_sec) if req.timeout_sec > 0.0 else 10.0,
+                min_travel_mm=float(req.min_travel_mm) if req.min_travel_mm > 0.0 else 0.0,
+                stiffness=stx if any(v > 0.0 for v in stx) else None,
+                caller=caller,
+            )
+
+        if mtype == ExecuteMotion.Goal.TYPE_WIGGLE_PLACE:
+            amp = [float(v) for v in req.periodic_amp]
+            per = [float(v) for v in req.periodic_period]
+            stx = [float(v) for v in req.stiffness]
+            return gw.wiggle_place(
+                owner=owner,
+                target_z_max_mm=float(req.target_z_max_mm),
+                push_n=float(req.force_push_n) if req.force_push_n > 0.0 else 20.0,
+                amp=amp if any(abs(v) > 1e-9 for v in amp) else None,
+                period=per if all(v > 0.0 for v in per) else None,
+                timeout_sec=float(req.timeout_sec) if req.timeout_sec > 0.0 else 5.0,
+                periodic_ref=req.periodic_ref or 'tool',
+                stiffness=stx if any(v > 0.0 for v in stx) else None,
+                caller=caller,
+            )
+
+        if mtype == ExecuteMotion.Goal.TYPE_SLIDE_TO:
+            stx = [float(v) for v in req.stiffness]
+            return gw.slide_to(
+                owner=owner,
+                target_pose_base=[float(v) for v in req.target_pose],
+                vel=float(req.vel) if req.vel > 0.0 else 5.0,
+                force_limit_n=float(req.force_threshold_n) if req.force_threshold_n > 0.0 else 5.0,
+                push_n=float(req.force_push_n) if req.force_push_n > 0.0 else 5.0,
+                timeout_sec=float(req.timeout_sec) if req.timeout_sec > 0.0 else 8.0,
+                stiffness=stx if any(v > 0.0 for v in stx) else None,
+                caller=caller,
+            )
+
         return CommandResult(False, f'지원하지 않는 motion_type: {mtype}')
 
     def _cancel_backend_without_latch(self) -> None:
@@ -1151,18 +1193,25 @@ class ArbiterLifecycleNode(LifecycleNode):
             res_msg.http_equiv_code = 200
             res_msg.error_code = ''
             res_msg.message = str(cmd_res.message)
-            pose_out = cmd_res.data.get('pose') or cmd_res.data.get('joints') or final_pose
+            pose_out = cmd_res.data.get('final_pose') or cmd_res.data.get('pose') or cmd_res.data.get('joints') or final_pose
             res_msg.final_pose = [float(v) for v in pose_out] if len(pose_out) == 6 else final_pose
+            res_msg.condition_met = bool(cmd_res.data.get('condition_met', True))
+            res_msg.contact_z_mm = float(cmd_res.data.get('contact_z_mm', res_msg.final_pose[2]))
+            res_msg.travel_mm = float(cmd_res.data.get('travel_mm', 0.0))
             return res_msg
 
         http_code = _http_code_from_result(cmd_res)
-        err_code = 'LOCKED_423' if http_code == 423 else ('CONFLICT_409' if http_code == 409 else 'MOTION_FAILED')
+        err_code = str(cmd_res.data.get('error_code') or ('LOCKED_423' if http_code == 423 else ('CONFLICT_409' if http_code == 409 else 'MOTION_FAILED')))
         goal_handle.abort()
         res_msg.ok = False
         res_msg.http_equiv_code = http_code
         res_msg.error_code = err_code
         res_msg.message = str(cmd_res.message)
-        res_msg.final_pose = final_pose
+        pose_out = cmd_res.data.get('final_pose') or final_pose
+        res_msg.final_pose = [float(v) for v in pose_out] if len(pose_out) == 6 else final_pose
+        res_msg.condition_met = bool(cmd_res.data.get('condition_met', False))
+        res_msg.contact_z_mm = float(cmd_res.data.get('contact_z_mm', res_msg.final_pose[2]))
+        res_msg.travel_mm = float(cmd_res.data.get('travel_mm', 0.0))
         return res_msg
 
 

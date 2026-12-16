@@ -4,6 +4,9 @@ uint8 TYPE_MOVE_JOINT_PATH = 3
 uint8 TYPE_MOVE_HOME = 4
 uint8 TYPE_RETRACT_Z = 5
 uint8 TYPE_STEP_JOG = 6
+uint8 TYPE_FORCE_DOWN = 7
+uint8 TYPE_WIGGLE_PLACE = 8
+uint8 TYPE_SLIDE_TO = 9
 
 uint8 motion_type
 string lease_token
@@ -20,12 +23,25 @@ float32 safe_z
 float32 current_z
 bool has_current_z
 bool check_start
+float32 force_push_n
+float32 force_threshold_n
+float32 hold_sec
+float32 timeout_sec
+float32 min_travel_mm
+float32 target_z_max_mm
+float64[6] periodic_amp
+float64[6] periodic_period
+string periodic_ref
+float64[6] stiffness
 ---
 bool ok
 uint16 http_equiv_code
 string error_code
 string message
 float64[6] final_pose
+bool condition_met
+float64 contact_z_mm
+float64 travel_mm
 ---
 float32 elapsed_sec
 float64[6] current_pose

@@ -59,18 +59,31 @@ class BoardTransform:
     def det(self) -> float:
         return _dot(self.x_axis, _cross(self.y_axis, self.z_axis))
 
+    def user_to_base_mm(self, bx: float, by: float, z_user: float = 0.0) -> Tuple[float, float, float]:
+        """원시 사용자 좌표계 (bx, by, z_user mm; 판 윗면 = plate_top_z_mm)를 로봇 Base 좌표(mm)로 변환한다."""
+        ox, oy, oz = self.origin_mm
+        return (
+            ox + bx * self.x_axis[0] + by * self.y_axis[0] + z_user * self.z_axis[0],
+            oy + bx * self.x_axis[1] + by * self.y_axis[1] + z_user * self.z_axis[1],
+            oz + bx * self.x_axis[2] + by * self.y_axis[2] + z_user * self.z_axis[2],
+        )
+
     def board_to_base_mm(self, bx: float, by: float, bz_above_plate: float = 0.0) -> Tuple[float, float, float]:
         """판 윗면 기준 보드 좌표 (bx, by, bz_above_plate mm)를 로봇 Base 좌표(mm)로 변환한다.
 
         z_in_frame = plate_top_z_mm + bz_above_plate (DRCF User Frame 101과 수치적 일치).
         """
-        zf = float(self.plate_top_z_mm) + float(bz_above_plate)
-        ox, oy, oz = self.origin_mm
-        return (
-            ox + bx * self.x_axis[0] + by * self.y_axis[0] + zf * self.z_axis[0],
-            oy + bx * self.x_axis[1] + by * self.y_axis[1] + zf * self.z_axis[1],
-            oz + bx * self.x_axis[2] + by * self.y_axis[2] + zf * self.z_axis[2],
-        )
+        return self.user_to_base_mm(bx, by, float(self.plate_top_z_mm) + float(bz_above_plate))
+
+    def base_to_user_mm(self, x: float, y: float, z: float) -> Tuple[float, float, float]:
+        """로봇 Base 좌표(mm)를 원시 사용자 좌표계 (bx, by, z_user mm)로 역변환한다."""
+        d = (float(x) - self.origin_mm[0], float(y) - self.origin_mm[1], float(z) - self.origin_mm[2])
+        return (_dot(d, self.x_axis), _dot(d, self.y_axis), _dot(d, self.z_axis))
+
+    def base_to_board_mm(self, x: float, y: float, z: float) -> Tuple[float, float, float]:
+        """로봇 Base 좌표(mm)를 판 윗면 기준 보드 좌표 (bx, by, bz_above_plate mm)로 역변환한다."""
+        bx, by, zf = self.base_to_user_mm(x, y, z)
+        return (bx, by, zf - float(self.plate_top_z_mm))
 
 
 def compute_board_transform(
