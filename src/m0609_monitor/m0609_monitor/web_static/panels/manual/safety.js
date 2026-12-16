@@ -33,7 +33,16 @@ export function initSafety(control, { onNote, onRender }) {
   const recHeading = $('recovery-heading');
   const recCtrlHint = $('recovery-ctrl-hint');
   const recStepsEl = $('recovery-steps');
+  const recHazardWrap = $('recovery-hazard-wrap');
+  const recHazardChk = $('recovery-hazard-chk');
   const recFeedback = $('recovery-feedback');
+  let hazardAck = false;
+  if (recHazardChk) {
+    recHazardChk.addEventListener('change', () => {
+      hazardAck = Boolean(recHazardChk.checked);
+      render();
+    });
+  }
   const recGripOpenBtn = $('manual-rec-grip-open');
   const clearEstopBtn = $('manual-clear-estop');
   const resetBtn = $('manual-reset-safety');
@@ -114,22 +123,34 @@ export function initSafety(control, { onNote, onRender }) {
     const rec = model.recovery;
     if (!rec) {
       recCard.hidden = true;
+      hazardAck = false;
+      if (recHazardChk) recHazardChk.checked = false;
+      if (recHazardWrap) recHazardWrap.hidden = true;
       if (recGripOpenBtn) recGripOpenBtn.hidden = true;
       clearEstopBtn.hidden = true;
       resetBtn.hidden = true;
       if (exitRecBtn) exitRecBtn.hidden = true;
       return;
     }
+    const needHazardAck = rec.kind === 'alarm_unresponsive';
+    if (!needHazardAck) {
+      hazardAck = false;
+      if (recHazardChk) recHazardChk.checked = false;
+    }
+    if (recHazardWrap) recHazardWrap.hidden = !needHazardAck;
     recCard.hidden = false;
     recCard.className = `recovery-card${model.level === 'stop' ? ' stop' : ''}`;
     if (recHeading) recHeading.textContent = rec.heading;
     if (recCtrlHint) {
       recCtrlHint.textContent = rec.needControlNote ? '먼저 상단 [제어권 획득] 필요' : '';
     }
-    const stepsKey = JSON.stringify(rec.steps);
+    const displaySteps = needHazardAck && hazardAck
+      ? rec.steps.map((st, idx) => (idx === 0 ? { ...st, state: 'done' } : idx === 1 ? { ...st, state: 'now' } : st))
+      : rec.steps;
+    const stepsKey = JSON.stringify(displaySteps);
     if (recStepsEl && stepsKey !== lastStepsKey) {
       lastStepsKey = stepsKey;
-      recStepsEl.replaceChildren(...rec.steps.map((st, idx) => {
+      recStepsEl.replaceChildren(...displaySteps.map((st, idx) => {
         const li = document.createElement('li');
         li.className = st.state;
         const badge = document.createElement('span');
@@ -164,9 +185,10 @@ export function initSafety(control, { onNote, onRender }) {
     clearEstopBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
       : busy ? '명령 완료 대기 중' : '클릭해 E-STOP 서버 잠금을 해제합니다';
 
-    resetBtn.disabled = !(writable && showReset && !busy && !isHwEstop);
+    resetBtn.disabled = !(writable && showReset && !busy && !isHwEstop && (!needHazardAck || hazardAck));
     resetBtn.classList.toggle('danger-pulse', rec.primaryBtn === 'reset' && !resetBtn.disabled);
     resetBtn.title = isHwEstop ? '물리 E-STOP 버튼(제어박스·TP)을 먼저 돌려 해제하세요'
+      : (needHazardAck && !hazardAck) ? '먼저 위 [1단계 완료 확인] 체크박스를 선택하세요'
       : !writable ? '상단 [제어권 획득] 후 사용 가능'
       : busy ? '명령 완료 대기 중' : '제어기 안전정지(SAFE_STOP/2) 또는 서보꺼짐(SAFE_OFF/2) 리셋';
 

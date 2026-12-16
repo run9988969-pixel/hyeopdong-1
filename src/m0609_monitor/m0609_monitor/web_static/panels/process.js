@@ -194,6 +194,10 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
   if (pauseActiveBtn) {
     pauseActiveBtn.onclick = () => postJson('/api/process/pause', {});
   }
+  const pruneBtn = $('proc-prune-orders');
+  if (pruneBtn) {
+    pruneBtn.onclick = () => postJson('/api/process/prune', {});
+  }
 
   if (jsonFileIn) {
     jsonFileIn.onchange = async e => {
@@ -283,10 +287,15 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
 
       const cancelBtn = el('button', '✕ 취소', 'proc-act-btn');
       cancelBtn.type = 'button';
-      cancelBtn.disabled = !(connected && status !== 'COMPLETED' && status !== 'CANCELLED');
+      cancelBtn.disabled = !(connected && status !== 'COMPLETED' && status !== 'DONE' && status !== 'CANCELLED');
       cancelBtn.onclick = () => postJson('/api/process/cancel', { order_id: oid, reason: 'hmi_cancel' });
 
-      tdAct.append(startBtn, pauseBtn, cancelBtn);
+      const delBtn = el('button', '🗑 삭제', 'proc-act-btn');
+      delBtn.type = 'button';
+      delBtn.disabled = !(connected && status !== 'RUNNING');
+      delBtn.onclick = () => postJson('/api/process/delete', { order_id: oid });
+
+      tdAct.append(startBtn, pauseBtn, cancelBtn, delBtn);
       tr.append(tdId, tdSt, tdProg, tdAct);
       return tr;
     }));

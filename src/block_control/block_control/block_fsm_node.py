@@ -586,13 +586,19 @@ class BlockFsmLifecycleNode(LifecycleNode):
             return resp
 
         oid = (req.order_id or '').strip() or None
-        if self.adapter is not None and (oid is None or oid == self.fsm.active_order_id):
-            self.adapter.cancel_active_motion(timeout_sec=1.0)
-        ok, code, res = self.fsm.cancel_order(order_id=oid)
+        reason = (req.reason or '').strip()
+        if reason == '__DELETE__':
+            ok, code, res = self.fsm.delete_order(oid or '')
+        elif reason == '__PRUNE__':
+            ok, code, res = self.fsm.prune_orders()
+        else:
+            if self.adapter is not None and (oid is None or oid == self.fsm.active_order_id):
+                self.adapter.cancel_active_motion(timeout_sec=1.0)
+            ok, code, res = self.fsm.cancel_order(order_id=oid)
         resp.ok = bool(ok)
         resp.http_equiv_code = int(code)
         resp.new_order_status = str(res.get('status') or '')
-        resp.message = str(res.get('error') or 'CANCELLED')
+        resp.message = str(res.get('error') or res.get('status') or 'CANCELLED')
         self.publish_status()
         return resp
 

@@ -345,6 +345,30 @@ class StateDB:
             ).fetchall()
             return [json.loads(r['block_json']) for r in rows]
 
+    def delete_order(self, order_id: str) -> bool:
+        """주문을 삭제한다(ON DELETE CASCADE로 brick_steps 함께 삭제). 삭제 시 True."""
+        with self._lock:
+            cur = self._conn.execute(
+                "DELETE FROM orders WHERE order_id = ? AND status != 'RUNNING'",
+                (order_id,),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def prune_orders(self, statuses=('CANCELLED', 'DONE')) -> int:
+        """지정 상태(기본: CANCELLED, DONE)의 주문 내역을 일괄 삭제한다."""
+        valid = [s for s in statuses if s in ORDER_STATUSES and s != 'RUNNING']
+        if not valid:
+            return 0
+        placeholders = ','.join('?' for _ in valid)
+        with self._lock:
+            cur = self._conn.execute(
+                f"DELETE FROM orders WHERE status IN ({placeholders})",
+                tuple(valid),
+            )
+            self._conn.commit()
+            return int(cur.rowcount)
+
     def mark_step_in_progress(self, order_id: str, step_order: int, substep: str) -> None:
         if substep not in SUBSTEPS:
             raise ValueError(f'잘못된 substep: {substep}')

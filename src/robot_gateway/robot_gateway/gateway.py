@@ -51,6 +51,8 @@ class RobotGateway:
         self._force_active = False
         self._comp_active = False
         self._force_dirty = False
+        self._active_cmd: Optional[dict] = None
+        self._recent_cmds = deque(maxlen=10)
 
         if hasattr(backend, 'attach_gateway'):
             backend.attach_gateway(self)
@@ -140,6 +142,8 @@ class RobotGateway:
                 'abort_epoch': self._abort_epoch,
                 'force_active': self._force_active,
                 'comp_active': self._comp_active,
+                'active_cmd': dict(self._active_cmd) if self._active_cmd is not None else None,
+                'recent_cmds': list(self._recent_cmds),
                 'lease': self.leases.status_dict(),
             }
 
@@ -536,7 +540,7 @@ class RobotGateway:
 
     # ---- 직렬 실행 명령 (한 번에 1개만, abort_epoch 취소 검사) -------------
     def _run_serialized(self, owner, action, fn, *, allow_when_estopped=False,
-                        allow_when_auto=False, caller='manual') -> CommandResult:
+                        allow_when_auto=False, caller='manual', cmd_meta: Optional[dict] = None) -> CommandResult:
         with self._state_lock:
             my_epoch = self._abort_epoch
             if not allow_when_estopped:
@@ -567,6 +571,16 @@ class RobotGateway:
             return self._record(owner, action, CommandResult(
                 False, f'다른 동작({self._busy_action}) 실행 중입니다'))
         self._busy_action = action
+        started_wall = time.strftime('%H:%M:%S')
+        started_mono = time.monotonic()
+        meta = dict(cmd_meta) if isinstance(cmd_meta, dict) else {}
+        with self._state_lock:
+            self._active_cmd = {
+                'cmd': str(action),
+                'owner': str(owner or 'unknown'),
+                'started_at': started_wall,
+                **meta,
+            }
         is_cancelled = lambda: self._abort_epoch != my_epoch
         if hasattr(self.backend, 'set_cancel_checker'):
             self.backend.set_cancel_checker(is_cancelled)
@@ -581,6 +595,15 @@ class RobotGateway:
         finally:
             if hasattr(self.backend, 'set_cancel_checker'):
                 self.backend.set_cancel_checker(None)
+            dur_s = round(time.monotonic() - started_mono, 2)
+            with self._state_lock:
+                finished = dict(self._active_cmd or {'cmd': str(action), 'owner': str(owner or 'unknown')})
+                finished['ok'] = bool(res.ok) if 'res' in locals() else False
+                finished['message'] = str(res.message) if 'res' in locals() else ''
+                finished['ended_at'] = time.strftime('%H:%M:%S')
+                finished['duration_s'] = dur_s
+                self._recent_cmds.appendleft(finished)
+                self._active_cmd = None
             self._busy_action = None
             self._motion_lock.release()
         return self._record(owner, action, res)
@@ -772,6 +795,7 @@ class RobotGateway:
             owner, 'move_line',
             lambda: self.backend.move_line(vec, vel=v, acc=a, coord_ref=ref, mode=mv_mode, user_coord_id=ucid),
             caller=caller,
+            cmd_meta={'target': [round(x, 2) for x in vec], 'vel': round(v, 1), 'ref': ref, 'mode': mv_mode},
         )
 
     def move_joint(self, owner='fsm', pos_deg=None, vel=30.0, acc=40.0, mode='abs', caller='auto') -> CommandResult:
@@ -788,6 +812,7 @@ class RobotGateway:
             owner, 'move_joint',
             lambda: self.backend.move_joint(vec, vel=v, acc=a, mode=mv_mode),
             caller=caller,
+            cmd_meta={'target': [round(x, 2) for x in vec], 'vel': round(v, 1), 'mode': mv_mode},
         )
 
     def move_joint_path(self, owner='fsm', waypoints_deg=None, vel=30.0, acc=40.0,
@@ -913,7 +938,10 @@ class RobotGateway:
                     self._force_active = False
                     self._comp_active = False
 
-        return self._run_serialized(owner, 'force_down', _call, caller=caller)
+        return self._run_serialized(
+            owner, 'force_down', _call, caller=caller,
+            cmd_meta={'push_n': round(p, 1), 'threshold_n': round(th, 1)},
+        )
 
     def wiggle_place(
         self,
@@ -957,7 +985,10 @@ class RobotGateway:
                     self._force_active = False
                     self._comp_active = False
 
-        return self._run_serialized(owner, 'wiggle_place', _call, caller=caller)
+        return self._run_serialized(
+            owner, 'wiggle_place', _call, caller=caller,
+            cmd_meta={'target_z': round(float(target_z_max_mm), 2), 'push_n': round(p, 1)},
+        )
 
     def slide_to(
         self,
@@ -995,4 +1026,7 @@ class RobotGateway:
                     self._force_active = False
                     self._comp_active = False
 
-        return self._run_serialized(owner, 'slide_to', _call, caller=caller)
+        return self._run_serialized(
+            owner, 'slide_to', _call, caller=caller,
+            cmd_meta={'target': [round(x, 2) for x in vec], 'vel': round(v, 1), 'push_n': round(p, 1)},
+        )

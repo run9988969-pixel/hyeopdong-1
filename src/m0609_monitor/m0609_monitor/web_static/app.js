@@ -260,6 +260,42 @@ function refreshValues(s) {
   text('mini-tcp', s.posx ? `X ${fix(s.posx[0])}  Y ${fix(s.posx[1])}  Z ${fix(s.posx[2])} mm` : '–');
   text('mini-force', s.force_mag != null ? `${s.force_mag.toFixed(1)} N` : '–');
 
+  // 전역 실행 중 명령 / 최근 명령 바 갱신
+  const op = s.operation || {};
+  const ac = op.active_cmd || null;
+  const rc = Array.isArray(op.recent_cmds) && op.recent_cmds.length ? op.recent_cmds[0] : null;
+  const fmtCmd = (c) => {
+    if (!c) return '';
+    const parts = [c.cmd || '?'];
+    if (Array.isArray(c.target) && c.target.length >= 3) {
+      parts.push(`→ (${Number(c.target[0]).toFixed(1)}, ${Number(c.target[1]).toFixed(1)}, ${Number(c.target[2]).toFixed(1)})`);
+    } else if (c.target_z != null) {
+      parts.push(`Z≤${Number(c.target_z).toFixed(1)}`);
+    }
+    if (c.vel != null) parts.push(`${c.vel}mm/s`);
+    if (c.push_n != null) parts.push(`${c.push_n}N`);
+    return parts.join(' ');
+  };
+  const cmdBar = $('live-cmd-bar');
+  if (cmdBar) {
+    if (ac) {
+      text('live-cmd-label', '▶ 실행 중');
+      text('live-cmd-text', fmtCmd(ac));
+      text('live-cmd-meta', `${ac.owner || ''} · ${ac.started_at || ''}`);
+      cmdBar.style.borderColor = 'var(--blue)';
+    } else if (rc) {
+      text('live-cmd-label', rc.ok ? '최근 명령' : '최근 실패');
+      text('live-cmd-text', fmtCmd(rc));
+      text('live-cmd-meta', `${rc.ok ? 'OK' : 'FAIL'} · ${rc.duration_s != null ? rc.duration_s + 's' : ''} · ${rc.ended_at || ''}`);
+      cmdBar.style.borderColor = rc.ok ? '' : 'var(--stop)';
+    } else {
+      text('live-cmd-label', '명령');
+      text('live-cmd-text', '대기 중');
+      text('live-cmd-meta', '');
+      cmdBar.style.borderColor = '';
+    }
+  }
+
   const n = s.info.tcp_name;
   text('tcp-name', !s.connected ? (s.tcp ? '마지막으로 받은 값' : '') : n ? `TCP 설정: ${n}` : n === ''
     ? 'TCP 설정 없음: 플랜지(손목 끝) 기준' : 'TCP 설정 확인 중' + (s.tcp_calibrated ? '' : ': 지금은 플랜지(손목 끝) 기준'));

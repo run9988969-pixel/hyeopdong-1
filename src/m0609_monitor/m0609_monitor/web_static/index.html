@@ -55,6 +55,10 @@
       <div class="sbadge" id="badge-servo"><span>서보</span><b>확인 중</b></div>
       <div class="sbadge" id="badge-hwmode"><span>모드</span><b>확인 중</b></div>
     </div>
+    <div class="mini-strip" id="live-cmd-bar" style="font-size:12px;gap:8px;justify-content:space-between" title="아비터에서 현재 실행 중이거나 직전에 실행한 로봇 명령">
+      <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong id="live-cmd-label">명령</strong> <code id="live-cmd-text">대기 중</code></span>
+      <small id="live-cmd-meta" style="color:var(--sub);flex-shrink:0"></small>
+    </div>
     <div class="stop-snapshot" id="stop-snapshot" hidden></div>
     <section class="panel live-log-panel" id="live-log-panel">
       <div class="log-head">
@@ -102,6 +106,10 @@
             <small id="recovery-ctrl-hint" class="lock-reason"></small>
           </div>
           <ol class="recovery-steps" id="recovery-steps"></ol>
+          <label class="arm-bar" id="recovery-hazard-wrap" hidden style="margin:6px 0;padding:6px 10px">
+            <input type="checkbox" id="recovery-hazard-chk">
+            <span><strong>1단계 완료 확인</strong> — 제어기·TP 알람 확인 및 현장 위험 요소를 제거했습니다</span>
+          </label>
           <div class="manual-btn-row recovery-actions" id="recovery-actions">
             <button id="manual-rec-grip-open" disabled hidden>그리퍼 열기 (끼임 해소)</button>
             <button id="manual-clear-estop" disabled hidden>비상정지 해제</button>
@@ -512,6 +520,7 @@
         <div class="proc-head">
           <h2>주문 큐 <small id="proc-queue-count">0건</small></h2>
           <div class="teach-actions">
+            <button type="button" id="proc-prune-orders" title="완료(DONE)·취소(CANCELLED) 주문을 일괄 삭제합니다">완료·취소 정리</button>
             <button type="button" id="proc-pause-active" disabled>⏸ 일시정지</button>
           </div>
         </div>

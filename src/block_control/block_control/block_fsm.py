@@ -490,6 +490,41 @@ class BlockFSM:
                 pass
         return True, 200, {'ok': True, 'order_id': oid, 'status': 'CANCELLED'}
 
+    def delete_order(self, order_id: str) -> Tuple[bool, int, Dict[str, Any]]:
+        oid = str(order_id or '').strip()
+        if not oid:
+            return False, 400, {'ok': False, 'error': '삭제할 order_id가 필요합니다'}
+        with self._lock:
+            if oid == self.active_order_id and self.state in ACTIVE_STATES:
+                return False, 409, {'ok': False, 'error': '실행 중인 주문은 삭제할 수 없습니다 — 먼저 취소하세요'}
+            order = self.state_db.get_order(oid)
+            if order is None:
+                return False, 404, {'ok': False, 'error': f'주문을 찾을 수 없습니다: {oid}'}
+            if order.get('status') == 'RUNNING':
+                return False, 409, {'ok': False, 'error': 'RUNNING 상태 주문은 삭제할 수 없습니다'}
+
+        deleted = self.state_db.delete_order(oid)
+        if not deleted:
+            return False, 409, {'ok': False, 'error': f'주문 삭제 실패: {oid}'}
+
+        remaining = self.state_db.unresolved_interrupted_count()
+        with self._lock:
+            if self.active_order_id == oid:
+                self.active_order_id = None
+                self.active_step = None
+            if self.state == ABORTED and remaining == 0:
+                self._set_state(IDLE, alert='삭제된 주문의 중단 단계 정리 완료')
+        if remaining == 0 and self.gateway is not None:
+            try:
+                self.gateway.sync_status(db_synced=True, scene_synced=True, interrupted_block=None)
+            except Exception:
+                pass
+        return True, 200, {'ok': True, 'order_id': oid, 'status': 'DELETED'}
+
+    def prune_orders(self) -> Tuple[bool, int, Dict[str, Any]]:
+        count = self.state_db.prune_orders(('CANCELLED', 'DONE'))
+        return True, 200, {'ok': True, 'deleted_count': count, 'status': f'PRUNED:{count}'}
+
     def confirm_pickup(self, order_id: Optional[str] = None) -> Tuple[bool, int, Dict[str, Any]]:
         with self._lock:
             if self.state != WAITING_PICKUP:

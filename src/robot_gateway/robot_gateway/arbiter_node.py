@@ -210,6 +210,10 @@ class ArbiterLifecycleNode(LifecycleNode):
         g_rad, g_fresh = self._get_gripper_snapshot()
         msg.gripper_rad = float(g_rad)
         msg.gripper_fresh = bool(g_fresh)
+        ac = st.get('active_cmd')
+        msg.active_cmd_json = json.dumps(ac, ensure_ascii=False) if ac is not None else ''
+        rc = st.get('recent_cmds') or []
+        msg.recent_cmds_json = json.dumps(rc, ensure_ascii=False) if rc else '[]'
         return msg
 
     def publish_status_now(self) -> None:
@@ -313,10 +317,14 @@ class ArbiterLifecycleNode(LifecycleNode):
                 pending['fut'] = None
                 backend.notify_dsr_state(None)
                 gw.on_driver_unresponsive()
+                self.publish_status_now()
             if not state_cli.service_is_ready():
                 if pending['last_ok'] > 0.0 and (now - pending['last_ok']) > 5.0:
+                    was_unresp = bool(gw.packml.driver_unresponsive)
                     backend.notify_dsr_state(None)
                     gw.on_driver_unresponsive()
+                    if not was_unresp:
+                        self.publish_status_now()
                 return
             fut = state_cli.call_async(GetRobotState.Request())
             pending['fut'] = fut
@@ -330,9 +338,12 @@ class ArbiterLifecycleNode(LifecycleNode):
                     res = f.result()
                     if res is not None and res.success:
                         st = int(res.robot_state)
+                        was_unresp = bool(gw.packml.driver_unresponsive)
+                        prev_st = gw.packml.dsr_state
                         pending['last_ok'] = time.monotonic()
                         backend.notify_dsr_state(st)
-                        if gw.on_robot_state_sample(st):
+                        aborted = gw.on_robot_state_sample(st)
+                        if aborted or was_unresp or prev_st != st:
                             self.publish_status_now()
                 except Exception:
                     pass

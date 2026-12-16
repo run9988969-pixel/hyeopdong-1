@@ -30,3 +30,5 @@ float64 force_mag_n
 float64[6] ext_torque_nm
 float32 gripper_rad
 bool gripper_fresh
+string active_cmd_json
+string recent_cmds_json

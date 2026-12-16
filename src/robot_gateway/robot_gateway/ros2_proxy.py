@@ -53,6 +53,20 @@ def _decode_status_msg(msg: ArbiterStatus) -> dict:
             ib = json.loads(msg.interrupted_block_json)
         except ValueError:
             ib = None
+    active_cmd = None
+    if getattr(msg, 'active_cmd_json', ''):
+        try:
+            active_cmd = json.loads(msg.active_cmd_json)
+        except ValueError:
+            active_cmd = None
+    recent_cmds = []
+    if getattr(msg, 'recent_cmds_json', ''):
+        try:
+            parsed_rc = json.loads(msg.recent_cmds_json)
+            if isinstance(parsed_rc, list):
+                recent_cmds = parsed_rc
+        except ValueError:
+            recent_cmds = []
     ttl_rem = None if float(msg.lease_ttl_remaining) < 0.0 else round(float(msg.lease_ttl_remaining), 2)
     return {
         'speed_pct': None if int(msg.speed_pct) < 0 else int(msg.speed_pct),
@@ -72,6 +86,8 @@ def _decode_status_msg(msg: ArbiterStatus) -> dict:
         'abort_epoch': int(msg.abort_epoch),
         'force_active': bool(msg.force_active),
         'comp_active': bool(msg.comp_active),
+        'active_cmd': active_cmd,
+        'recent_cmds': recent_cmds,
         'joint_deg': [float(v) for v in msg.joint_deg],
         'tcp_pose_mm_deg': [float(v) for v in msg.tcp_pose_mm_deg],
         'gripper_rad': float(msg.gripper_rad),

@@ -159,6 +159,19 @@ def handle_process_post(handler, path: str, token: Optional[str], is_local: bool
         handler._reply_json(code, payload)
         return True
 
+    if path == '/api/process/delete':
+        order_id = str(body.get('order_id') or '').strip()
+        code, payload = bridge.cancel_order(order_id, '__DELETE__')
+        hub.tick(send=True)
+        handler._reply_json(code, payload)
+        return True
+
+    if path == '/api/process/prune':
+        code, payload = bridge.cancel_order('', '__PRUNE__')
+        hub.tick(send=True)
+        handler._reply_json(code, payload)
+        return True
+
     if path == '/api/process/brick_decision':
         order_id = str(body.get('order_id') or '').strip()
         decision = str(body.get('decision') or '').strip().upper()
