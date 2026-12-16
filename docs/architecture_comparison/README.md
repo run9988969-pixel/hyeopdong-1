@@ -14,6 +14,7 @@
 | 1. 노드·프로세스 아키텍처 및 연결 관계 | [01_topology_and_connections.md](./current_http/01_topology_and_connections.md) | [01_topology_and_connections.md](./ros2_native/01_topology_and_connections.md) |
 | 2. 실행 동작 흐름 및 예시 인터페이스 | [02_runtime_and_interfaces.md](./current_http/02_runtime_and_interfaces.md) | [02_runtime_and_interfaces.md](./ros2_native/02_runtime_and_interfaces.md) |
 | 3. 상태 전이 다이어그램 | [03_state_diagrams.md](./current_http/03_state_diagrams.md) | [03_state_diagrams.md](./ros2_native/03_state_diagrams.md) |
+| 4. 경로 B 구체 구현 계획 (Stage R1~R4) | — | [ros2_migration_plan.md](../design/ros2_migration_plan.md) |
 
 ---
 
