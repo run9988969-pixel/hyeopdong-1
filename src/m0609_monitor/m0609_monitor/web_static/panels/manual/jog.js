@@ -43,6 +43,7 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
   const rotSel = $('manual-rot-step');
   const rotValIn = $('manual-rot-val');
   const velIn = $('manual-vel');
+  const velRange = $('manual-vel-range');
   const kbBadge = $('manual-kb-badge');
   const jogBtns = Array.from(document.querySelectorAll('[data-jog]'));
 
@@ -86,6 +87,18 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
         velIn.blur();
       }
     });
+    velIn.addEventListener('input', () => {
+      const v = Number(velIn.value);
+      if (velRange && Number.isFinite(v)) {
+        velRange.value = String(Math.max(5, Math.min(100, v)));
+      }
+    });
+  }
+  if (velRange) {
+    velRange.oninput = () => {
+      if (velIn) velIn.value = velRange.value;
+    };
+    velRange.onchange = () => velRange.blur();
   }
   if (modeSel) {
     modeSel.addEventListener('change', () => modeSel.blur());
@@ -222,7 +235,7 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
   function syncDisabled(motionOk, reason = '') {
     lastMotionOk = Boolean(motionOk);
     if (!motionOk) stopHold();
-    const baseCtrls = [refSel, stepSel, stepValIn, rotSel, rotValIn, velIn, ...jogBtns].filter(Boolean);
+    const baseCtrls = [refSel, stepSel, stepValIn, rotSel, rotValIn, velIn, velRange, ...jogBtns].filter(Boolean);
     const controls = modeSel ? [modeSel, ...baseCtrls] : baseCtrls;
     for (const el of controls) {
       el.disabled = !motionOk;
@@ -314,6 +327,7 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
       const cur = Number(velIn.value) || 30;
       const next = Math.max(5, Math.min(100, cur + (k === '=' ? 10 : -10)));
       velIn.value = String(next);
+      if (velRange) velRange.value = String(next);
       safety.setStatus(`조그 속도: ${next} mm/s`, false);
     }
   }, true);

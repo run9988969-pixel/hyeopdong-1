@@ -376,6 +376,14 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
       const b = leftFsmBadge.querySelector('b');
       if (b) b.textContent = connected ? fsmState : 'OFFLINE';
     }
+    const headFsm = $('head-fsm');
+    if (headFsm) {
+      headFsm.textContent = connected ? fsmState : 'OFFLINE';
+      headFsm.style.color = !connected ? 'var(--dim)'
+        : fsmState === 'ABORTED' ? 'var(--stop)'
+        : (fsmState === 'PAUSED_REFILL' || fsmState === 'PAUSED_VERIFY' || fsmState === 'WAITING_PICKUP') ? 'var(--warn)'
+        : fsmState === 'IDLE' ? 'var(--ok)' : 'var(--info)';
+    }
     if (activeOrderEl) activeOrderEl.textContent = proc.active_order_id || '–';
     if (substepEl) substepEl.textContent = proc.substep || '–';
 

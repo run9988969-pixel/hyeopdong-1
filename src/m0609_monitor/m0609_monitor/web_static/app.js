@@ -83,9 +83,10 @@ function rows(id, names, centered) {
 }
 
 const head = {};
-for (const [k, label] of [['ns', '네임스페이스'], ['link', '연결'], ['target', '대상'], ['mode', '모드'], ['speed', '운전 속도']]) {
+for (const [k, label] of [['ns', '네임스페이스'], ['link', '연결'], ['target', '대상'], ['robot', '로봇'], ['fsm', '공정'], ['mode', '모드'], ['speed', '운전 속도']]) {
   const box = el('div');
   head[k] = el('dd', '–');
+  head[k].id = `head-${k}`;
   box.append(el('dt', label), head[k]);
   $('head').append(box);
 }
@@ -197,9 +198,11 @@ function refreshSafety(s) {
   if (s.grade === 'lost') name = '연결 안 됨';
   else if (s.grade === 'unknown') name = s.moving ? '움직이는 중' : '상태 확인 중';
 
-  // 좌측 3D 하단 미니 바 갱신
+  // 좌측 3D 하단 미니 바 및 최상단 헤더 로봇 상태 갱신
   text('mini-state', `${ICON[s.grade]} ${name}`);
   $('mini-state').style.color = C[s.grade];
+  head.robot.textContent = `${ICON[s.grade]} ${name}`;
+  head.robot.style.color = C[s.grade];
 
   const opDsr = s.operation && s.operation.dsr_state !== undefined ? s.operation.dsr_state : undefined;
   const authDsrState = opDsr !== undefined ? opDsr : s.state;

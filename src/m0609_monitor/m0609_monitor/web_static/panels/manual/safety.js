@@ -40,6 +40,7 @@ export function initSafety(control, { onNote, onRender }) {
   const servoOffBtn = $('manual-servo-off');
   const retractBtn = $('manual-retract');
   const homeBtn = $('manual-home');
+  const homeVelSel = $('manual-home-vel');
   const exitRecBtn = $('manual-exit-recovery');
   const openBtn = $('manual-grip-open');
   const closeBtn = $('manual-grip-close');
@@ -228,6 +229,7 @@ export function initSafety(control, { onNote, onRender }) {
     const inDsrRecovery = lastState === 8;
     retractBtn.disabled = !motionOk;
     homeBtn.disabled = !motionOk || inDsrRecovery;
+    if (homeVelSel) homeVelSel.disabled = !motionOk || inDsrRecovery;
     retractBtn.title = motionOk ? 'Base +Z 50mm 수직 후퇴' : `비활성: ${mReason}`;
     homeBtn.title = inDsrRecovery
       ? 'RECOVERY(8) 상태에서는 조그·수직 후퇴로 한계 영역 탈출 후 [✓ 복구 종료]를 먼저 실행하세요'
@@ -436,12 +438,17 @@ export function initSafety(control, { onNote, onRender }) {
     callManual('retract_z', { dz: 50.0, vel });
   };
 
+  if (homeVelSel) {
+    homeVelSel.onchange = () => homeVelSel.blur();
+  }
+
   homeBtn.onclick = async () => {
+    const vj = Number(homeVelSel?.value) || 12.0;
     if (!(await confirmDialog(
-      '필요 시 수직 안전 후퇴 후 홈 위치(0,0,90,0,90,0)로 이동합니다. 진행할까요?',
+      `필요 시 수직 안전 후퇴 후 홈 위치(0,0,90,0,90,0)로 이동합니다 (속도 ${vj}°/s). 진행할까요?`,
       { title: '안전 홈 복귀', okLabel: '홈 이동' },
     ))) return;
-    callManual('move_home', { safe_z: 120.0, vel_j: 12.0 });
+    callManual('move_home', { safe_z: 120.0, vel_j: vj });
   };
 
   modeManualBtn.onclick = async () => {
