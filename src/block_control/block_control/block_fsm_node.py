@@ -34,6 +34,8 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
+from rclpy.parameter import Parameter
+from rcl_interfaces.msg import IntegerRange, ParameterDescriptor, SetParametersResult
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 from hyeopdong_interfaces.action import RunOrder
@@ -89,7 +91,18 @@ class BlockFsmLifecycleNode(LifecycleNode):
         discard_retries: int = 1,
     ):
         super().__init__(node_name, context=context)
-        self._discard_retries = int(discard_retries)   # 끼움 실패 시 버리고 다시 할 횟수 (0 = 바로 PAUSED_VERIFY)
+        # 끼움 실패 시 버리고 다시 할 횟수 (0 = 끔: 바로 PAUSED_VERIFY).
+        # ROS 파라미터라 실행 중에도 바꿀 수 있다 (모니터 공정 탭 토글, ros2 param set).
+        self.declare_parameter(
+            'discard_retries',
+            max(0, int(discard_retries)),
+            ParameterDescriptor(
+                description='끼움 실패 때 버리고 새 블록으로 다시 할 횟수 (0 = 끔)',
+                integer_range=[IntegerRange(from_value=0, to_value=5, step=1)],
+            ),
+        )
+        self._discard_retries = int(self.get_parameter('discard_retries').value)
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self._db_path = db_path
         self._station_config = station_config
         self._owner = str(owner)
@@ -125,6 +138,25 @@ class BlockFsmLifecycleNode(LifecycleNode):
         self._pickup_srv: Any = None
         self._cancel_srv: Any = None
         self._run_order_server: Any = None
+
+    def _on_set_parameters(self, params: List[Parameter]) -> SetParametersResult:
+        for p in params:
+            if p.name != 'discard_retries':
+                continue
+            if p.type_ != Parameter.Type.INTEGER or int(p.value) < 0:
+                return SetParametersResult(successful=False, reason='discard_retries는 0 이상 정수여야 합니다')
+        for p in params:
+            if p.name != 'discard_retries':
+                continue
+            self._discard_retries = int(p.value)
+            # BlockFSM은 VERIFY_FAIL 때마다 이 값을 읽으므로 진행 중인 주문에도 바로 반영된다.
+            if self.fsm is not None:
+                self.fsm.discard_retries = self._discard_retries
+            self.get_logger().info(
+                f'버리고 재시도: {"켜짐" if self._discard_retries > 0 else "꺼짐"} '
+                f'(discard_retries={self._discard_retries})'
+            )
+        return SetParametersResult(successful=True)
 
     # ---- Lifecycle Callbacks ------------------------------------------------
     def on_configure(self, state: State) -> TransitionCallbackReturn:

@@ -83,7 +83,7 @@ ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=f
 | `admin_pin` | `""` | 고정 관리자(비상 회수) PIN (미지정 시 `9+<pin>`) |
 | `dev_pin` | `""` | 원격 단위테스트용 `DEV` PIN (미지정 시 작업자 PIN 공용) |
 | `control_timeout` | `300.0` | HMI 브라우저 단절 후 제어권 유휴 반납 시간(초). **`0`이면 무제한(명시적 반납 · 관리자 회수 전용)** |
-| `discard_retries` | `1` | 끼움 실패(VERIFY_FAIL) 때 블록을 폐기 자리에 버리고 새 블록으로 다시 할 횟수. **`0`이면 끔**(예전처럼 바로 `PAUSED_VERIFY`) |
+| `discard_retries` | `1` | 끼움 실패(VERIFY_FAIL) 때 블록을 폐기 자리에 버리고 새 블록으로 다시 할 횟수. **`0`이면 끔**(예전처럼 바로 `PAUSED_VERIFY`). 실행 중에도 모니터 **공정 관리** 탭의 "실패 시 버리고 재시도" 버튼(작업자 PIN) 또는 `ros2 param set /block_fsm_node discard_retries 0`으로 바꿀 수 있음 |
 
 #### 네트워크 격리 · 멀티 PC 주의사항
 - **로컬 격리(실운영 권장)**: `cell_bringup.launch.py`는 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 자동 설정해 LAN 멀티캐스트 탐색을 차단합니다. 메인 PC 1대에서 `dsr_bringup2`와 `cell_bringup.launch.py`를 함께 띄울 때 `ROS_DISCOVERY_SERVER`를 설정하지 않으면(Discovery Server 미사용) 외부 PC의 `/dsr01/*` 직접 접근이 완전히 차단되고 `:8609`/`:8610` 웹 관문만 열립니다.

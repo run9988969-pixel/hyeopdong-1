@@ -7,6 +7,7 @@
 """
 import json
 import threading
+import time
 from typing import Any, Optional, Tuple
 
 
@@ -29,7 +30,13 @@ def offline_process_status() -> dict:
         'orders': [],
         'station_version': 0,
         'alert': '',
+        'discard_retries': None,
     }
+
+
+FSM_NODE_NAME = 'block_fsm_node'
+DISCARD_PARAM = 'discard_retries'
+DISCARD_REFRESH_SEC = 5.0
 
 
 def _safe_json_loads(raw: str, default: Any):
@@ -100,7 +107,15 @@ class FsmRosBridge:
         self._pickup_cli = None
         self._calib_cli = None
         self._run_action_cli = None
+        self._param_get_cli = None
+        self._param_set_cli = None
         self._ros_types = {}
+
+        # 버리고 재시도(discard_retries) 파라미터 캐시. None = 아직 모름.
+        self._discard_lock = threading.Lock()
+        self._discard_retries: Optional[int] = None
+        self._discard_ts: float = 0.0
+        self._discard_pending: bool = False
 
         if self._backend is None and node is not None:
             from rclpy.action import ActionClient
@@ -116,6 +131,8 @@ class FsmRosBridge:
                 SaveCalibration,
                 SubmitOrder,
             )
+            from rcl_interfaces.msg import Parameter as ParamMsg, ParameterType, ParameterValue
+            from rcl_interfaces.srv import GetParameters, SetParameters
 
             self._ros_types = {
                 'RunOrder': RunOrder,
@@ -125,6 +142,11 @@ class FsmRosBridge:
                 'BrickDecision': BrickDecision,
                 'ConfirmPickup': ConfirmPickup,
                 'SaveCalibration': SaveCalibration,
+                'GetParameters': GetParameters,
+                'SetParameters': SetParameters,
+                'ParamMsg': ParamMsg,
+                'ParameterType': ParameterType,
+                'ParameterValue': ParameterValue,
             }
             cb_group = callback_group if callback_group is not None else ReentrantCallbackGroup()
             self._cb_group = cb_group
@@ -156,6 +178,12 @@ class FsmRosBridge:
             self._calib_cli = node.create_client(
                 SaveCalibration, '/cell/station/save_calibration', callback_group=cb_group
             )
+            self._param_get_cli = node.create_client(
+                GetParameters, f'/{FSM_NODE_NAME}/get_parameters', callback_group=cb_group
+            )
+            self._param_set_cli = node.create_client(
+                SetParameters, f'/{FSM_NODE_NAME}/set_parameters', callback_group=cb_group
+            )
             self._run_action_cli = ActionClient(
                 node, RunOrder, '/cell/fsm/run_order', callback_group=cb_group
             )
@@ -167,11 +195,96 @@ class FsmRosBridge:
 
     def process_status(self) -> dict:
         if self._backend is not None:
-            return dict(self._backend.process_status())
+            st = dict(self._backend.process_status())
+            if hasattr(self._backend, 'get_discard_retries'):
+                st['discard_retries'] = self._backend.get_discard_retries()
+            else:
+                st.setdefault('discard_retries', None)
+            return st
         with self._status_lock:
             if self._cached_status is None:
                 return offline_process_status()
-            return dict(self._cached_status)
+            st = dict(self._cached_status)
+        self._refresh_discard_async()
+        with self._discard_lock:
+            st['discard_retries'] = self._discard_retries
+        return st
+
+    # ---- 버리고 재시도 on/off (block_fsm_node의 discard_retries 파라미터) ----
+    def _refresh_discard_async(self) -> None:
+        """캐시가 오래됐으면 GetParameters를 비동기로 요청한다 (process_status를 막지 않음)."""
+        cli = self._param_get_cli
+        if cli is None:
+            return
+        now = time.monotonic()
+        with self._discard_lock:
+            if self._discard_pending or (now - self._discard_ts) < DISCARD_REFRESH_SEC:
+                return
+            self._discard_pending = True
+            self._discard_ts = now
+        try:
+            if not cli.service_is_ready():
+                with self._discard_lock:
+                    self._discard_pending = False
+                    self._discard_retries = None
+                return
+            req = self._ros_types['GetParameters'].Request()
+            req.names = [DISCARD_PARAM]
+            fut = cli.call_async(req)
+            fut.add_done_callback(self._on_discard_get_done)
+        except Exception:
+            with self._discard_lock:
+                self._discard_pending = False
+
+    def _on_discard_get_done(self, fut) -> None:
+        val: Optional[int] = None
+        try:
+            resp = fut.result()
+            if resp is not None and resp.values:
+                pv = resp.values[0]
+                if int(pv.type) == int(self._ros_types['ParameterType'].PARAMETER_INTEGER):
+                    val = int(pv.integer_value)
+        except Exception:
+            val = None
+        with self._discard_lock:
+            self._discard_pending = False
+            self._discard_retries = val
+            self._discard_ts = time.monotonic()
+
+    def set_discard_retries(self, retries: int) -> Tuple[int, dict]:
+        retries = int(retries)
+        if retries < 0:
+            return 400, {'ok': False, 'error': 'discard_retries는 0 이상이어야 합니다'}
+        if self._backend is not None:
+            if not hasattr(self._backend, 'set_discard_retries'):
+                return 503, {'ok': False, 'error': 'FSM 백엔드가 버리기 설정을 지원하지 않습니다'}
+            return self._backend.set_discard_retries(retries)
+        if self._param_set_cli is None:
+            return 503, {'ok': False, 'error': 'FSM 브리지가 오프라인 상태입니다'}
+        T = self._ros_types
+        pv = T['ParameterValue']()
+        pv.type = T['ParameterType'].PARAMETER_INTEGER
+        pv.integer_value = retries
+        pm = T['ParamMsg']()
+        pm.name = DISCARD_PARAM
+        pm.value = pv
+        req = T['SetParameters'].Request()
+        req.parameters = [pm]
+        resp = self._call_service(self._param_set_cli, req)
+        if resp is None:
+            return 503, {'ok': False, 'error': 'block_fsm_node 파라미터 서비스 연결 실패'}
+        res = resp.results[0] if resp.results else None
+        if res is None or not res.successful:
+            reason = str(getattr(res, 'reason', '') or '거부됨')
+            return 400, {'ok': False, 'error': f'버리기 설정 실패: {reason}'}
+        with self._discard_lock:
+            self._discard_retries = retries
+            self._discard_ts = time.monotonic()
+        return 200, {
+            'ok': True,
+            'discard_retries': retries,
+            'message': f'버리고 재시도 {"켜짐" if retries > 0 else "꺼짐"}',
+        }
 
     def _call_service(self, client, req, timeout: Optional[float] = None):
         if client is None:

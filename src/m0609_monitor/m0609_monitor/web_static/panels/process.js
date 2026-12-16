@@ -36,6 +36,7 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
   const substepEl = $('proc-substep');
   const progressText = $('proc-progress-text');
   const progressFill = $('proc-progress-fill');
+  const discardToggle = $('proc-discard-toggle');
   const alertEl = $('proc-alert');
   const homeWarn = $('proc-home-warn');
   const gotoManualBtn = $('proc-goto-manual');
@@ -193,6 +194,34 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
 
   if (pauseActiveBtn) {
     pauseActiveBtn.onclick = () => postJson('/api/process/pause', {});
+  }
+
+  // 끼움 실패 시 버리고 재시도 on/off (block_fsm_node discard_retries 파라미터)
+  if (discardToggle) {
+    discardToggle.onclick = async () => {
+      const cur = latestProcess?.discard_retries;
+      if (cur === null || cur === undefined) return;
+      const res = await postJson('/api/process/discard', { enabled: !(Number(cur) > 0) });
+      if (res?.ok && latestProcess) {
+        latestProcess.discard_retries = res.data.discard_retries;
+        renderDiscard(latestProcess);
+      }
+    };
+  }
+
+  function renderDiscard(proc) {
+    if (!discardToggle) return;
+    const v = proc?.discard_retries;
+    const known = Boolean(proc?.connected) && v !== null && v !== undefined;
+    discardToggle.disabled = !known;
+    if (!known) {
+      discardToggle.textContent = '–';
+      discardToggle.className = 'proc-toggle off';
+      return;
+    }
+    const on = Number(v) > 0;
+    discardToggle.textContent = on ? (Number(v) > 1 ? `켜짐 (${v}회)` : '켜짐') : '꺼짐';
+    discardToggle.className = `proc-toggle ${on ? 'on' : 'off'}`;
   }
   const pruneBtn = $('proc-prune-orders');
   if (pruneBtn) {
@@ -425,6 +454,7 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
       pauseActiveBtn.disabled = !(connected && fsmState === 'RUNNING');
     }
 
+    renderDiscard(proc);
     renderInterrupted(proc, s);
     renderOrders(proc);
   }

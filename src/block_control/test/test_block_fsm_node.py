@@ -701,3 +701,46 @@ def test_scenario4_mid_motion_estop_zero_polling_recovery_and_resume(tmp_path):
     finally:
         release_regrasp.set()
         harness.shutdown()
+
+
+def test_discard_retries_parameter_toggles_at_runtime(tmp_path):
+    """모니터가 쓰는 경로 그대로: /block_fsm_node/{get,set}_parameters로 버리기 on/off."""
+    from rcl_interfaces.msg import Parameter as ParamMsg, ParameterType, ParameterValue
+    from rcl_interfaces.srv import GetParameters, SetParameters
+
+    harness = _CellHarness(tmp_path=tmp_path, discard_retries=1)
+    try:
+        get_cli = harness.client_node.create_client(
+            GetParameters, '/block_fsm_node/get_parameters', callback_group=harness.cb_group)
+        set_cli = harness.client_node.create_client(
+            SetParameters, '/block_fsm_node/set_parameters', callback_group=harness.cb_group)
+
+        def _get() -> int:
+            req = GetParameters.Request()
+            req.names = ['discard_retries']
+            return int(_call_srv(get_cli, req).values[0].integer_value)
+
+        def _set(v: Any, ptype: int = ParameterType.PARAMETER_INTEGER) -> Any:
+            pv = ParameterValue(type=ptype)
+            if ptype == ParameterType.PARAMETER_INTEGER:
+                pv.integer_value = int(v)
+            else:
+                pv.string_value = str(v)
+            req = SetParameters.Request()
+            req.parameters = [ParamMsg(name='discard_retries', value=pv)]
+            return _call_srv(set_cli, req).results[0]
+
+        assert _get() == 1 and harness.fsm_node.fsm.discard_retries == 1
+
+        assert _set(0).successful is True
+        assert _get() == 0 and harness.fsm_node.fsm.discard_retries == 0
+
+        assert _set(2).successful is True
+        assert harness.fsm_node.fsm.discard_retries == 2
+
+        # 음수·잘못된 타입은 거부되고 값은 그대로
+        assert _set(-1).successful is False
+        assert _set('on', ParameterType.PARAMETER_STRING).successful is False
+        assert _get() == 2 and harness.fsm_node.fsm.discard_retries == 2
+    finally:
+        harness.shutdown()

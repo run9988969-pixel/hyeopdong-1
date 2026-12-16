@@ -1,6 +1,7 @@
 """공정 관리(Process/FSM) REST API 라우터 (/api/process/*).
 
 - RBAC: operator 또는 admin 권한 필수 (유효한 X-Control-Token 또는 X-Pin/body pin 검증, viewer는 403).
+- POST /api/process/discard: 끼움 실패 시 버리고 재시도 on/off (block_fsm_node discard_retries 파라미터).
 - POST /api/process/start Lease Handoff:
   - unlocked -> 즉시 start_order()
   - 호출자 본인의 토큰이 보유한 HMI_MANUAL Lease -> release() 후 start_order()
@@ -204,6 +205,27 @@ def handle_process_post(handler, path: str, token: Optional[str], is_local: bool
             regrasp_station_cleared=regrasp_station_cleared,
             gripper_open_verified=gripper_open_verified,
         )
+        hub.tick(send=True)
+        handler._reply_json(code, payload)
+        return True
+
+    if path == '/api/process/discard':
+        # 버리고 재시도 on/off: {"enabled": true|false} 또는 {"retries": n}
+        if 'retries' in body:
+            try:
+                retries = int(body.get('retries'))
+            except (TypeError, ValueError):
+                handler._reply_json(400, {'ok': False, 'error': 'retries는 정수여야 합니다'})
+                return True
+        elif 'enabled' in body:
+            retries = 1 if bool(body.get('enabled')) else 0
+        else:
+            handler._reply_json(400, {'ok': False, 'error': 'enabled 또는 retries가 필요합니다'})
+            return True
+        if retries < 0:
+            handler._reply_json(400, {'ok': False, 'error': 'retries는 0 이상이어야 합니다'})
+            return True
+        code, payload = bridge.set_discard_retries(retries)
         hub.tick(send=True)
         handler._reply_json(code, payload)
         return True

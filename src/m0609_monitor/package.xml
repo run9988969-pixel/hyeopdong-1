@@ -8,6 +8,7 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>robot_gateway</exec_depend>
   <exec_depend>hyeopdong_interfaces</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>dsr_msgs2</exec_depend>
   <exec_depend>dsr_description2</exec_depend>

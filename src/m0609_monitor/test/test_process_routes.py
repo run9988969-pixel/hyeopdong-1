@@ -62,6 +62,7 @@ class StubFsmBackend:
         self.alert = ''
         self.calls = []
         self.calibration_notifs = []
+        self.discard_retries = 1
 
     def process_status(self):
         return {
@@ -178,6 +179,14 @@ class StubFsmBackend:
 
     def notify_station_calibration(self, filename, station_data):
         self.calibration_notifs.append((filename, station_data))
+
+    def get_discard_retries(self):
+        return self.discard_retries
+
+    def set_discard_retries(self, retries):
+        self.calls.append(('set_discard_retries', retries))
+        self.discard_retries = int(retries)
+        return 200, {'ok': True, 'discard_retries': self.discard_retries, 'message': 'ok'}
         return True
 
 
@@ -498,3 +507,35 @@ def test_command_client_use_ros2_arbiter_wiring(monkeypatch, robot):
     assert cmd.is_demo is False
     assert created['node'] is fake_node
     assert created['callback_group'] is fake_cb
+
+
+def test_discard_toggle_rbac_and_status(tmp_path, robot):
+    server, hub, stub, _store, base, _port = _start_process_server(tmp_path, robot)
+    try:
+        st, body = _req(f'{base}/api/process/status')
+        assert st == 200 and body['discard_retries'] == 1
+
+        # viewer는 바꿀 수 없음
+        code, _ = _req(f'{base}/api/process/discard', method='POST', body={'enabled': False}, headers={'X-Monitor': '1'})
+        assert code == 403 and stub.discard_retries == 1
+
+        op = {'X-Monitor': '1', 'X-Pin': '1234'}
+        code, res = _req(f'{base}/api/process/discard', method='POST', body={'enabled': False}, headers=op)
+        assert code == 200 and res['discard_retries'] == 0 and stub.discard_retries == 0
+        st, body = _req(f'{base}/api/process/status')
+        assert body['discard_retries'] == 0
+
+        code, res = _req(f'{base}/api/process/discard', method='POST', body={'enabled': True}, headers=op)
+        assert code == 200 and stub.discard_retries == 1
+
+        code, res = _req(f'{base}/api/process/discard', method='POST', body={'retries': 2}, headers=op)
+        assert code == 200 and stub.discard_retries == 2
+
+        for bad in ({}, {'retries': -1}, {'retries': 'x'}):
+            code, _ = _req(f'{base}/api/process/discard', method='POST', body=bad, headers=op)
+            assert code == 400, bad
+        assert stub.discard_retries == 2
+    finally:
+        hub.close()
+        server.shutdown()
+        server.server_close()
