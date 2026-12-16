@@ -24,9 +24,12 @@ button.primary:hover:not(:disabled){background:#2d6eb0}
 #rec{min-width:136px}
 #memo{width:200px;max-width:34vw}
 #rec.on{background:#8f2425;border-color:#c62f30;font-weight:700}
-#estop{background:#b82324;border:2px solid #ff7374;color:#fff;font-weight:700;padding:5px 16px}
-#estop:hover:not(:disabled){background:#d42b2d;border-color:#fff}
-#estop:disabled{background:#2c2526;border:1px solid #4e3b3c;color:var(--dim);cursor:not-allowed}
+#estop{display:inline-flex;align-items:center;gap:7px;background:linear-gradient(180deg,#e02e2f,#b31b1c);border:2px solid #ff8c8d;border-radius:6px;color:#fff;font-size:15.5px;font-weight:800;letter-spacing:.35px;padding:7px 18px;box-shadow:0 0 0 1px rgba(255,95,97,.35),0 0 12px rgba(224,46,47,.42);transition:background .12s ease,box-shadow .12s ease,transform .08s ease}
+#estop kbd{font:700 11px/1 monospace;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.42);color:#ffecec;letter-spacing:0}
+#estop:hover:not(:disabled){background:linear-gradient(180deg,#f23b3c,#c92021);border-color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.45),0 0 18px rgba(242,59,60,.68);transform:translateY(-0.5px)}
+#estop:active:not(:disabled){transform:translateY(0);box-shadow:0 0 6px rgba(242,59,60,.5)}
+#estop:disabled{background:#2c2526;border:1px solid #4e3b3c;color:var(--dim);box-shadow:none;cursor:not-allowed}
+#estop:disabled kbd{background:rgba(255,255,255,.04);border-color:#4e3b3c;color:var(--dim)}
 #ctrl-lock.ctrl-active{background:#1f4429;border-color:var(--ok);color:var(--ok);font-weight:700}
 #ctrl-lock.ctrl-busy{background:#3a2f15;border-color:var(--warn);color:var(--warn)}
 button:disabled,input:disabled,select:disabled{opacity:.52;cursor:not-allowed}
@@ -232,6 +235,7 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .log-tag{font-size:11px;padding:0 5px;border-radius:3px;background:#2a3035;color:var(--sub)}
 .kb-badge{font-size:12px;padding:2px 8px;border-radius:4px;background:#262b2e;color:var(--dim);border:1px solid var(--line)}
 .kb-badge.on{background:#182430;border-color:#2a6099;color:var(--info);font-weight:600}
+.kb-badge.paused{background:#2f2614;border-color:#9c721c;color:var(--warn);font-weight:600}
 .lock-reason{display:inline-block;padding:4px 9px;border-radius:4px;background:#2f2614;border:1px solid #9c721c;color:#ffd066;font-size:13px;font-weight:600}
 .lock-reason:empty{display:none}
 .point-modal-card{width:min(540px,96vw);max-height:86vh;overflow-y:auto}

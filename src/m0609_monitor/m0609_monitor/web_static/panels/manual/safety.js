@@ -302,6 +302,7 @@ export function initSafety(control, { onNote, onRender }) {
 
   armChk.onchange = () => {
     armed = writable && armChk.checked;
+    armChk.blur();
     renderButtons();
   };
 
@@ -448,6 +449,7 @@ export function initSafety(control, { onNote, onRender }) {
   };
 
   speedIn.oninput = () => { speedVal.textContent = `${speedIn.value}%`; };
+  speedIn.onchange = () => { speedIn.blur(); };
   speedApply.onclick = async () => {
     if (!writable || speedBusy) return;
     speedBusy = true;

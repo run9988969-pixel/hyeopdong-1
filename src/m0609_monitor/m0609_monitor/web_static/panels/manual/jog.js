@@ -12,10 +12,26 @@ const HOLD_AXIS_MAP = {
   '+rz': [11, +1], '-rz': [11, -1],
 };
 
-function isEditingElement(el) {
+const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'password', 'email', 'url', 'tel']);
+
+function isTextInput(el) {
   if (!el) return false;
+  if (el.isContentEditable) return true;
   const tag = (el.tagName || '').toUpperCase();
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  if (tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT') {
+    const t = (el.type || 'text').toLowerCase();
+    return TEXT_INPUT_TYPES.has(t);
+  }
+  return false;
+}
+
+function isNumberInput(el) {
+  return Boolean(el && (el.tagName || '').toUpperCase() === 'INPUT' && (el.type || '').toLowerCase() === 'number');
+}
+
+function isSelectElement(el) {
+  return Boolean(el && (el.tagName || '').toUpperCase() === 'SELECT');
 }
 
 export function initJog(safety, { onEstopKey, isManualTabActive }) {
@@ -35,6 +51,7 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     sel.onchange = () => {
       if (sel.value !== 'custom') {
         inp.value = sel.value;
+        sel.blur();
       } else {
         inp.focus();
         inp.select();
@@ -53,9 +70,26 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
       const match = presets.find(p => Math.abs(Number(p) - clamped) < 1e-6);
       sel.value = match || 'custom';
     };
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        inp.blur();
+      }
+    });
   }
   bindPresetInput(stepSel, stepValIn, STEPS, 0.1, 100.0, 5.0);
   bindPresetInput(rotSel, rotValIn, ROT_STEPS, 0.5, 45.0, 5.0);
+  if (velIn) {
+    velIn.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        velIn.blur();
+      }
+    });
+  }
+  if (modeSel) {
+    modeSel.addEventListener('change', () => modeSel.blur());
+  }
 
   // 페이지 새로고침(F5) 후에도 단조 증가 유지
   let jogSeq = Math.floor(Date.now());
@@ -70,7 +104,10 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     if (!refLabel) return;
     refLabel.textContent = refSel.value === 'tool' ? 'TCP(그리퍼) 좌표계' : 'Base(월드) 좌표계';
   }
-  refSel.onchange = updateRefLabel;
+  refSel.onchange = () => {
+    updateRefLabel();
+    refSel.blur();
+  };
   updateRefLabel();
 
   function sendStepAxis(axis) {
@@ -164,7 +201,26 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     if (document.visibilityState !== 'visible') stopHold();
   });
 
+  let lastMotionOk = false;
+
+  function updateKbBadge() {
+    if (!kbBadge) return;
+    if (!lastMotionOk) {
+      kbBadge.textContent = '⌨ 키보드 대기';
+      kbBadge.className = 'kb-badge';
+      return;
+    }
+    if (isTextInput(document.activeElement)) {
+      kbBadge.textContent = '⌨ 텍스트 입력 중 (Esc로 조그 복귀 · Ctrl+Space=E-STOP)';
+      kbBadge.className = 'kb-badge paused';
+      return;
+    }
+    kbBadge.textContent = '⌨ 키보드 활성 (WASD/QE/ZC · IK/JL/UO · Space=전역 E-STOP)';
+    kbBadge.className = 'kb-badge on';
+  }
+
   function syncDisabled(motionOk, reason = '') {
+    lastMotionOk = Boolean(motionOk);
     if (!motionOk) stopHold();
     const baseCtrls = [refSel, stepSel, stepValIn, rotSel, rotValIn, velIn, ...jogBtns].filter(Boolean);
     const controls = modeSel ? [modeSel, ...baseCtrls] : baseCtrls;
@@ -173,11 +229,11 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
       if (!motionOk && reason) el.title = `비활성: ${reason}`;
       else el.removeAttribute('title');
     }
-    if (kbBadge) {
-      kbBadge.textContent = motionOk ? '⌨ 키보드 활성 (왼손 WASD/QE/ZC · 오른손 IK/JL/UO · Space=E-STOP)' : '⌨ 키보드 대기';
-      kbBadge.className = motionOk ? 'kb-badge on' : 'kb-badge';
-    }
+    updateKbBadge();
   }
+
+  document.addEventListener('focusin', updateKbBadge);
+  document.addEventListener('focusout', () => setTimeout(updateKbBadge, 0));
 
   const KEY_MAP = {
     w: '+x', s: '-x', a: '+y', d: '-y', e: '+z', q: '-z',
@@ -185,36 +241,64 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
     i: '+rx', k: '-rx', l: '+ry', j: '-ry', o: '+rz', u: '-rz',
   };
 
-  document.addEventListener('keydown', e => {
-    if (!isManualTabActive?.()) return;
-    if (isEditingElement(document.activeElement)) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // 캡처 단계에서 처리하여 드롭다운·버튼·체크박스·숫자 입력창 포커스 중에도
+  // Space(전역 E-STOP)와 조그 단축키가 가로막히거나 오동작하지 않도록 보장한다.
+  window.addEventListener('keydown', e => {
+    const active = document.activeElement;
+    const inText = isTextInput(active);
 
+    // 1) Escape: 텍스트/숫자/드롭다운 포커스 즉시 해제
+    if (e.key === 'Escape' && (inText || isNumberInput(active) || isSelectElement(active))) {
+      active.blur();
+      return;
+    }
+
+    // 2) 전역 E-STOP: 어느 탭·어느 포커스(드롭다운/버튼/체크박스/숫자창 포함)에서든 Space 즉시 동작.
+    //    진짜 텍스트 입력창 안에서는 Ctrl+Space로 E-STOP 가능.
     if (e.code === 'Space') {
-      if (e.repeat) return;
+      if (e.altKey || e.metaKey) return;
+      if (inText && !e.ctrlKey) return;
+      if (e.repeat) {
+        e.preventDefault();
+        return;
+      }
       e.preventDefault();
+      e.stopPropagation();
+      if (active && typeof active.blur === 'function' && active !== document.body) {
+        active.blur();
+      }
       stopHold();
       onEstopKey?.();
       return;
     }
 
+    if (!isManualTabActive?.()) return;
+    if (inText) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!safety.isMotionReady()) return;
     if (e.repeat) return;
 
     const k = e.key.toLowerCase();
+    const inNum = isNumberInput(active);
+    const inSel = isSelectElement(active);
+
+    // 3) 조그 / 그리퍼 / 스텝 단축키: 드롭다운·숫자창 포커스 중이어도 영문자·대괄호는 자동 blur 후 실행
     if (KEY_MAP[k]) {
       e.preventDefault();
+      if (inSel || inNum) active.blur();
       if (isHoldMode()) startHold(KEY_MAP[k]);
       else sendStepAxis(KEY_MAP[k]);
       return;
     }
     if (k === 'r' || k === 'g') {
       e.preventDefault();
+      if (inSel || inNum) active.blur();
       safety.callManual('gripper', { action: k === 'r' ? 'open' : 'close' });
       return;
     }
     if (k === '[' || k === ']') {
       e.preventDefault();
+      if (inSel || inNum) active.blur();
       const cur = Number(stepValIn ? stepValIn.value : stepSel.value) || 5.0;
       let idx = STEPS.findIndex(s => Number(s) >= cur - 1e-6);
       if (idx < 0) idx = STEPS.length - 1;
@@ -224,14 +308,15 @@ export function initJog(safety, { onEstopKey, isManualTabActive }) {
       safety.setStatus(`조그 스텝: ${STEPS[next]} mm`, false);
       return;
     }
-    if (k === '-' || k === '=') {
+    if ((k === '-' || k === '=') && !inNum) {
       e.preventDefault();
+      if (inSel) active.blur();
       const cur = Number(velIn.value) || 30;
       const next = Math.max(5, Math.min(100, cur + (k === '=' ? 10 : -10)));
       velIn.value = String(next);
       safety.setStatus(`조그 속도: ${next} mm/s`, false);
     }
-  });
+  }, true);
 
   document.addEventListener('keyup', e => {
     if (!isHoldMode()) return;
