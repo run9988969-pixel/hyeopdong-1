@@ -9,6 +9,8 @@
 | 파일 | 내용 |
 |---|---|
 | `test_roof_regrasp.py` | **지붕 단위 시험** (주 파일). 레인에서 옆면 잡기 → 방향 바꾸기 자리에 내려놓기 → 손목 90° 돌려 앞뒤 다시 잡기 → 판 돌기 위에서 흔들며 살짝 꽂기 → ① 집어서 누르기 → ② 평평한 면 누르기 → ③ 집어서 누르기(최종 확인) |
+| `test_roof_three.py` | 지붕 3색 무작위 자리: 정상 2개 + 90° 돌려 잡기 1개 (`--seed`, `--rotated`) |
+| `build_with_roof.py` | 게임 JSON 전체 조립. 2×2·3×2 는 build_run 그대로, 지붕만 위 놓기 방식. grip 이 옆면 축이면 정상, 앞뒤 축이면 방향 바꾸기 자리에서 다시 잡기 (예: `examples/mixed-roof-7.json`) |
 | `hand_test_roof_grip.py` | 손 시험. 방향 바꾸기 자리에서 사람이 지붕을 올려놓고 터치 → 잡기 → 들기 → 다시 놓고 누르기 (단계마다 Enter) |
 | `../examples/one-roof-red.json` | 빨강 지붕 하나 (x=11, y=11, 1층, 회전 0, 잡기 x) |
 | `build_run.py` | 전체 조립 실행기. 지붕 관련 수정은 아래 "build_run 변경" |

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "updated_at": "2026-12-15",
+  "updated_at": "2026-12-16",
   "board": {
     "cols": 24,
     "rows": 24,
@@ -8,7 +8,7 @@
     "layer_mm": 19.0,
     "stud_height_mm": 4.6,
     "plate_thickness_mm": 1.3,
-    "plate_top_z_mm": -9.95,
+    "plate_top_z_mm": -4.33,
     "max_layers": 7,
     "max_height_mm": 133.0,
     "user_frame": {

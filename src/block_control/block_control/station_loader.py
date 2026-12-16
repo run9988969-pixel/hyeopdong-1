@@ -157,6 +157,12 @@ class StationLoader:
             board_rules = rules.get('board') or {}
             uf = board_rules.get('user_frame') or rcfg.get('user_frame') or {}
             tp = rcfg.get('teach_points_base') or {}
+            rcfg_plate_z = rcfg.get('plate_top_z')
+            default_plate_z = float(
+                rcfg_plate_z
+                if rcfg_plate_z is not None
+                else board_rules.get('plate_top_z_mm', -4.33)
+            )
 
             base_station: Dict[str, Any] = {
                 'version': 2,
@@ -166,20 +172,21 @@ class StationLoader:
                     'pitch_mm': float(board_rules.get('pitch_mm', rcfg.get('pitch_mm', 15.95))),
                     'layer_mm': float(board_rules.get('layer_mm', rcfg.get('layer_mm', 19.0))),
                     'stud_height_mm': float(board_rules.get('stud_height_mm', 4.6)),
-                    'plate_top_z_mm': float(board_rules.get('plate_top_z_mm', rcfg.get('plate_top_z', -9.95))),
+                    'plate_top_z_mm': default_plate_z,
                     'origin_cell': list(uf.get('origin_cell', [0, 22])),
                     'flip_y': bool(uf.get('flip_y', True)),
                     'user_frame_id': int(uf.get('id', 101)),
                 },
                 'board_frame': {
-                    'p00': list(tp.get('P3', [301.1, -179.0, 50.7])),
-                    'p_x': list(tp.get('P1', [652.5, -177.7, 52.1])),
-                    'p_y': list(tp.get('P4', [299.0, 171.4, 51.0])),
-                    'plate_top_z_mm': float(board_rules.get('plate_top_z_mm', rcfg.get('plate_top_z', -9.95))),
+                    'p00': list(tp.get('P3', [301.78, -179.51, 45.08])),
+                    'p_x': list(tp.get('P1', [652.73, -177.46, 46.81])),
+                    'p_y': list(tp.get('P4', [299.18, 171.55, 44.94])),
+                    'plate_top_z_mm': default_plate_z,
                 },
                 'lanes': copy.deepcopy(rcfg.get('lanes') or {}),
                 'regrasp_station': copy.deepcopy(rcfg.get('regrasp_station') or {}),
                 'place_offset': copy.deepcopy(rcfg.get('place_offset') or {'dx': 0.0, 'dy': 0.0}),
+                'place_map': copy.deepcopy(rcfg.get('place_map') or {}),
                 'gripper': copy.deepcopy(rules.get('gripper') or {}),
                 'motion': copy.deepcopy(rules.get('motion') or {}),
                 'blocks': copy.deepcopy(rules.get('blocks') or {}),
@@ -190,11 +197,11 @@ class StationLoader:
             # station.yaml v2 points 포맷 지원 (points: {p00, p_x, p_y} 또는 board_frame: {p00, p_x, p_y})
             bf = merged.get('board_frame') or {}
             pts = merged.get('points') or {}
-            p00 = pts.get('p00') or bf.get('p00') or tp.get('P3', [301.1, -179.0, 50.7])
-            p_x = pts.get('p_x') or bf.get('p_x') or tp.get('P1', [652.5, -177.7, 52.1])
-            p_y = pts.get('p_y') or bf.get('p_y') or tp.get('P4', [299.0, 171.4, 51.0])
+            p00 = pts.get('p00') or bf.get('p00') or tp.get('P3', [301.78, -179.51, 45.08])
+            p_x = pts.get('p_x') or bf.get('p_x') or tp.get('P1', [652.73, -177.46, 46.81])
+            p_y = pts.get('p_y') or bf.get('p_y') or tp.get('P4', [299.18, 171.55, 44.94])
             plate_top_z = float(
-                bf.get('plate_top_z_mm', merged['board'].get('plate_top_z_mm', -9.95))
+                bf.get('plate_top_z_mm', merged['board'].get('plate_top_z_mm', default_plate_z))
             )
 
             self.rules = rules
@@ -272,6 +279,61 @@ class StationLoader:
             return normalize_zyz_pose(rs['pose'])
         return None
 
+    def map_correction_mm(self, bx: float, by: float) -> Tuple[float, float]:
+        """9점 보정 지도(place_map) 쌍선형 보간 (dx, dy mm). 교시점 불일치·이상치(>5mm) 시 (0, 0)."""
+        m = self.station.get('place_map') or {}
+        pts = m.get('points') or []
+        frame = m.get('frame') or []
+        if not pts or len(frame) < 3:
+            return (0.0, 0.0)
+        if any(abs(float(q.get('dx', 0.0))) > 5.0 or abs(float(q.get('dy', 0.0))) > 5.0 for q in pts):
+            return (0.0, 0.0)
+        bf = self.station.get('board_frame') or {}
+        cur_frame = (bf.get('p00'), bf.get('p_x'), bf.get('p_y'))
+        if any(cf is None or len(cf) < 3 for cf in cur_frame):
+            return (0.0, 0.0)
+        for f, cf in zip(frame[:3], cur_frame):
+            if max(abs(float(a) - float(b)) for a, b in zip(f[:3], cf[:3])) > 0.5:
+                return (0.0, 0.0)
+
+        xs = sorted({round(float(q['X']), 1) for q in pts})
+        ys = sorted({round(float(q['Y']), 1) for q in pts})
+        grid = {(round(float(q['X']), 1), round(float(q['Y']), 1)): (float(q['dx']), float(q['dy'])) for q in pts}
+
+        def at(x: float, y: float) -> Tuple[float, float]:
+            if (x, y) in grid:
+                return grid[(x, y)]
+            q = min(pts, key=lambda p: (float(p['X']) - x) ** 2 + (float(p['Y']) - y) ** 2)
+            return (float(q['dx']), float(q['dy']))
+
+        def span(v: float, vs: List[float]) -> Tuple[float, float, float]:
+            if len(vs) == 1:
+                return vs[0], vs[0], 0.0
+            v = min(max(v, vs[0]), vs[-1])
+            for i in range(len(vs) - 1):
+                if v <= vs[i + 1]:
+                    denom = vs[i + 1] - vs[i]
+                    return vs[i], vs[i + 1], ((v - vs[i]) / denom) if denom > 0 else 0.0
+            return vs[-2], vs[-1], 1.0
+
+        x0, x1, u = span(bx, xs)
+        y0, y1, w = span(by, ys)
+        a00, a10, a01, a11 = at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)
+        dx = (1 - u) * (1 - w) * a00[0] + u * (1 - w) * a10[0] + (1 - u) * w * a01[0] + u * w * a11[0]
+        dy = (1 - u) * (1 - w) * a00[1] + u * (1 - w) * a10[1] + (1 - u) * w * a01[1] + u * w * a11[1]
+        return (dx, dy)
+
+    def lane_place_offset_mm(self, block_type: str, color: str, c_deg: float) -> Tuple[float, float]:
+        """레인별 놓기 보정(place_off.tool)을 손목 C 각도에 맞춰 보드 XY(dx, dy mm)로 회전."""
+        lane = (self.station.get('lanes') or {}).get(f'{block_type}/{color}') or {}
+        off = lane.get('place_off') or {}
+        tool = off.get('tool')
+        if not isinstance(tool, (list, tuple)) or len(tool) < 2:
+            return (0.0, 0.0)
+        tx, ty = float(tool[0]), float(tool[1])
+        c, s = math.cos(math.radians(c_deg)), math.sin(math.radians(c_deg))
+        return (-c * tx + s * ty, s * tx + c * ty)
+
     def block_target_base_pose(
         self,
         block: Dict[str, Any],
@@ -282,6 +344,7 @@ class StationLoader:
         """블록 계획 항목으로부터 로봇 Base 좌표계 목표 TCP 자세 [X, Y, Z, A, B, C]를 계산한다."""
         self.reload_if_changed()
         btype = str(block.get('type', '2x2'))
+        bcolor = str(block.get('color', ''))
         spec = self.block_spec(btype)
 
         if 'bx_mm' in block and 'by_mm' in block:
@@ -298,9 +361,18 @@ class StationLoader:
                 d=d,
             )
 
+        axis = str(grasp_axis or block.get('grasp_axis', 'x')).lower()
+        grip_c = (self.station.get('gripper') or {}).get('grip_c_deg') or {'x': 30.3, 'y': -59.7}
+        c_deg = float(grip_c.get(axis, grip_c.get('x', 30.3)))
+
+        # 전역 place_offset + 9점 실측 보정 지도(place_map) + 레인별 보정(place_off)
         off = self.station.get('place_offset') or {}
-        bx += float(off.get('dx', 0.0))
-        by += float(off.get('dy', 0.0))
+        mdx, mdy = self.map_correction_mm(bx, by)
+        ldx, ldy = (0.0, 0.0)
+        if bcolor and not bool(block.get('needs_regrasp', False)):
+            ldx, ldy = self.lane_place_offset_mm(btype, bcolor, c_deg)
+        bx += float(off.get('dx', 0.0)) + mdx + ldx
+        by += float(off.get('dy', 0.0)) + mdy + ldy
 
         layer_mm = float(self.station['board'].get('layer_mm', 19.0))
         base_mm = float(block.get('base_mm', float(block.get('layer', 0)) * layer_mm))
@@ -309,10 +381,6 @@ class StationLoader:
         tcp_bz = base_mm + body_mm - grasp_from_top
 
         X, Y, Z = self.board_transform.board_to_base_mm(bx, by, tcp_bz)
-
-        axis = str(grasp_axis or block.get('grasp_axis', 'x')).lower()
-        grip_c = (self.station.get('gripper') or {}).get('grip_c_deg') or {'x': 30.3, 'y': -59.7}
-        c_deg = float(grip_c.get(axis, grip_c.get('x', 30.3)))
 
         # 보드 +X 축 기준 Base Yaw 각도 반영
         board_yaw = math.degrees(math.atan2(self.board_transform.x_axis[1], self.board_transform.x_axis[0]))
