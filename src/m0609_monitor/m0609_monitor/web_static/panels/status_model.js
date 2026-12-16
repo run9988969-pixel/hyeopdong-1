@@ -90,7 +90,7 @@ export function deriveStatusModel({
           { state: 'next', text: '아래 조그 또는 [+50mm 수직 후퇴]로 한계 영역 안쪽으로 탈출' },
           { state: 'next', text: '탈출 완료 후 [✓ 복구 종료 (IDLE)] 클릭' },
         ],
-        buttons: ['reset'],
+        buttons: ['grip_open', 'reset'],
         primaryBtn: 'reset',
       },
     };
@@ -108,14 +108,13 @@ export function deriveStatusModel({
       pill: '서보 OFF',
       recovery: {
         kind: 'servo_off',
-        heading: '서보 차단 복구 순서 (3단계)',
+        heading: '서보 차단 복구 순서 (2단계)',
         needControlNote: !writable,
         steps: [
-          { state: 'now', text: '주변 위험·외부 스크립트를 정리한 뒤 [안전정지·서보 리셋] 클릭 (서보 ON)' },
-          { state: 'next', text: '필요 시 [+50mm 수직 후퇴] 또는 [⌂ 안전 홈 복귀]로 안전 자세 확보' },
-          { state: 'next', text: '[✓ 복구 종료 (IDLE)] 클릭해 정상 대기 복귀' },
+          { state: 'now', text: '필요 시 [그리퍼 열기]로 끼임을 해소한 뒤 [안전정지·서보 리셋] 클릭 (서보 ON · IDLE 복귀)' },
+          { state: 'next', text: '리셋 후 연속 조그(Hold-to-Run) 또는 [+50mm 수직 후퇴] · [⌂ 안전 홈 복귀]로 안전 자세 확보' },
         ],
-        buttons: ['reset'],
+        buttons: ['grip_open', 'reset'],
         primaryBtn: 'reset',
       },
     };
@@ -128,19 +127,18 @@ export function deriveStatusModel({
       level: 'stop',
       icon: '■',
       title: '충돌·외력 안전정지 (SAFE_STOP)',
-      subtitle: '충돌이나 외력 초과로 제어기가 정지했습니다 — 장애물을 제거한 뒤 리셋하세요.',
-      banner: '■ 충돌·외력 안전정지 (SAFE_STOP) — 장애물 제거 후 [안전정지·서보 리셋] 필요',
+      subtitle: '충돌이나 외력 초과로 제어기가 정지했습니다 — 끼임을 먼저 풀고 리셋하세요.',
+      banner: '■ 충돌·외력 안전정지 (SAFE_STOP) — 끼임 해소 후 [안전정지·서보 리셋] 필요',
       pill: '안전정지',
       recovery: {
         kind: 'safe_stop',
-        heading: '충돌 안전정지 복구 순서 (3단계)',
+        heading: '충돌 안전정지 복구 순서 (2단계)',
         needControlNote: !writable,
         steps: [
-          { state: 'now', text: '로봇 주변 장애물·끼임을 제거한 뒤 [안전정지·서보 리셋] 클릭' },
-          { state: 'next', text: '필요 시 [+50mm 수직 후퇴] 또는 [⌂ 안전 홈 복귀]로 자세 정리' },
-          { state: 'next', text: '[✓ 복구 종료 (IDLE)] 클릭해 정상 대기 복귀' },
+          { state: 'now', text: '블록 끼임·과압 시 먼저 [그리퍼 열기]로 장력을 푼 뒤 [안전정지·서보 리셋] 클릭 (IDLE 복귀)' },
+          { state: 'next', text: '리셋 후 외력을 보며 연속 조그(Hold-to-Run) 또는 [+50mm 수직 후퇴]로 천천히 이탈' },
         ],
-        buttons: ['reset'],
+        buttons: ['grip_open', 'reset'],
         primaryBtn: 'reset',
       },
     };
@@ -220,7 +218,7 @@ export function deriveStatusModel({
           { state: 'now', text: '정지 원인을 확인한 뒤 아래 [비상정지 해제] 클릭' },
           { state: 'next', text: '해제 직후 [+50mm 수직 후퇴] · 조그로 즉시 복구 가능' },
         ],
-        buttons: ['clear_estop'],
+        buttons: ['grip_open', 'clear_estop'],
         primaryBtn: 'clear_estop',
       },
     };

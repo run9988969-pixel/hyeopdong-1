@@ -34,6 +34,7 @@ export function initSafety(control, { onNote, onRender }) {
   const recCtrlHint = $('recovery-ctrl-hint');
   const recStepsEl = $('recovery-steps');
   const recFeedback = $('recovery-feedback');
+  const recGripOpenBtn = $('manual-rec-grip-open');
   const clearEstopBtn = $('manual-clear-estop');
   const resetBtn = $('manual-reset-safety');
   const servoOffBtn = $('manual-servo-off');
@@ -112,6 +113,7 @@ export function initSafety(control, { onNote, onRender }) {
     const rec = model.recovery;
     if (!rec) {
       recCard.hidden = true;
+      if (recGripOpenBtn) recGripOpenBtn.hidden = true;
       clearEstopBtn.hidden = true;
       resetBtn.hidden = true;
       if (exitRecBtn) exitRecBtn.hidden = true;
@@ -140,10 +142,17 @@ export function initSafety(control, { onNote, onRender }) {
     }
 
     const showSet = new Set(rec.buttons || []);
+    const showGripOpen = showSet.has('grip_open');
     const showClear = showSet.has('clear_estop');
     const showReset = showSet.has('reset');
     const showExit = showSet.has('exit_recovery');
 
+    if (recGripOpenBtn) {
+      recGripOpenBtn.hidden = !showGripOpen;
+      recGripOpenBtn.disabled = !(writable && showGripOpen && !busy && opMode !== 'auto');
+      recGripOpenBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
+        : busy ? '명령 완료 대기 중' : '정지 상태에서도 그리퍼(DO)를 열어 블록 끼임·장력을 해제합니다';
+    }
     clearEstopBtn.hidden = !showClear;
     resetBtn.hidden = !showReset;
     if (exitRecBtn) exitRecBtn.hidden = !showExit;
@@ -230,9 +239,12 @@ export function initSafety(control, { onNote, onRender }) {
       : opMode === 'auto' ? '자동 공정 실행 중'
       : !armed ? '[수동 제어 활성화] 체크 필요'
       : busy ? '명령 완료 대기 중' : '';
-    openBtn.disabled = !active;
+    const canGripOpen = writable && !busy && opMode !== 'auto' && (armed || isSafeStopped || estopLatched);
+    openBtn.disabled = !canGripOpen;
     closeBtn.disabled = !active;
-    openBtn.title = active ? '그리퍼 열기 (단축키 R)' : `비활성: ${gripReason}`;
+    openBtn.title = canGripOpen
+      ? (isSafeStopped || estopLatched ? '정지 상태 예외 허용: 그리퍼 열기 (끼임 해소)' : '그리퍼 열기 (단축키 R)')
+      : `비활성: ${gripReason}`;
     closeBtn.title = active ? '그리퍼 닫기 (단축키 G)' : `비활성: ${gripReason}`;
 
     modeManualBtn.disabled = !(active && robotMode !== 0 && !moving);
@@ -474,6 +486,9 @@ export function initSafety(control, { onNote, onRender }) {
 
   openBtn.onclick = () => callManual('gripper', { action: 'open' });
   closeBtn.onclick = () => callManual('gripper', { action: 'close' });
+  if (recGripOpenBtn) {
+    recGripOpenBtn.onclick = () => callManual('gripper', { action: 'open' });
+  }
 
   function setWritable(on) {
     writable = Boolean(on);

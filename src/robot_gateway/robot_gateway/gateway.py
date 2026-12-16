@@ -401,6 +401,12 @@ class RobotGateway:
                 ok2, code2, msg2 = self.packml.transition('EXIT_RECOVERY', moving=moving)
                 if ok2 and self.leases.current is not None and self.leases.current.role == 'HMI_MANUAL':
                     self.leases.release_by_owner(self.leases.current.owner_id, role='HMI_MANUAL')
+                elif (not ok2) and need_exit_dsr:
+                    # 하드웨어 RECOVERY(8) -> STANDBY(1) 탈출은 성공했으나 공정 복구 조건(홈/DB)이 남은 경우:
+                    # 순환 교착 없이 안전 홈 복귀가 가능하도록 STANDBY + MANUAL_RECOVERY로 안내한다.
+                    ok2 = True
+                    code2 = 200
+                    msg2 = f'제어기 RECOVERY 종료 완료(STANDBY) — {msg2}'
             return self._record(owner, 'transition:EXIT_RECOVERY', CommandResult(ok2, msg2, data={'http_code': code2, 'packml_state': self.packml_state}))
 
         if cmd == 'HOLD':
@@ -719,7 +725,15 @@ class RobotGateway:
         act = str(action).strip().lower()
         if act not in ('open', 'close'):
             return self._record(owner, 'gripper', CommandResult(False, f'지원하지 않는 그리퍼 명령: {action}'))
-        return self._run_serialized(owner, f'gripper:{act}', lambda: self.backend.gripper(act), caller=caller)
+        # 끼임·과압 정지(SAFE_STOP/E-STOP) 시 장력 해소를 위해 수동 그리퍼 열기(DO)만 예외 허용 (닫기·자동은 차단)
+        allow_estop = (act == 'open' and caller == 'manual')
+        return self._run_serialized(
+            owner,
+            f'gripper:{act}',
+            lambda: self.backend.gripper(act),
+            allow_when_estopped=allow_estop,
+            caller=caller,
+        )
 
     # ---- 범용 실행 프리미티브 (단위테스트 · 스킬 · MoveIt 궤적 공통) -------
     @staticmethod

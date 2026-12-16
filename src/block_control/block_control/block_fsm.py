@@ -416,19 +416,30 @@ class BlockFSM:
     def resume_order(self, order_id: Optional[str] = None, *, blocking: bool = False) -> Tuple[bool, int, Dict[str, Any]]:
         with self._lock:
             if self.state == IDLE:
-                return self.start_order(order_id=order_id, blocking=blocking)
-            if self.state not in (PAUSED_REFILL, PAUSED_VERIFY):
-                return False, 409, {'ok': False, 'error': f'재개할 수 없는 상태입니다: {self.state}'}
-            oid = order_id or self.active_order_id
-            if oid is None:
-                return False, 404, {'ok': False, 'error': '재개할 주문 ID가 없습니다'}
-            if self.state_db.unresolved_interrupted_count() > 0:
-                return False, 409, {'ok': False, 'error': '미해결 중단 단계가 남아 있습니다'}
+                need_start = True
+            else:
+                need_start = False
+                if self.state not in (PAUSED_REFILL, PAUSED_VERIFY):
+                    return False, 409, {'ok': False, 'error': f'재개할 수 없는 상태입니다: {self.state}'}
+                oid = order_id or self.active_order_id
+                if oid is None:
+                    return False, 404, {'ok': False, 'error': '재개할 주문 ID가 없습니다'}
+                if self.state_db.unresolved_interrupted_count() > 0:
+                    return False, 409, {'ok': False, 'error': '미해결 중단 단계가 남아 있습니다'}
+                prev_state = self.state
+                self.state = PLANNING
+                self.alert = None
 
-            ok_arb, code_arb, msg_arb = self._acquire_and_start_arbiter(prefer_resume=True)
-            if not ok_arb:
-                return False, code_arb, {'ok': False, 'error': msg_arb}
+        if need_start:
+            return self.start_order(order_id=order_id, blocking=blocking)
 
+        # 네트워크/ROS 아비터 호출은 self._lock 밖에서 수행 (Executor 데드락 방지)
+        ok_arb, code_arb, msg_arb = self._acquire_and_start_arbiter(prefer_resume=True)
+        if not ok_arb:
+            self._set_state(prev_state, alert=msg_arb)
+            return False, code_arb, {'ok': False, 'error': msg_arb}
+
+        with self._lock:
             self.state_db.set_order_status(oid, 'RUNNING')
             self._set_state(PLANNING)
             self._stop_worker.clear()

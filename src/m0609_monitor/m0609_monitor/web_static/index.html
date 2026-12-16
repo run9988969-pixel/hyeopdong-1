@@ -50,6 +50,7 @@
     </div>
     <div class="safety-strip inline-strip" id="safety-state-strip">
       <div class="sbadge" id="badge-packml"><span>PackML</span><b>IDLE</b></div>
+      <div class="sbadge" id="badge-fsm" title="클릭해 공정 관리 탭 열기" style="cursor:pointer"><span>공정</span><b>OFFLINE</b></div>
       <div class="sbadge" id="badge-estop"><span>E-STOP</span><b>해제됨</b></div>
       <div class="sbadge" id="badge-servo"><span>서보</span><b>확인 중</b></div>
       <div class="sbadge" id="badge-hwmode"><span>모드</span><b>확인 중</b></div>
@@ -102,6 +103,7 @@
           </div>
           <ol class="recovery-steps" id="recovery-steps"></ol>
           <div class="manual-btn-row recovery-actions" id="recovery-actions">
+            <button id="manual-rec-grip-open" disabled hidden>그리퍼 열기 (끼임 해소)</button>
             <button id="manual-clear-estop" disabled hidden>비상정지 해제</button>
             <button id="manual-reset-safety" disabled hidden>안전정지·서보 리셋</button>
             <button id="manual-exit-recovery" disabled hidden>✓ 복구 종료 (IDLE)</button>

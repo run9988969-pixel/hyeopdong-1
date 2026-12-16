@@ -28,6 +28,10 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
 
   const connBadge = $('proc-conn-badge');
   const fsmBadge = $('proc-fsm-badge');
+  const leftFsmBadge = $('badge-fsm');
+  if (leftFsmBadge) {
+    leftFsmBadge.onclick = () => switchTab?.('process');
+  }
   const activeOrderEl = $('proc-active-order');
   const substepEl = $('proc-substep');
   const progressText = $('proc-progress-text');
@@ -362,6 +366,15 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
     if (fsmBadge) {
       fsmBadge.textContent = fsmState;
       fsmBadge.className = `proc-badge ${FSM_BADGE_CLASS[fsmState] || 'idle'}`;
+    }
+    if (leftFsmBadge) {
+      const lv = !connected ? 'dim'
+        : fsmState === 'ABORTED' ? 'stop'
+        : (fsmState === 'PAUSED_REFILL' || fsmState === 'PAUSED_VERIFY' || fsmState === 'WAITING_PICKUP') ? 'warn'
+        : fsmState === 'IDLE' ? 'ok' : 'info';
+      leftFsmBadge.className = `sbadge ${lv}`;
+      const b = leftFsmBadge.querySelector('b');
+      if (b) b.textContent = connected ? fsmState : 'OFFLINE';
     }
     if (activeOrderEl) activeOrderEl.textContent = proc.active_order_id || '–';
     if (substepEl) substepEl.textContent = proc.substep || '–';

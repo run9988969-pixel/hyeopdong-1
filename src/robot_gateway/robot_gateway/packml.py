@@ -157,6 +157,10 @@ class PackMLMachine:
                 return False, 409, f'EXIT_RECOVERY는 MANUAL_RECOVERY 상태에서만 허용됩니다 (현재: {self.state.value})'
             if not self._dsr_is(DsrState.STANDBY, DsrState.RECOVERY):
                 return False, 409, f'현재 드라이버 상태(DsrState={self.dsr_state})에서는 복구 종료가 불가합니다'
+            # DsrState=RECOVERY(8)에서는 안전 홈 이동 자체가 제어기에서 차단되므로,
+            # 먼저 하드웨어 RECOVERY(8) -> STANDBY(1) 탈출을 허용해 순환 교착을 방지한다.
+            if self.dsr_state == DsrState.RECOVERY:
+                return True, 200, 'OK'
             needs_sync = (self.interrupted_block is not None) or (not self.db_synced) or (not self.scene_synced)
             if needs_sync:
                 missing = []
