@@ -251,6 +251,15 @@ class StateDB:
                     'UPDATE orders SET status = ?, updated_at = ? WHERE order_id = ?',
                     (status, now, order_id),
                 )
+            if status == 'CANCELLED':
+                self._conn.execute(
+                    """
+                    UPDATE brick_steps
+                    SET status = 'SKIPPED', reason = 'order_cancelled', updated_at = ?
+                    WHERE order_id = ? AND status IN ('UNKNOWN_INTERRUPTED', 'IN_PROGRESS')
+                    """,
+                    (now, order_id),
+                )
             self._conn.commit()
             return cur.rowcount > 0
 
@@ -271,7 +280,12 @@ class StateDB:
                 ).fetchone()
             else:
                 row = self._conn.execute(
-                    "SELECT COUNT(*) AS c FROM brick_steps WHERE status = 'UNKNOWN_INTERRUPTED'"
+                    """
+                    SELECT COUNT(*) AS c
+                    FROM brick_steps s
+                    JOIN orders o ON o.order_id = s.order_id
+                    WHERE s.status = 'UNKNOWN_INTERRUPTED' AND o.status != 'CANCELLED'
+                    """
                 ).fetchone()
             return int(row['c']) if row is not None else 0
 
@@ -289,9 +303,11 @@ class StateDB:
             else:
                 rows = self._conn.execute(
                     """
-                    SELECT * FROM brick_steps
-                    WHERE status = 'UNKNOWN_INTERRUPTED'
-                    ORDER BY updated_at ASC, step_order ASC
+                    SELECT s.*
+                    FROM brick_steps s
+                    JOIN orders o ON o.order_id = s.order_id
+                    WHERE s.status = 'UNKNOWN_INTERRUPTED' AND o.status != 'CANCELLED'
+                    ORDER BY s.updated_at ASC, s.step_order ASC
                     """
                 ).fetchall()
             return [self._row_to_step(r) for r in rows]

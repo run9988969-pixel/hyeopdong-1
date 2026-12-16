@@ -39,6 +39,7 @@ from .arbiter_server import ARM_JOINTS, DEFAULT_ERROR_LOG_PATH, ErrorLogWriter, 
 from .backend import CommandResult, RobotBackend
 from .backends.mock_backend import FaultInjectableMockBackend
 from .gateway import RobotGateway
+from .packml import PackMLState
 
 GRIPPER_FRESH_SEC = 2.0
 

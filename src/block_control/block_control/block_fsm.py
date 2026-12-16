@@ -460,12 +460,23 @@ class BlockFSM:
             self._release_lease_safely()
 
         self.state_db.set_order_status(oid, 'CANCELLED', last_error='operator_cancel')
+        remaining_interrupted = self.state_db.unresolved_interrupted_count()
         if is_active:
             with self._lock:
                 self.active_order_id = None
                 self.active_step = None
                 self.placed_blocks = []
-                self._set_state(IDLE, alert='주문 취소됨')
+                self._set_state(IDLE if remaining_interrupted == 0 else ABORTED, alert='주문 취소됨')
+        elif self.state == ABORTED and remaining_interrupted == 0:
+            with self._lock:
+                self.active_order_id = None
+                self.active_step = None
+                self._set_state(IDLE, alert='취소된 주문의 중단 단계 정리 완료')
+        if remaining_interrupted == 0 and self.gateway is not None:
+            try:
+                self.gateway.sync_status(db_synced=True, scene_synced=True, interrupted_block=None)
+            except Exception:
+                pass
         return True, 200, {'ok': True, 'order_id': oid, 'status': 'CANCELLED'}
 
     def confirm_pickup(self, order_id: Optional[str] = None) -> Tuple[bool, int, Dict[str, Any]]:
