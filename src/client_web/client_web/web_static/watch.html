@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>실시간 조립 관전 · 협동 로봇 셀</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --border: rgba(148, 163, 184, 0.22);
+    --ink: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.5 system-ui, -apple-system, "Noto Sans KR", sans-serif;
+    padding: 20px;
+  }
+  .wrap {
+    max-width: 960px;
+    margin: 0 auto;
+    display: grid;
+    gap: 16px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+  }
+  .back-link {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .back-link:hover { text-decoration: underline; }
+  .badges {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .badge.ok { border-color: var(--ok); color: #86efac; }
+  .badge.warn { border-color: var(--warn); color: #fde68a; }
+  .badge.err { border-color: var(--err); color: #fca5a5; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+  }
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .big-val {
+    font-size: 26px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .sub-val {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .bar-track {
+    margin-top: 12px;
+    height: 14px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.18);
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #38bdf8, #22c55e);
+    transition: width 220ms ease;
+  }
+  .joints {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .joint-box {
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    text-align: center;
+  }
+  .joint-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .joint-val {
+    font-size: 18px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted); font-weight: 700; }
+  tr.highlight { background: rgba(56, 189, 248, 0.14); }
+  .empty { color: var(--muted); text-align: center; padding: 16px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <a class="back-link" href="/">← 블록 빌더로 돌아가기</a>
+        <h1>실시간 조립 관전 대시보드</h1>
+      </div>
+      <div class="badges">
+        <span id="sse-badge" class="badge warn">스트림 연결 중...</span>
+        <span id="fsm-badge" class="badge warn">셀 상태 대기</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <h2>셀 상태</h2>
+        <div id="cell-state" class="big-val">-</div>
+        <div id="substep-line" class="sub-val">세부 단계: -</div>
+      </section>
+
+      <section class="card">
+        <h2>조립 진행률</h2>
+        <div id="progress-text" class="big-val">0 / 0 (0%)</div>
+        <div id="active-order-line" class="sub-val">진행 중 주문: 없음</div>
+        <div class="bar-track"><div id="progress-bar" class="bar-fill"></div></div>
+      </section>
+
+      <section class="card">
+        <h2>내 주문 대기 순번</h2>
+        <div id="queue-pos" class="big-val">-</div>
+        <div id="tracked-order-line" class="sub-val">추적 주문: 지정되지 않음</div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>로봇 관절 각도 (J1 ~ J6, deg)</h2>
+      <div class="joints" id="joints-grid">
+        <div class="joint-box"><div class="joint-label">J1</div><div class="joint-val" data-j="0">0.0°</div></div>
+        <div class="joint-box"><div class="joint-label">J2</div><div class="joint-val" data-j="1">0.0°</div></div>
+        <div class="joint-box"><div class="joint-label">J3</div><div class="joint-val" data-j="2">0.0°</div></div>
+        <div class="joint-box"><div class="joint-label">J4</div><div class="joint-val" data-j="3">0.0°</div></div>
+        <div class="joint-box"><div class="joint-label">J5</div><div class="joint-val" data-j="4">0.0°</div></div>
+        <div class="joint-box"><div class="joint-label">J6</div><div class="joint-val" data-j="5">0.0°</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>주문 대기열</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>순번</th>
+            <th>주문번호</th>
+            <th>상태</th>
+            <th>진행</th>
+          </tr>
+        </thead>
+        <tbody id="orders-tbody">
+          <tr><td colspan="4" class="empty">접수된 주문이 없습니다.</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script type="module" src="/watch.js"></script>
+</body>
+</html>

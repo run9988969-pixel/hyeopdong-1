@@ -19,6 +19,7 @@ setup(
     entry_points={
         'console_scripts': [
             'arbiter = robot_gateway.arbiter_server:main',
+            'arbiter_node = robot_gateway.arbiter_node:main',
         ],
     },
 )

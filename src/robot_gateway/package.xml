@@ -6,6 +6,8 @@
   <maintainer email="user@todo.todo">hyeopdong-1</maintainer>
   <license>MIT</license>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>lifecycle_msgs</exec_depend>
+  <exec_depend>hyeopdong_interfaces</exec_depend>
   <exec_depend>dsr_msgs2</exec_depend>
   <test_depend>python3-pytest</test_depend>
   <export><build_type>ament_python</build_type></export>
