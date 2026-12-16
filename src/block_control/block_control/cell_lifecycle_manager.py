@@ -66,34 +66,60 @@ class CellLifecycleManager(Node):
         client: Any,
         request: Any,
         timeout_sec: Optional[float] = None,
+        *,
+        retry_on_timeout: bool = False,
+        attempt_timeout_sec: float = 2.0,
     ) -> Tuple[Any, str]:
         timeout = self.service_timeout_sec if timeout_sec is None else float(timeout_sec)
-        if not client.wait_for_service(timeout_sec=timeout):
+        deadline = time.monotonic() + max(0.2, timeout)
+
+        remaining = deadline - time.monotonic()
+        if not client.wait_for_service(timeout_sec=max(0.1, remaining)):
             return None, f'service {client.srv_name} unavailable after {timeout:.1f}s'
 
-        done_ev = threading.Event()
-        holder: Dict[str, Any] = {'res': None, 'err': None}
-        fut = client.call_async(request)
+        attempts = 0
+        while True:
+            attempts += 1
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                return None, f'service {client.srv_name} timed out after {timeout:.1f}s ({attempts - 1} attempts)'
 
-        def _on_done(f: Any) -> None:
-            try:
-                holder['res'] = f.result()
-            except Exception as exc:
-                holder['err'] = exc
-            finally:
-                done_ev.set()
+            per_try = min(remaining, attempt_timeout_sec) if retry_on_timeout else remaining
+            done_ev = threading.Event()
+            holder: Dict[str, Any] = {'res': None, 'err': None}
+            fut = client.call_async(request)
 
-        fut.add_done_callback(_on_done)
-        if not done_ev.wait(timeout=timeout):
+            def _on_done(f: Any) -> None:
+                try:
+                    holder['res'] = f.result()
+                except Exception as exc:
+                    holder['err'] = exc
+                finally:
+                    done_ev.set()
+
+            fut.add_done_callback(_on_done)
+            if done_ev.wait(timeout=max(0.1, per_try)):
+                if holder['err'] is not None:
+                    return None, f'service {client.srv_name} error: {holder["err"]}'
+                return holder['res'], ''
+
             fut.cancel()
-            return None, f'service {client.srv_name} timed out after {timeout:.1f}s'
-        if holder['err'] is not None:
-            return None, f'service {client.srv_name} error: {holder["err"]}'
-        return holder['res'], ''
+            if not retry_on_timeout or time.monotonic() >= deadline:
+                return None, f'service {client.srv_name} timed out after {timeout:.1f}s'
+            self.get_logger().warning(
+                f'{client.srv_name} attempt {attempts} timed out ({per_try:.1f}s); retrying...'
+            )
+            time.sleep(0.15)
 
     def get_state(self, target_node: str, timeout_sec: Optional[float] = None) -> Optional[int]:
         get_cli, _ = self._get_node_clients(target_node)
-        resp, err = self._call_service(get_cli, GetState.Request(), timeout_sec=timeout_sec)
+        resp, err = self._call_service(
+            get_cli,
+            GetState.Request(),
+            timeout_sec=timeout_sec,
+            retry_on_timeout=True,
+            attempt_timeout_sec=2.0,
+        )
         if err or resp is None:
             self.get_logger().error(f'get_state({target_node}) failed: {err}')
             return None
