@@ -8,59 +8,127 @@
 
 ```text
 hyeopdong-1/
+├── config/                     # 공유 설정 (assembly_rules.json, 현장 티칭 station.yaml)
 ├── src/                        # ROS 2 Overlay 패키지 (colcon build 대상)
-│   ├── robot_gateway/          # 범용 쓰기·안전 관문 (상태 변이·API 정리: src/robot_gateway/README.md)
-│   └── m0609_monitor/          # 작업자용 3D/웹 HMI (:8609 — 모니터링, 수동 제어·복구, 좌표 티칭, PIN 제어권)
-├── block_world_game/           # 블록 월드: 3D 설계 게임(웹) + 게임 JSON → 실제 로봇 조립 (COLCON_IGNORE)
-├── docs/                       # 설계·관계도·인터페이스·테스트 문서 (목차: docs/README.md)
+│   ├── hyeopdong_interfaces/   # 커스텀 ROS 2 IDL (msg/srv/action 18종)
+│   ├── assembly_planner/       # 24x24 배치 규칙 검증 · 조립 순서 플래너 (순수 Python)
+│   ├── robot_gateway/          # 단일 쓰기 아비터(m0609_arbiter_node) · PackML · Lease · GatewayClient
+│   ├── block_control/          # 공정 FSM(block_fsm_node) · SQLite WAL · station_tf_node · 스킬 · 통합 런치
+│   ├── m0609_monitor/          # 운영자용 3D/웹 HMI (:8609 — 모니터링, 수동제어, 티칭, 공정 관리 탭)
+│   └── client_web/             # 고객용 웹 서버 (:8610 — 블록 게임 주문 제출 + /watch 실시간 관전)
+├── block_world_game/           # 블록 월드 3D 설계 게임 웹 자산 (client_web이 서빙, COLCON_IGNORE)
+├── docs/                       # 설계 · 아키텍처 · 테스트 · 운영 가이드 (목차: docs/README.md)
 │   ├── README.md               # 관점별 전체 문서 목차
-│   ├── architecture.md         # 시스템 5계층 아키텍처 (To-Be v2.0)
-│   ├── web_plan.md             # 작업자 HMI(:8609) vs 사용자 웹(:8610) · RBAC 계획
-│   ├── unit_test_guide.md      # 권장 테스트 피라미드(L1~L4) · SkillRunner/GatewayClient 가이드
-│   ├── dev_guide.md            # 팀원·에이전트 개발·테스트·기록 참고 메모
-│   ├── adr/                    # 아키텍처 의사결정 기록 (ADR-001)
-│   ├── design/                 # 상세 설계서 · 하드웨어/노드 관계도 · 통합 인터페이스 명세
-│   └── tests/                  # 단위·연결 테스트 기록 및 로그
+│   ├── architecture.md         # 시스템 아키텍처
+│   ├── dev_guide.md            # 기술 스택 · 데이터 저장 경로 · 개발 참고 메모
+│   ├── guides/                 # 스킬 단위테스트 가이드 (skill_unit_testing_guide.md)
+│   ├── architecture_comparison/# HTTP vs ROS 2 Native 아키텍처 비교 문서
+│   ├── design/                 # 상세 설계서 · ROS 2 전환 계획 · 인터페이스 명세
+│   └── tests/                  # 단위 · 연결 테스트 기록 및 로그
 ├── settings/                   # COLCON_IGNORE
-│   └── net/                    # 멀티 PC FastDDS Discovery Server 네트워크 스크립트
-└── legacy/                     # COLCON_IGNORE
-    ├── drl/                    # 초기 DART-Platform DRL 실습 코드 보관
-    └── scripts/                # 초기 단위 조립 프로토타입 (pick_place.py, pick32.py, line5.py)
+│   └── net/                    # 멀티 PC FastDDS Discovery Server 네트워크 스크립트 (env_client.sh)
+└── legacy/                     # COLCON_IGNORE (초기 DRL · 프로토타입 스크립트)
 ```
 
-*(향후 `config/` 공유 설정, `src/assembly_planner/`, `src/block_control/`, `src/client_web/` 패키지는 [docs/architecture.md](docs/architecture.md)의 경계에 맞춰 추가됩니다.)*
+---
 
-## 빌드 및 실행
+## 사전 준비 및 빌드
 
 ```bash
-# 1) Underlay(ws_dsr) 및 네트워크 환경 로드 (경로: net/ -> settings/net/)
+# 1) ROS 2 Jazzy + 두산 Underlay(ws_dsr) 로드
+source /opt/ros/jazzy/setup.bash
+source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
+
+# (선택) 원격 브링업/멀티 PC Discovery Server 사용 시
 source settings/net/env_client.sh
 
-# 2) Overlay 빌드 (src/ 아래 ROS 2 패키지만 빌드)
+# 2) Overlay 빌드 (워크스페이스 루트에서 실행)
 cd ~/workspace/hyeopdong-1
 colcon build --symlink-install
 source install/setup.bash
-
-# 3) 작업자용 웹 HMI 실행 (메인 권장 — http://localhost:8609)
-ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234   # 로봇 없이 데모·제어 테스트
-ros2 run m0609_monitor monitor --web --host 0.0.0.0 --enable-control      # 메인 PC 실행 (터미널에 PIN 출력)
-
-# 4) 데스크톱 창(PyQt) 실행
-ros2 run m0609_monitor monitor --demo --enable-control                    # 데모 테스트
-ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 읽기 전용 (노드명 분리)
-
-# 5) 블록 월드 설계 게임 실행 (http://localhost:8000)
-cd block_world_game && python3 -m http.server 8000
-
-# 6) 게임에서 저장한 JSON을 실제 로봇으로 조립 (bringup 후. 자세한 내용은 block_world_game/README.md)
-cd block_world_game && python3 robot/build_run.py ~/Downloads/작품.json --dry   # 먼저 동작 목록만 확인
 ```
+
+---
+
+## 통합 실행 (`ros2 launch` — 권장)
+
+`cell_bringup.launch.py`가 **6개 노드**(`m0609_arbiter_node`, `station_tf_node`, `block_fsm_node`, `cell_lifecycle_manager`, `m0609_monitor`, `client_web_node`)를 한 번에 띄우고 수명주기를 자동 활성화합니다.
+
+```bash
+# 1) 로봇/드라이버 없이 전체 파이프라인 Mock 테스트
+ros2 launch block_control cell_bringup.launch.py mock:=true
+
+# 2) 실기 또는 두산 에뮬레이터(dsr_bringup2) 연동 실행
+ros2 launch block_control cell_bringup.launch.py
+
+# 3) 고객 웹 제외 + 운영자 HMI 로컬 전용
+ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=false hmi_host:=127.0.0.1
+```
+
+- 운영자 HMI: `http://localhost:8609` (같은 네트워크: `http://<메인PC IP>:8609`, PIN은 실행 터미널에 출력)
+- 고객 웹 게임 / 관전: `http://localhost:8610` / `http://localhost:8610/watch`
+
+### 런치 옵션 (`cell_bringup.launch.py`)
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `mock` | `false` | `true`면 드라이버 없이 아비터 내장 Mock 백엔드로 기동 |
+| `ns` | `dsr01` | 로봇 네임스페이스 |
+| `enable_client_web` | `true` | `false`면 고객 웹(`:8610`)을 띄우지 않음 |
+| `hmi_host` | `0.0.0.0` | 운영자 HMI(`:8609`) 바인딩 주소 (`127.0.0.1`로 로컬 제한 가능) |
+| `hmi_port` | `8609` | 운영자 HMI 포트 |
+| `client_port` | `8610` | 고객 웹 포트 |
+
+> **참고**: `cell_bringup.launch.py`는 기본적으로 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 설정해 LAN 멀티캐스트 우회를 차단합니다. `env_client.sh`로 `ROS_DISCOVERY_SERVER`가 설정된 경우에는 해당 Discovery Server 경유로 브링업에 연결됩니다.
+
+---
+
+## 개별 노드 실행 (`ros2 run`)
+
+디버깅이나 단일 노드 테스트 시 개별 실행할 수 있습니다. (실행 전 `source install/setup.bash` 필요)
+
+```bash
+# 아비터 (ROS 2 Native Lifecycle 노드 — 단독 실행 시 자동 활성화)
+ros2 run robot_gateway arbiter_node --mock --ns dsr01
+ros2 run robot_gateway arbiter_node --ns dsr01                       # 실기/에뮬레이터
+
+# 좌표 TF · 설정 노드 (config/station.yaml → /tf_static, /cell/station/config)
+ros2 run block_control station_tf_node
+
+# 조립 공정 FSM 노드 (단독 실행 시 자동 활성화)
+ros2 run block_control block_fsm_node
+
+# 운영자 웹 HMI (:8609)
+ros2 run m0609_monitor monitor --web --enable-control --use-ros2-arbiter --host 0.0.0.0 --port 8609
+ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234   # 로봇 없는 데모 모드
+
+# 데스크톱 창(PyQt) 모니터
+ros2 run m0609_monitor monitor --demo --enable-control
+ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 읽기 전용
+
+# 고객 웹 서버 (:8610)
+ros2 run client_web client_web_node --port 8610
+ros2 run client_web client_web_node --port 8610 --standalone              # ROS 없이 UI 단독 확인
+
+# 스킬 단위테스트 CLI (상세 가이드: docs/guides/skill_unit_testing_guide.md)
+ros2 run block_control skill_test --mock --step place,verify
+ros2 run block_control skill_test --url http://<메인PC IP>:8609 --pin <PIN> --plan fixture.json --order 5 --step place,verify
+```
+
+---
 
 ## 테스트
 
 ```bash
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 source /opt/ros/jazzy/setup.bash
 source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
 source install/setup.bash
-QT_QPA_PLATFORM=offscreen python3 -m pytest src/robot_gateway/test src/m0609_monitor/test -v
+
+QT_QPA_PLATFORM=offscreen python3 -m pytest \
+  src/assembly_planner/test \
+  src/robot_gateway/test \
+  src/block_control/test \
+  src/m0609_monitor/test \
+  src/client_web/test -q
 ```
