@@ -14,6 +14,7 @@ from ..core.recorder import Recorder, stamp
 from ..core.robot import ARM
 from ..core.state import STATES
 from ..core.station_config import default_station_path, load_station, save_station
+from .fsm_bridge import offline_process_status
 
 STATIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'web_static')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'}
@@ -93,9 +94,10 @@ def build_model(robot):
 class Hub:
     """상태를 모아 접속한 브라우저들에 나눠 주고 기록·설정을 관리한다."""
 
-    def __init__(self, cfg, robot, store, cmd=None, gate=None):
+    def __init__(self, cfg, robot, store, cmd=None, gate=None, fsm_bridge=None):
         self.cfg, self.robot, self.store = cfg, robot, store
         self.cmd = cmd
+        self.fsm_bridge = fsm_bridge
         self.gate = gate or ControlGate(enabled=False)
         if self.cmd is not None and hasattr(self.cmd, 'gateway') and hasattr(self.gate, 'bind_lease_manager'):
             self.gate.bind_lease_manager(self.cmd.gateway.leases)
@@ -151,6 +153,11 @@ class Hub:
                 'op_mode': 'manual', 'auto_owner': None, 'busy': False,
                 'packml_state': 'IDLE', 'safe_home_ok': True,
             }
+        )
+        d['process'] = (
+            self.fsm_bridge.process_status()
+            if self.fsm_bridge is not None
+            else offline_process_status()
         )
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
@@ -258,6 +265,13 @@ class Hub:
             if hasattr(self.store, '_log'):
                 with self.store._lock:
                     self.store._log('info', f'티칭 파일 저장(서버): {short_p} ({cnt}개 점)')
+            if self.fsm_bridge is not None:
+                try:
+                    self.fsm_bridge.notify_station_calibration(
+                        os.path.basename(self.station_path), self.station
+                    )
+                except Exception:
+                    pass
             return {
                 'path': short_p,
                 'abs_path': os.path.abspath(self.station_path),

@@ -1,6 +1,7 @@
 // 웹 HMI 메인 진입점: 고정 3D + 상시 통합 로그 + 2탭(모니터링 / 수동 제어·티칭) 연결.
 import {initControl} from '/panels/control.js';
 import {initManual} from '/panels/manual.js';
+import {initProcess} from '/panels/process.js';
 import {deriveStatusModel} from '/panels/status_model.js';
 
 const $ = id => document.getElementById(id);
@@ -171,6 +172,12 @@ manualPanel = initManual(controlPanel, {
   onNote: showNote,
   onEstopKey: () => { if (!$('estop').disabled) $('estop').click(); },
   isManualTabActive: () => activeTab === 'manual' || activeTab === 'teach',
+});
+const processPanel = initProcess({
+  switchTab,
+  getToken: () => controlPanel.getToken(),
+  getPin: () => $('proc-pin')?.value?.trim() || '',
+  showNote,
 });
 
 function refreshSafety(s) {
@@ -474,6 +481,7 @@ function onData(s) {
   if (activeTab === 'monitor') drawChart(s.t, model.warn_force);
   controlPanel.update(s);
   manualPanel.update(s);
+  processPanel.update(s);
   scene?.update(s);
 }
 

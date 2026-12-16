@@ -6,6 +6,12 @@
   <maintainer email="user@todo.todo">hyeopdong-1</maintainer>
   <license>MIT</license>
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>hyeopdong_interfaces</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>lifecycle_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
   <exec_depend>robot_gateway</exec_depend>
   <exec_depend>assembly_planner</exec_depend>
   <test_depend>python3-pytest</test_depend>

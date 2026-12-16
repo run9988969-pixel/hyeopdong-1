@@ -1,3 +1,4 @@
+from glob import glob
 from setuptools import find_packages, setup
 
 package_name = 'block_control'
@@ -9,6 +10,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
     ],
     install_requires=['setuptools'],
     zip_safe=False,
@@ -20,6 +22,9 @@ setup(
         'console_scripts': [
             'block_fsm = block_control.fsm_server:main',
             'skill_test = block_control.skill_test_cli:main',
+            'station_tf_node = block_control.station_tf_node:main',
+            'block_fsm_node = block_control.block_fsm_node:main',
+            'cell_lifecycle_manager = block_control.cell_lifecycle_manager:main',
         ],
     },
 )

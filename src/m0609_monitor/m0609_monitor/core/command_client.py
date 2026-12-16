@@ -18,18 +18,29 @@ __all__ = ['CommandClient', 'DR_QSTOP']
 class CommandClient:
     """로봇 제어 명령 전송 창구 (RobotGateway 기반)."""
 
-    def __init__(self, source, cfg, owner_id='hmi', backend=None, arbiter_url=None):
+    def __init__(self, source, cfg, owner_id='hmi', backend=None, arbiter_url=None, use_ros2_arbiter=False):
         self.source = source
         self.cfg = cfg
         self.owner_id = owner_id
         self.store = getattr(source, 'store', None)
         self.arbiter_url = arbiter_url
+        self.use_ros2_arbiter = bool(use_ros2_arbiter)
         node = getattr(source, 'node', None)
 
         if arbiter_url:
             self._backend = None
             self._is_demo = False
             self.gateway = RemoteGatewayProxy(arbiter_url)
+            return
+
+        if self.use_ros2_arbiter and node is not None:
+            from robot_gateway.ros2_proxy import Ros2GatewayProxy
+            self._backend = None
+            self._is_demo = False
+            self.gateway = Ros2GatewayProxy(
+                node,
+                callback_group=getattr(source, 'io_cb_group', None),
+            )
             return
 
         if backend is not None:

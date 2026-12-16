@@ -90,6 +90,7 @@ class BlockFSM:
         arbiter_url: Optional[str] = None,
         owner: str = 'block_fsm',
         poll_hz: float = 5.0,
+        on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
     ):
         self.state_db = state_db
         self._planner = planner
@@ -97,6 +98,7 @@ class BlockFSM:
         self.poll_hz = max(0.5, float(poll_hz))
         self.station_loader = station_loader if station_loader is not None else StationLoader()
         self._state_provider = state_provider
+        self._on_progress = on_progress
         self.gateway: Optional[GatewayAdapter] = None
         if gateway is not None:
             self.gateway = (
@@ -142,12 +144,22 @@ class BlockFSM:
             self._planner = AssemblyPlanner()
         return self._planner
 
+    def _notify_progress(self) -> None:
+        cb = self._on_progress
+        if cb is None:
+            return
+        try:
+            cb(self.status())
+        except Exception:
+            pass
+
     def _set_state(self, new_state: str, alert: Optional[str] = None) -> None:
         with self._lock:
             self.state = new_state
             self.alert = alert
             if not self.state_history or self.state_history[-1] != new_state:
                 self.state_history.append(new_state)
+        self._notify_progress()
 
     def _report_sync(self, db_synced: bool, scene_synced: bool, interrupted_block: Optional[dict]) -> None:
         # 불변식: 미해결 중단 단계가 남아 있으면 db_synced=True 절대 보고 금지
@@ -345,7 +357,8 @@ class BlockFSM:
             # 미해결 중단 단계 == 0 이 검증되었으므로 동기화 완료 보고
             self._report_sync(True, True, None)
 
-            ok_arb, code_arb, msg_arb = self._acquire_and_start_arbiter(prefer_resume=False)
+            prefer_resume = (target_order['status'] == 'PAUSED')  # type: ignore[index]
+            ok_arb, code_arb, msg_arb = self._acquire_and_start_arbiter(prefer_resume=prefer_resume)
             if not ok_arb:
                 self._set_state(IDLE, alert=msg_arb)
                 return False, code_arb, {'ok': False, 'error': msg_arb}
@@ -385,6 +398,9 @@ class BlockFSM:
             else:
                 self.state_db.set_order_status(oid, 'PAUSED', last_error='operator_pause')
 
+        with self._lock:
+            self.active_order_id = None
+            self.active_step = None
         self._set_state(IDLE, alert='작업자 일시정지')
         return True, 200, {'ok': True, 'fsm_state': self.state}
 
@@ -468,6 +484,7 @@ class BlockFSM:
         regrasp_station_cleared: bool = False,
         gripper_open_verified: bool = False,
         blocking: bool = False,
+        auto_resume: bool = True,
     ) -> Tuple[bool, int, Dict[str, Any]]:
         ok, code, msg = self.state_db.apply_decision(
             order_id,
@@ -498,9 +515,30 @@ class BlockFSM:
                     and order_id == self.active_order_id
                 )
             if should_resume:
-                ok_r, code_r, res_r = self.resume_order(order_id=order_id, blocking=blocking)
-                if not ok_r:
-                    return False, code_r, res_r
+                if auto_resume:
+                    ok_r, code_r, res_r = self.resume_order(order_id=order_id, blocking=blocking)
+                    if not ok_r:
+                        return False, code_r, res_r
+                    return True, 200, {'ok': True, 'message': msg, 'fsm_state': self.state}
+
+                # auto_resume=False (ROS 2 RunOrder Action lifecycle rule)
+                next_step = self.state_db.get_next_pending_step(order_id)
+                if next_step is None:
+                    if self.gateway is not None:
+                        st_gw = self.gateway.status()
+                        if str(st_gw.get('packml_state') or '').upper() in ('EXECUTE', 'HELD'):
+                            self.gateway.transition(command='FINISH', owner=self.owner)
+                            self._release_lease_safely()
+                    self.state_db.set_order_status(order_id, 'WAITING_PICKUP')
+                    with self._lock:
+                        self.active_step = None
+                    self._set_state(WAITING_PICKUP)
+                else:
+                    self.state_db.set_order_status(order_id, 'PAUSED')
+                    with self._lock:
+                        self.active_order_id = None
+                        self.active_step = None
+                    self._set_state(IDLE)
                 return True, 200, {'ok': True, 'message': msg, 'fsm_state': self.state}
 
         return True, 200, {'ok': True, 'message': msg, 'fsm_state': self.state}
@@ -562,6 +600,10 @@ class BlockFSM:
                             return
 
                     self.state_db.mark_step_in_progress(order_id, step_order, substep_name)
+                    with self._lock:
+                        if self.active_step is not None:
+                            self.active_step['substep'] = substep_name
+                    self._notify_progress()
                     self._set_state(fsm_st)
 
                     try:
@@ -601,7 +643,9 @@ class BlockFSM:
 
                 if step_ok:
                     self.state_db.mark_step_completed(order_id, step_order)
-                    self.placed_blocks.append(task)
+                    with self._lock:
+                        self.placed_blocks.append(task)
+                    self._notify_progress()
         finally:
             try:
                 skills.end()

@@ -18,10 +18,12 @@ from .core.control_gate import ControlGate
 from .core.rbac import RbacPolicy
 from .core.robot import Robot
 from .core.state import Store
+from .web.fsm_bridge import FsmRosBridge, offline_process_status
 from .web.hub import Hub, STATIC, TYPES, build_model, event, num, nums, snapshot_dict
 from .web.routes_arbiter import handle_arbiter_post
 from .web.routes_gateway import build_state_payload, handle_gateway_post
 from .web.routes_manual import handle_manual_post
+from .web.routes_process import handle_process_post
 from .web.routes_station import handle_station_and_session_post
 
 LOCAL = ('127.0.0.1', 'localhost', '::1')
@@ -116,6 +118,13 @@ class Handler(BaseHTTPRequestHandler):
                 token = self._extract_token()
                 role = RbacPolicy.resolve_role(self.hub.gate, token, is_local=self._is_local())
                 self._reply_json(200, build_state_payload(self.hub, role=role))
+            elif path == '/api/process/status':
+                st_proc = (
+                    self.hub.fsm_bridge.process_status()
+                    if getattr(self.hub, 'fsm_bridge', None) is not None
+                    else offline_process_status()
+                )
+                self._reply_json(200, st_proc)
             elif path == '/api/audit':
                 token = self._extract_token()
                 if self.hub.gate.enabled:
@@ -148,6 +157,8 @@ class Handler(BaseHTTPRequestHandler):
             if handle_manual_post(self, path, token, is_local):
                 return
             if handle_gateway_post(self, path, token, is_local):
+                return
+            if handle_process_post(self, path, token, is_local):
                 return
             self._reply(404, 'text/plain', b'not found')
         except (ConnectionError, TimeoutError):
@@ -216,6 +227,7 @@ def main():
     ap.add_argument('--admin-pin', help='관리자 비상 회수 PIN (미지정 시 9+<작업자PIN>)')
     ap.add_argument('--dev-pin', help='DEV Lease 전용 PIN (미지정 시 작업자 PIN 공용)')
     ap.add_argument('--arbiter-url', help='독립 m0609_arbiter URL (예: http://127.0.0.1:8608)')
+    ap.add_argument('--use-ros2-arbiter', action='store_true', help='ROS 2 Native Arbiter(/cell/arbiter/*) 사용')
     ap.add_argument('--control-timeout', type=float, default=300.0,
                     help='브라우저 연결 끊김 후 제어권 자동 반납 시간(초, 0이면 무제한, 기본 300)')
     ap.add_argument('--host', default='127.0.0.1', help='0.0.0.0이면 같은 네트워크의 다른 기기에서도 볼 수 있음')
@@ -242,8 +254,18 @@ def main():
     cmd = None
     if args.enable_control:
         from .core.command_client import CommandClient
-        cmd = CommandClient(source, cfg, arbiter_url=args.arbiter_url)
-    hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
+        cmd = CommandClient(
+            source, cfg,
+            arbiter_url=args.arbiter_url,
+            use_ros2_arbiter=args.use_ros2_arbiter,
+        )
+    fsm_bridge = None
+    if not args.demo and getattr(source, 'node', None) is not None:
+        fsm_bridge = FsmRosBridge(
+            source.node,
+            callback_group=getattr(source, 'io_cb_group', None),
+        )
+    hub = Hub(cfg, robot, store, cmd=cmd, gate=gate, fsm_bridge=fsm_bridge)
     Handler.hub = hub
     try:
         server = MonitorHTTPServer((args.host, args.port), Handler)
