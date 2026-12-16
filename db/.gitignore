@@ -1,0 +1,8 @@
+# DB 파일은 커밋하지 않음 (data/ 폴더만 유지)
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+.pytest_cache/
