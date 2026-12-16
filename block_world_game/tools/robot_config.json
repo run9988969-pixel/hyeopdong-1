@@ -174,15 +174,15 @@
       "pick_note": "taught 2026-12-14 (corrected), DR_BASE posx; grasp depth unconfirmed",
       "place_off": {
         "tool": [
-          -3.115,
-          0.616
+          -3.619,
+          -0.248
         ],
         "user_at_c": [
-          1.04,
+          2.04,
           3.0
         ],
         "c_deg": -59.7,
-        "note": "12/15 lane_probe — 판 가운데, grip y(C -59.7), 보정 지도 켠 상태에서 1 mm 조그로 맞춘 값. 손목 C 에 맞게 돌려 적용"
+        "note": "12/15 lane_probe — 판 가운데, grip y(C -59.7), 보정 지도 켠 상태에서 1 mm 조그로 맞춘 값. 손목 C 에 맞게 돌려 적용 / 12/16 사용자 요청으로 로봇 베이스 +X 1 mm 더함 (1.04 → 2.04, 베이스 X = 사용자 X)"
       }
     },
     "slope/red": {

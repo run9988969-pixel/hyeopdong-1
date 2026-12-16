@@ -5,7 +5,7 @@
   - 2개: 정상 (레인에서 옆면 잡은 그대로 판에 놓기)
   - 1개: 90° 돌려 잡기 (방향 바꾸기 자리에서 손목 90° 돌려 앞뒤 다시 잡기 → 판에 놓기)
 판에 놓는 방법은 셋 다 test_roof_regrasp.py 와 같음:
-  흔들며 살짝 꽂기 → ① 집어서 누르기 → ② 평평한 면 누르기 → ③ 집어서 누르기(최종 확인)
+  흔들며 살짝 꽂기 → 놓기 → 평평한 면 중 받쳐진 칸만 누르기 (12/16: ①·③ 잡은 채로 누르기 뺌)
 
 예)  python3 robot/test_roof_three.py --dry              # 자리 뽑고 동작만 출력
      python3 robot/test_roof_three.py --seed 7           # 같은 배치 다시
@@ -21,9 +21,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_run import apply_place_map, apply_lane_off, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate, wrap180  # noqa: E402
+from build_run import apply_place_map, apply_lane_off, path_check, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate, wrap180  # noqa: E402
 from test_roof_regrasp import (regrasp_90, place_on_studs, SEAT_PUSH, MIN_TIP_ABOVE_BOTTOM,  # noqa: E402
-                               FLAT_PRESS, MID_PRESS_STEPS)
+                               FLAT_PRESS, FLAT_STEPS)
 
 COLORS = ['red', 'blue', 'yellow']
 KO = {'red': '빨강', 'blue': '파랑', 'yellow': '노랑'}
@@ -106,8 +106,10 @@ def main():
     for t, (x, y) in zip(tasks, spots):
         how = f'90° 돌려 잡기 (손목 {a.rot:+g}°, 깊이 {a.depth})' if t['color'] == rotated else '정상 (옆면 잡은 그대로)'
         print(f"  {t['order']}. {KO[t['color']]:2} 레인 {t['lane']} → 칸 ({x}, {y}) 사용자 ({t['place'][0]:.2f}, {t['place'][1]:.2f}) · {how}")
-    print(f"  놓기: 흔들며 꽂기 {a.seat:g} N → ① 집어서 {MID_PRESS_STEPS[0]:g} N → ② 평평한 면 {FLAT_PRESS:g} N → "
-          f"③ 집어서 {'→'.join(f'{f:g}' for f in MID_PRESS_STEPS)} N · 오프셋 dx={dx:+.2f} dy={dy:+.2f}")
+    print(f"  놓기: 흔들며 꽂기 {a.seat:g} N → 놓고 평평한 면(받쳐진 칸만) "
+          f"{'→'.join(f'{f:g}' for f in FLAT_STEPS)} N · 오프셋 dx={dx:+.2f} dy={dy:+.2f}")
+    if not path_check(tasks, cfg):
+        sys.exit('경로 검사 실패 → --seed 를 바꿔 다시')
     if not a.dry:
         print('\n실제 로봇이 움직입니다. 레인 3곳의 지붕, 방향 바꾸기 자리·판 위 장애물, 비상정지 버튼을 확인하세요.')
         if input("시작하려면 'start' 입력: ").strip() != 'start':

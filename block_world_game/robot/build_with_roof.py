@@ -2,7 +2,7 @@
 """게임 JSON 조립 (지붕은 새 놓기 방식) — 2026-12-15
 
 build_run.py 와 같은 순서로 쌓되, 지붕(slope)만 test_roof_regrasp.py 의 놓기를 씀:
-  흔들며 살짝 꽂기 → ① 집어서 누르기 → ② 평평한 면 누르기 → ③ 집어서 누르기(최종 확인)
+  흔들며 살짝 꽂기 → 놓기 → 평평한 면 중 받쳐진 칸만 누르기 (12/16: ①·③ 잡은 채로 누르기 뺌)
 2×2·3×2 는 build_run 과 똑같음 (흔들며 놓기 → 누를 칸 20→35 N).
 
 지붕 잡는 면:
@@ -20,9 +20,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_run import apply_place_map, apply_lane_off, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate, wrap180  # noqa: E402
+from build_run import apply_place_map, apply_lane_off, path_check, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate, wrap180  # noqa: E402
 from test_roof_regrasp import (regrasp_90, place_on_studs, SEAT_PUSH, MIN_TIP_ABOVE_BOTTOM,  # noqa: E402
-                               FLAT_PRESS, MID_PRESS_STEPS)
+                               FLAT_PRESS, FLAT_STEPS)
 
 
 def roof_side_axis(block):
@@ -45,6 +45,7 @@ def main():
     ap.add_argument('--dy', type=float)
     ap.add_argument('--no-map', action='store_true', help='9점 보정 지도(place_map)를 쓰지 않음')
     ap.add_argument('--no-lane-off', action='store_true', help='레인별 놓기 보정(place_off)을 쓰지 않음')
+    ap.add_argument('--no-path-check', action='store_true', help='실행 전 경로·그리퍼 간섭 검사를 건너뜀')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (지붕 높이 판정도 약해짐)')
     ap.add_argument('--step', action='store_true', help='블록마다 Enter')
     ap.add_argument('--dry', action='store_true', help='로봇 없이 동작 목록만 출력')
@@ -86,8 +87,10 @@ def main():
         print(f"  {t['order']:>3} {t['type']:5} {t['color']:6} 레인 {t['lane']}  {b['layer']}층  "
               f"놓기 ({t['place'][0]:.2f}, {t['place'][1]:.2f}, {t['place'][2]:.2f}) grip {b['grip']}{extra}")
     if any(t['type'] == 'slope' for t in run):
-        print(f"  지붕 놓기: 흔들며 꽂기 {a.seat:g} N → ① 집어서 {MID_PRESS_STEPS[0]:g} N → ② 평평한 면 {FLAT_PRESS:g} N → "
-              f"③ 집어서 {'→'.join(f'{f:g}' for f in MID_PRESS_STEPS)} N")
+        print(f"  지붕 놓기: 흔들며 꽂기 {a.seat:g} N → 놓고 평평한 면(받쳐진 칸만) "
+              f"{'→'.join(f'{f:g}' for f in FLAT_STEPS)} N")
+    if not a.no_path_check and not path_check(tasks, cfg, a.start):
+        sys.exit('경로 검사 실패 → 설계도(잡는 방향·순서)를 고치거나 --no-path-check')
     if not a.dry:
         print('\n실제 로봇이 움직입니다. 펜던트 Tool/TCP, 레인 블록, 판 위 장애물, 비상정지 버튼을 확인하세요.')
         if input("시작하려면 'start' 입력: ").strip() != 'start':

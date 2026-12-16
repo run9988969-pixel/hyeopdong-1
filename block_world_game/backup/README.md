@@ -31,3 +31,8 @@
 | build_run.pre_pressall.py | 한 칸 실패해도 나머지 누르고 전체·재시도 누르기 전 |
 | lane_probe.pre_menu.py | 레인 보정 도구 1~9 메뉴 전 |
 | robot_config.pre_laneoff.json, build_run/build_with_roof/test_roof_three/test_roof_regrasp.pre_laneoff.py | 레인별 놓기 보정(place_off) 넣기 전 |
+| build_run/build_with_roof/test_roof_three/test_roof_regrasp.pre_path.py, README.pre_path.md | 경로 계획(path_plan) 연결·검사기(plan_build.py, run_plan.sh) 삭제 전. 삭제한 두 파일은 git 기록(04619b4)에 있음 |
+| path_plan.pre_rg2.py, build_run.pre_rg2.py, README.pre_rg2.md | 그리퍼 모양을 RG2 도면 치수(몸통 65×36, 손가락 끝 81 mm 위·링크 팔·손가락 7×20)로 바꾸기 전. build_run 은 놓기 직전 검사를 끼운 자리·비킨 자리 둘 다 보게 바꾸기 전 |
+| convert_to_robot/build_run/test_roof_regrasp/build_with_roof/test_roof_three.pre_support.py, README.pre_support.md | 받침 칸 계산(설계도에서 아래 블록이 받치는 칸만 누르기)·가운데 누르기를 누를 칸 가운데로·지붕 ①③ 잡은 채로 누르기 빼기 전 |
+| robot_config.pre_y32x1.json | 3×2 노랑 레인 놓기 보정 X +1 mm (1.04 → 2.04) 전 |
+| build_run.pre_hold.py, test_roof_regrasp.pre_hold.py | 걸친 블록·지붕을 놓기 전에 잡은 채로 누르기(25→30→35 N, 끝까지 끼운 높이 1 mm 안) 넣기 전 |

@@ -30,6 +30,25 @@ def stud_cells(b):
             90: [(x + 1, y), (x + 1, y + 1)], 270: [(x, y), (x, y + 1)]}[r]
 
 
+def footprint(b):
+    """블록이 덮는 게임 칸"""
+    w, d = dims(b)
+    return [(b['x'] + i, b['y'] + j) for i in range(w) for j in range(d)]
+
+
+SUPPORT_TOL = 1.0   # 아래 블록 윗면과 이 블록 바닥 높이 차가 이 안이면 받침 (mm)
+
+
+def support_cells(b, tops):
+    """설계도로 계산한 받침 칸: 바로 아래 블록 윗면(지붕은 높은 쪽 돌기 줄만)이 이 블록 바닥과 맞닿는 칸.
+    tops = {칸: [먼저 놓인 블록 윗면 높이(판 기준 mm), ...]}. 1층(base 0)은 판이 받쳐서 모든 칸."""
+    base = float(b['base_mm'])
+    cells = footprint(b)
+    if base < SUPPORT_TOL:
+        return cells
+    return [c for c in cells if any(abs(z - base) <= SUPPORT_TOL for z in tops.get(c, []))]
+
+
 class Frame:
     """게임 칸 좌표(연속값) → 사용자 좌표계 mm"""
 
@@ -79,6 +98,7 @@ def convert(data, cfg):
     above = cfg['approach_above_mm']
     pz = cfg['plate_top_z']
     tasks, max_top, use = [], pz, {}
+    tops = {}                                    # 칸 → 놓인 블록 윗면 높이 (판 기준), 받침 계산용
     for b in sorted(data['blocks'], key=lambda b: b['order']):
         w, d = dims(b)
         h = H[b['type']]
@@ -88,11 +108,21 @@ def convert(data, cfg):
         tcp_z = top - grasp                      # 놓을 때 TCP 높이 (잡은 깊이 그대로)
         # 운반 높이: 잡은 블록 바닥이 지금까지 쌓인 가장 높은 윗면보다 approach 만큼 위
         clear_z = max_top - (grasp - h) + above
-        press_cells = [tuple(c) for c in b['press']]
         roof = b['type'] == 'slope'
-        if roof:  # 지붕은 돌기 쪽만 누를 수 있음 (경사면은 누를 곳이 없음)
-            studs = set(stud_cells(b))
-            press_cells = [c for c in press_cells if c in studs]
+        studs = set(stud_cells(b)) if roof else None
+        # 12/16 누를 칸 = 설계도로 계산한 받침 칸 (밑이 비어 있는 칸은 누르지 않음). 지붕은 그중 평평한 돌기 줄만
+        sup = support_cells(b, tops)
+        press_cells = [c for c in sup if not roof or c in studs]
+        game_press = [tuple(c) for c in b['press'] if not roof or tuple(c) in studs]
+        note = None
+        if sorted(press_cells) != sorted(game_press):
+            note = f"게임 press {sorted(game_press)} → 받침 계산 {sorted(press_cells)}"
+        if not press_cells:                      # 계산으로 누를 곳이 없으면 게임 값 (경고)
+            note = f"받침 칸 계산 0칸 → 게임 press {sorted(game_press)} 사용"
+            press_cells = game_press
+        for c in footprint(b):
+            if not roof or c in studs:           # 지붕 경사 쪽은 받침이 아님
+                tops.setdefault(c, []).append(base + h)
         press = [[*fr.xy(i + 0.5, j + 0.5), round(top, 2)] for i, j in press_cells]
         key = f"{b['type']}/{b['color']}"
         lane = cfg['lanes'].get(key)
@@ -110,7 +140,10 @@ def convert(data, cfg):
             'height_mm': h,
             'grip': b['grip'],
             'press': press,
+            'support': [len(sup), len(footprint(b))],   # 받침 칸 / 전체 칸
         }
+        if note:
+            t['press_note'] = note
         if roof:
             hs = {0: '+y', 90: '+x', 180: '-y', 270: '-x'}[b['rotation']]
             t['roof_high_side'] = fr.side(hs)
