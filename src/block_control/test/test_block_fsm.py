@@ -24,7 +24,7 @@ from block_control.block_fsm import (  # noqa: E402
 from block_control.fsm_server import FsmHTTPServer  # noqa: E402
 from block_control.gateway_skills import GatewayAdapter, GatewaySkills  # noqa: E402
 from block_control.skill_test_cli import main as skill_test_main  # noqa: E402
-from block_control.skills import DoosanSkills, MockSkills, REFILL, VERIFY_FAIL, SkillResult  # noqa: E402
+from block_control.skills import ABORT, DoosanSkills, MockSkills, REFILL, VERIFY_FAIL, SkillResult  # noqa: E402
 from block_control.state_db import StateDB  # noqa: E402
 from block_control.station_loader import StationLoader  # noqa: E402
 from robot_gateway import RobotGateway  # noqa: E402
@@ -403,3 +403,73 @@ def test_gateway_skills_regrasp_key_posx_and_press_z_verify():
     skills_mock.begin(gw, 'test_sk')
     res_ok = skills_mock.press_and_verify(task)
     assert res_ok.ok is True and res_ok.data['press_count'] == 2
+
+
+def _drop_skills(state, drop_check):
+    station = StationLoader()
+    if drop_check is not None:
+        station.station.setdefault('gripper', {})['drop_check'] = drop_check
+    gw = RobotGateway(MockBackend())
+    gw.acquire_auto_lease(owner='test')
+    sk = GatewaySkills(station, state_provider=lambda: dict(state), use_force_skills=False)
+    sk.begin(GatewayAdapter(gw, owner='test'), 'test')
+    return sk
+
+
+def test_grip_drop_detected_during_transport_only_when_enabled():
+    """그랩 이탈(v2): 잡은 직후보다 손가락이 더 닫히면 운반 중 ABORT. 기본(꺼짐)·가상 모드에선 무시."""
+    task = {'order': 1, 'id': 'b1', 'type': '2x2', 'color': 'red', 'x': 2, 'y': 20, 'w': 2, 'd': 2, 'layer': 0}
+
+    for drop_check, system, expect_drop in (
+        (None, 'real', False),    # 기본값 = 꺼짐
+        (True, 'virtual', False),  # 가상 모드는 판단 안 함
+        (True, 'real', True),
+    ):
+        state = {'system': system, 'gripper_fresh': True, 'gripper_rad': -0.10}
+        sk = _drop_skills(state, drop_check)
+        assert sk.pick(task).ok is True
+        if system == 'real' and drop_check:
+            assert sk.holding['grip_rad'] == pytest.approx(-0.10)
+        state['gripper_rad'] = -0.25        # 빈 집기 기준(-0.35)은 아니지만 0.15 더 닫힘 → 빠짐
+        r = sk.transport(task, [])
+        if expect_drop:
+            assert r.ok is False and r.kind == ABORT and r.data.get('dropped') is True
+            assert '운반 경유점 #1' in r.message and sk.holding is None
+        else:
+            assert r.ok is True, (drop_check, system, r.message)
+
+
+def test_grip_drop_tolerates_small_change_and_catches_full_close():
+    task = {'order': 1, 'id': 'b1', 'type': '2x2', 'color': 'red', 'x': 2, 'y': 20, 'w': 2, 'd': 2, 'layer': 0}
+    state = {'system': 'real', 'gripper_fresh': True, 'gripper_rad': -0.10}
+    sk = _drop_skills(state, True)
+    assert sk.pick(task).ok is True
+    state['gripper_rad'] = -0.15           # 0.05 변화: 여유(0.10) 안 → 정상
+    assert sk.transport(task, []).ok is True
+
+    sk2 = _drop_skills(state := {'system': 'real', 'gripper_fresh': True, 'gripper_rad': -0.10}, True)
+    assert sk2.pick(task).ok is True
+    state['gripper_fresh'] = False         # 값이 오래되면 판단 안 함
+    state['gripper_rad'] = -0.60
+    assert sk2.transport(task, []).ok is True
+
+
+def test_grip_drop_right_after_lift_at_lane():
+    """레인에서 들어 올리자마자 빠지면 pick 단계에서 ABORT (빈 집기 REFILL 과 구분)."""
+    task = {'order': 1, 'id': 'b1', 'type': '2x2', 'color': 'red', 'x': 2, 'y': 20, 'w': 2, 'd': 2, 'layer': 0}
+    state = {'system': 'real', 'gripper_fresh': True, 'gripper_rad': -0.10}
+    sk = _drop_skills(state, True)
+    orig = sk._exec_move
+    calls = {'n': 0}
+
+    def _move_then_slip(pose, vel=60.0, acc=80.0):
+        res = orig(pose, vel=vel, acc=acc)
+        if sk.holding is not None:          # 잡은 뒤 첫 이동(들어 올리기)에서 빠짐
+            calls['n'] += 1
+            state['gripper_rad'] = -0.40
+        return res
+
+    sk._exec_move = _move_then_slip
+    r = sk.pick(task)
+    assert r.ok is False and r.kind == ABORT and r.data.get('dropped') is True
+    assert '들어 올린 뒤' in r.message and calls['n'] == 1

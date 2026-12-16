@@ -338,6 +338,65 @@ class GatewaySkills(AssemblySkills):
         g = self.station.station.get('gripper') or {}
         return float(g.get('empty_close_threshold_rad', -0.35))
 
+    # ---- 그랩 이탈(떨어뜨림) 감지 (v2, 실기 전용, 기본 꺼짐) --------------------
+    # RG2 는 잡는 힘을 유지하며 계속 닫으려 하므로, 블록이 빠지면 손가락이 더 닫힌다.
+    # 잡은 직후 손가락 각도(grip_rad)를 기준으로 두고, 이동 구간이 끝날 때마다
+    #   (1) 빈 집기 기준(empty_close_threshold_rad) 이하로 닫혔거나
+    #   (2) 기준보다 drop_margin_rad 이상 더 닫혔으면 이탈로 본다.
+    # station.yaml: gripper.drop_check: true 로 켠다 (기본 false).
+    def _drop_check_enabled(self) -> bool:
+        g = self.station.station.get('gripper') or {}
+        return bool(g.get('drop_check', False))
+
+    def _drop_margin_rad(self) -> float:
+        g = self.station.station.get('gripper') or {}
+        return float(g.get('drop_margin_rad', 0.10))
+
+    def _grip_rad_now(self) -> Optional[float]:
+        """실기 + 신선한 값일 때만 손가락 각도를 돌려준다 (그 외 None = 판단 안 함)."""
+        st = self._state()
+        if st.get('system') != 'real' or st.get('gripper_fresh') is not True:
+            return None
+        g_rad = st.get('gripper_rad')
+        return None if g_rad is None else float(g_rad)
+
+    def _remember_grip_rad(self) -> None:
+        if self.holding is None:
+            return
+        rad = self._grip_rad_now()
+        if rad is not None:
+            self.holding['grip_rad'] = rad
+
+    def _remember_grip_rad_ok(self) -> CommandResult:
+        self._remember_grip_rad()
+        return CommandResult(True, 'grip_rad 기준 갱신')
+
+    def _check_still_holding(self, where: str) -> Optional[SkillResult]:
+        """들고 있던 블록이 빠졌으면 ABORT 결과를, 아니면 None 을 돌려준다."""
+        if self.holding is None or not self._drop_check_enabled():
+            return None
+        rad = self._grip_rad_now()
+        if rad is None:
+            return None
+        ref = self.holding.get('grip_rad')
+        empty_thr = self._empty_threshold_rad()
+        closed_to_empty = rad <= empty_thr
+        closed_more = ref is not None and rad < float(ref) - self._drop_margin_rad()
+        if not (closed_to_empty or closed_more):
+            return None
+        blk = self.holding
+        self.holding = None
+        ref_txt = f'{float(ref):.3f}' if ref is not None else '없음'
+        why = f'빈 집기 기준 {empty_thr:.3f} 이하' if closed_to_empty else f'잡은 직후보다 {self._drop_margin_rad():.2f} 이상 더 닫힘'
+        return SkillResult.fail(
+            ABORT,
+            f"그랩 이탈 감지: {where}에서 순서 {blk.get('order')} 블록({blk.get('type')}/{blk.get('color')})이 빠짐 "
+            f'(gripper_rad={rad:.3f}, 잡은 직후 {ref_txt}, {why}) → 떨어진 블록을 치우고 RETRY',
+            dropped=True,
+            drop_where=where,
+            gripper_rad=rad,
+        )
+
     def _state(self) -> Dict[str, Any]:
         if self._state_provider is not None:
             st = self._state_provider()
@@ -714,16 +773,25 @@ class GatewaySkills(AssemblySkills):
                     gripper_rad=float(g_rad),
                 )
 
+        self.holding = {'order': task.get('order'), 'id': task.get('id'), 'type': btype, 'color': color}
+        self._remember_grip_rad()   # 잡은 직후 손가락 각도 = 이탈 판정 기준
+
         res_up = self._exec_move(lift_pose, vel=50.0, acc=70.0)
         if not res_up.ok:
+            self.holding = None
             return SkillResult.fail(ABORT, f'pick 상승 실패: {res_up.message}')
+        dropped = self._check_still_holding(f'레인 {btype}/{color} 들어 올린 뒤')
+        if dropped is not None:
+            return dropped
         if self.use_lane_entry:
             entry_out = self._lane_entry_pose(pick_pose, lift_z)
             res_out = self._exec_move(entry_out, vel=60.0, acc=80.0)
             if not res_out.ok:
                 return SkillResult.fail(ABORT, f'pick 출입점 진출 실패: {res_out.message}')
+            dropped = self._check_still_holding(f'레인 {btype}/{color} 출입점')
+            if dropped is not None:
+                return dropped
 
-        self.holding = {'order': task.get('order'), 'id': task.get('id'), 'type': btype, 'color': color}
         return SkillResult.success(f'레인 {btype}/{color} 집기 완료', pick_pose=grip_pose)
 
     def regrasp(self, task: Dict[str, Any]) -> SkillResult:
@@ -753,12 +821,16 @@ class GatewaySkills(AssemblySkills):
             lambda: self._exec_move(rotated_above, vel=60.0, acc=80.0),
             lambda: self._exec_move(rotated, vel=40.0, acc=60.0),
             lambda: self._exec_gripper('close'),
+            self._remember_grip_rad_ok,   # 다시 잡은 손가락 각도로 기준 갱신
             lambda: self._exec_move(rotated_above, vel=60.0, acc=80.0),
         ):
             res = fn()
             if not res.ok:
                 return SkillResult.fail(ABORT, f'regrasp 실패: {res.message}')
 
+        dropped = self._check_still_holding('재파지 자리에서 다시 잡아 올린 뒤')
+        if dropped is not None:
+            return dropped
         return SkillResult.success('재파지 완료', regrasp_pose=rotated)
 
     def transport(self, task: Dict[str, Any], placed: Sequence[Dict[str, Any]]) -> SkillResult:
@@ -780,10 +852,16 @@ class GatewaySkills(AssemblySkills):
         if not plan.ok:
             return SkillResult.fail(ABORT, f'운반 경로 거부: {plan.reason}', collision_id=plan.collision_id)
 
+        n_wp = len(plan.waypoints_base)
         for idx, wp in enumerate(plan.waypoints_base):
             res = self._exec_move(wp, vel=80.0, acc=100.0)
             if not res.ok:
                 return SkillResult.fail(ABORT, f'transport 경유점 #{idx + 1} 실패: {res.message}')
+            dropped = self._check_still_holding(
+                f'운반 경유점 #{idx + 1}/{n_wp} ({wp[0]:.0f}, {wp[1]:.0f}, {wp[2]:.0f})'
+            )
+            if dropped is not None:
+                return dropped
 
         return SkillResult.success(
             f'운반 완료 (safe_z={plan.safe_z_base_mm:.1f} mm)',
@@ -966,6 +1044,7 @@ class GatewaySkills(AssemblySkills):
                         f'(gripper_rad={float(g_rad):.3f}) → 판 확인 필요',
                     )
             self.holding = {k: task.get(k) for k in ('order', 'id', 'type', 'color')}
+            self._remember_grip_rad()
             res = self._exec_move(above, vel=40.0, acc=60.0)
             if not res.ok:
                 return SkillResult.fail(ABORT, f'discard 들어 올리기 실패: {res.message}')
@@ -985,6 +1064,9 @@ class GatewaySkills(AssemblySkills):
             res = self._exec_move(wp, vel=80.0, acc=100.0)
             if not res.ok:
                 return SkillResult.fail(ABORT, f'discard 운반 경유점 #{idx + 1} 실패: {res.message}')
+            dropped = self._check_still_holding(f'버리러 가는 경유점 #{idx + 1}')
+            if dropped is not None:
+                return dropped
         for label, fn in (
             ('버리는 높이', lambda: self._exec_move(drop_pose, vel=40.0, acc=60.0)),
             ('그리퍼 열기', lambda: self._exec_gripper('open')),
