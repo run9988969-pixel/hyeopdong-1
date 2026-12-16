@@ -818,6 +818,7 @@ def create_server(
     submit_fn: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
     repo_root: Path | None = None,
     sse_heartbeat_sec: float = 5.0,
+    planner: Any = None,
 ) -> ClientWebHTTPServer:
     """Create a configured ClientWebHTTPServer instance."""
     if bridge is None:
@@ -828,6 +829,7 @@ def create_server(
     return ClientWebHTTPServer(
         (host, port),
         bridge=bridge,
+        planner=planner,
         repo_root=repo_root,
         sse_heartbeat_sec=sse_heartbeat_sec,
     )
@@ -846,7 +848,17 @@ def main(argv: list[str] | None = None) -> int:
         action='store_true',
         help='Run without ROS 2 using an in-memory order queue',
     )
+    parser.add_argument(
+        '--planner',
+        choices=['team', 'script'],
+        default='team',
+        help='team: assembly_planner (기본) / script: block_world_game 규칙·드라이런 (block_fsm_node --skills script 와 같이)',
+    )
     args, _unknown = parser.parse_known_args(argv)
+    planner = None
+    if args.planner == 'script':
+        from block_control.script_skills import ScriptPlanner
+        planner = ScriptPlanner()
 
     ros_executor = None
     ros_thread = None
@@ -868,7 +880,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         ros_thread.start()
 
-    server = create_server(args.host, args.port, bridge=bridge)
+    server = create_server(args.host, args.port, bridge=bridge, planner=planner)
     stop_ev = threading.Event()
 
     def _on_sig(*_a: Any) -> None:

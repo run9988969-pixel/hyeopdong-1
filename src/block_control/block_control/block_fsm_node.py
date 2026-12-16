@@ -758,13 +758,39 @@ def main(args: Optional[List[str]] = None) -> None:
         default=True,
         help='Automatically configure and activate on startup (default: True)',
     )
+    parser.add_argument(
+        '--skills',
+        choices=['gateway', 'script'],
+        default='gateway',
+        help='gateway: GatewaySkills (기본, 아비터 경유) / script: block_world_game build_with_roof.py 로 주문 조립 (12/16)',
+    )
+    parser.add_argument('--script-dry', action='store_true',
+                        help='--skills script 에서 로봇 없이 build_with_roof --dry 로 진행 (시험용)')
+    parser.add_argument('--script-args', default='',
+                        help='--skills script 에서 build_with_roof.py 에 더 넘길 옵션 (예: "--no-jig")')
     parsed, ros_args = parser.parse_known_args(args=args)
 
     rclpy.init(args=ros_args)
+    planner = factory = None
+    holder: Dict[str, Any] = {}
+    if parsed.skills == 'script':
+        import shlex
+        from .script_skills import ScriptPlanner, make_script_factory
+        extra = shlex.split(parsed.script_args or '')
+        planner = ScriptPlanner(extra_args=extra)
+        factory = make_script_factory(lambda: holder['node'].fsm, dry=parsed.script_dry, extra_args=extra,
+                                      echo=lambda m: holder['node'].get_logger().info(m))
     node = BlockFsmLifecycleNode(
         db_path=parsed.db_path,
         station_config=parsed.station_config,
+        planner=planner,
+        skills_factory=factory,
     )
+    holder['node'] = node
+    if parsed.skills == 'script':
+        node.get_logger().warn(
+            f"스킬 모드: script (build_with_roof.py{' --dry' if parsed.script_dry else ''}) — "
+            '실기면 스크립트가 DSR 을 직접 부름. 아비터는 AUTO 권한·E-STOP 감시만')
     executor = MultiThreadedExecutor(num_threads=6)
     executor.add_node(node)
 

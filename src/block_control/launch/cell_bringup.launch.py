@@ -11,7 +11,7 @@ Enforces localhost-only DDS discovery and launches:
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetEnvironmentVariable
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 
@@ -134,13 +134,32 @@ def generate_launch_description() -> LaunchDescription:
         output='screen',
     )
 
-    block_fsm_node = Node(
-        package='block_control',
-        executable='block_fsm_node',
-        name='block_fsm_node',
-        output='screen',
-        arguments=['--no-auto-activate'],
+    skills_arg = DeclareLaunchArgument(
+        'skills',
+        default_value='gateway',
+        description='gateway: GatewaySkills(아비터 경유) / script: block_world_game build_with_roof.py 로 주문 조립',
     )
+    script_dry_arg = DeclareLaunchArgument(
+        'script_dry',
+        default_value='false',
+        description='skills:=script 일 때 로봇 없이 build_with_roof --dry 로 진행 (시험용)',
+    )
+
+    def _fsm_node(context, *args, **kwargs):
+        fsm_args = ['--no-auto-activate', '--skills', LaunchConfiguration('skills').perform(context)]
+        mock = LaunchConfiguration('mock').perform(context).lower() in ('1', 'true', 'yes')
+        # mock 아비터인데 스크립트가 실제 DSR 을 부르면 안 됨 → mock 이면 스크립트도 드라이런
+        if mock or LaunchConfiguration('script_dry').perform(context).lower() in ('1', 'true', 'yes'):
+            fsm_args.append('--script-dry')
+        return [Node(
+            package='block_control',
+            executable='block_fsm_node',
+            name='block_fsm_node',
+            output='screen',
+            arguments=fsm_args,
+        )]
+
+    block_fsm_node = OpaqueFunction(function=_fsm_node)
 
     cell_lifecycle_manager = Node(
         package='block_control',
@@ -160,10 +179,14 @@ def generate_launch_description() -> LaunchDescription:
             LaunchConfiguration('client_host'),
             '--port',
             LaunchConfiguration('client_port'),
+            '--planner',
+            PythonExpression(["'script' if '", LaunchConfiguration('skills'), "' == 'script' else 'team'"]),
         ],
     )
 
     return LaunchDescription([
+        skills_arg,
+        script_dry_arg,
         mock_arg,
         ns_arg,
         enable_client_web_arg,

@@ -65,6 +65,29 @@ ros2 launch block_control cell_bringup.launch.py
 ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=false hmi_host:=127.0.0.1
 ```
 
+### 스크립트 스킬 모드 `skills:=script` (12/16, 블록 월드 실기 알고리즘)
+
+주문 조립을 `GatewaySkills` 대신 실기에서 맞춘 `block_world_game/robot/build_with_roof.py`로 합니다.
+지붕 높은 쪽 손목 +180°, 지붕 앞뒤 다시 잡기·보정, 아래층에 닿으면 깊이 28 + 누름판, 받침 4/4 지붕 누름판,
+3×2 짧은 면 다시 잡기·보정, 잡은 채로 끝까지 누르기, 9점 지도·레인 보정이 그대로 들어갑니다
+(좌표·보정값 = `block_world_game/tools/robot_config.json`).
+
+```bash
+# 터미널 1: 두산 드라이버 (실기)
+# 터미널 2: 셀 전체 (아비터 + HMI :8609 + FSM + 고객 게임 :8610)
+cd ~/workspace/hyeopdong-1 && colcon build --symlink-install && source install/setup.bash
+ros2 launch block_control cell_bringup.launch.py skills:=script
+
+# 로봇 없이 전체 흐름 시험 (mock 이면 스크립트도 자동으로 --dry)
+ros2 launch block_control cell_bringup.launch.py mock:=true skills:=script
+```
+- `:8610` 게임에서 도면 → 확인·주문: 게임이 정한 **순서·잡는 방향 그대로** 쓰고, `build_with_roof --dry` 로 끝까지 돌려 보고 `중단`이면 주문 거절
+- `:8609` HMI 공정 탭에서 시작 → FSM 이 AUTO 권한을 잡고 `build_with_roof.py --start N` 을 띄움. 로그의 `===== 순서 N` / `순서 N 완료` 로 진행률 표시
+- 스크립트 `중단: 레인 … 비었음` → **PAUSED_REFILL** (보충 후 재개 = 그 순서부터 다시), 그 밖 `중단` → ABORTED
+- HMI E-STOP·AUTO 권한 해제 → 스크립트에 Ctrl+C(SIGINT) → ABORTED
+- 주의: 이 모드의 스크립트는 아비터를 거치지 않고 DSR 을 직접 부릅니다 (아비터는 AUTO 권한·E-STOP 감시). 기본 `skills:=gateway` 는 그대로
+- 주문 JSON 사본: `~/.local/share/hyeopdong1/script_orders/<주문ID>.json` (같은 것을 `python3 robot/build_with_roof.py <파일> --start N` 으로 손으로 이어 할 수 있음)
+
 - 운영자 HMI: `http://localhost:8609` (같은 네트워크: `http://<메인PC IP>:8609`, PIN은 실행 터미널에 출력)
 - 고객 웹 게임 / 관전: `http://localhost:8610` / `http://localhost:8610/watch`
 
