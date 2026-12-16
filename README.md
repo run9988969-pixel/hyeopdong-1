@@ -72,14 +72,17 @@ ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=f
 
 | 옵션 | 기본값 | 설명 |
 |---|---|---|
-| `mock` | `false` | `true`면 드라이버 없이 아비터 내장 Mock 백엔드로 기동 |
-| `ns` | `dsr01` | 로봇 네임스페이스 |
+| `mock` | `false` | `true`면 드라이버 없이 아비터 내장 Mock 백엔드로 기동 (`false`면 `/dsr01/*` 실기·에뮬레이터 연동) |
+| `ns` | `dsr01` | 로봇 네임스페이스 (`arbiter_node`, `m0609_monitor`에 전달) |
 | `enable_client_web` | `true` | `false`면 고객 웹(`:8610`)을 띄우지 않음 |
 | `hmi_host` | `0.0.0.0` | 운영자 HMI(`:8609`) 바인딩 주소 (`127.0.0.1`로 로컬 제한 가능) |
 | `hmi_port` | `8609` | 운영자 HMI 포트 |
 | `client_port` | `8610` | 고객 웹 포트 |
 
-> **참고**: `cell_bringup.launch.py`는 기본적으로 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 설정해 LAN 멀티캐스트 우회를 차단합니다. `env_client.sh`로 `ROS_DISCOVERY_SERVER`가 설정된 경우에는 해당 Discovery Server 경유로 브링업에 연결됩니다.
+#### 네트워크 격리 · 멀티 PC 주의사항
+- **로컬 격리(실운영 권장)**: `cell_bringup.launch.py`는 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 자동 설정해 LAN 멀티캐스트 탐색을 차단합니다. 메인 PC 1대에서 `dsr_bringup2`와 `cell_bringup.launch.py`를 함께 띄울 때 `ROS_DISCOVERY_SERVER`를 설정하지 않으면(Discovery Server 미사용) 외부 PC의 `/dsr01/*` 직접 접근이 완전히 차단되고 `:8609`/`:8610` 웹 관문만 열립니다.
+- **원격 브링업 개발 테스트(`env_client.sh`)**: `settings/net/env_client.sh`를 source해 `ROS_DISCOVERY_SERVER`가 설정된 상태에서는 FastDDS가 `LOCALHOST`보다 Discovery Server를 우선하므로 메인 PC의 `dsr_bringup2`에 원격 연결됩니다.
+- **중복 기동 금지**: `env_client.sh`로 연결된 상태에서 메인 PC와 개발 PC 양쪽에 동시에 `cell_bringup.launch.py`(아비터·FSM)를 띄우면 같은 Discovery Server 위에서 노드/토픽이 충돌합니다. 원격 테스트 시 메인 PC에는 `dsr_bringup2`만 실행하세요.
 
 ---
 
