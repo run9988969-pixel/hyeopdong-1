@@ -138,11 +138,14 @@ class ControlGate:
             return 403, False, None, msg_pin, self.seq
 
         op = (str(client_id).strip() or req_auth)[:32]
+        eff_ttl = ttl_sec
+        if eff_ttl is None and req_lease == 'HMI_MANUAL' and self.idle_timeout_sec > 0.0:
+            eff_ttl = self.idle_timeout_sec
         code, ok, rec, msg = self.leases.acquire(
             owner_id=op,
             role=req_lease,
             auth_role=req_auth,
-            ttl_sec=ttl_sec,
+            ttl_sec=eff_ttl,
             preempt=bool(preempt),
         )
         return code, ok, rec, msg, self.seq
@@ -154,7 +157,12 @@ class ControlGate:
         """브라우저 Heartbeat 또는 /api/lease/renew 시 만료 타이머를 연장한다."""
         if not self.enabled or not token:
             return False
-        return self.leases.renew(token, ttl_sec=ttl_sec)
+        eff_ttl = ttl_sec
+        if eff_ttl is None and self.idle_timeout_sec > 0.0:
+            cur = self.leases.current
+            if cur is not None and cur.role == 'HMI_MANUAL':
+                eff_ttl = self.idle_timeout_sec
+        return self.leases.renew(token, ttl_sec=eff_ttl)
 
     def verify_role(
         self,

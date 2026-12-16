@@ -258,7 +258,7 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
     }
   }
 
-  // 브라우저 창이 열려 있는 동안 60초마다 Heartbeat로 제어권 자동 연장 (창을 닫으면 5분 후 자동 반납)
+  // 브라우저 창이 열려 있는 동안 15초마다 Heartbeat로 제어권 자동 연장 (창을 닫으면 5분 후 자동 반납)
   async function sendHeartbeat() {
     if (!hasControl() || !token) return;
     try {
@@ -268,7 +268,7 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
       // 일시적 통신 끊김은 다음 주기에 재시도
     }
   }
-  setInterval(sendHeartbeat, 60000);
+  setInterval(sendHeartbeat, 15000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') sendHeartbeat();
   });
