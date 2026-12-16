@@ -88,7 +88,7 @@ class BlockFsmLifecycleNode(LifecycleNode):
         state_db: Optional[StateDB] = None,
         station_loader: Optional[StationLoader] = None,
         context: Any = None,
-        discard_retries: int = 1,
+        discard_retries: int = 0,
     ):
         super().__init__(node_name, context=context)
         # 끼움 실패 시 버리고 다시 할 횟수 (0 = 끔: 바로 PAUSED_VERIFY).
@@ -788,8 +788,8 @@ def main(args: Optional[List[str]] = None) -> None:
     parser.add_argument('--db-path', default=None, help='SQLite WAL DB file path')
     parser.add_argument('--station-config', default=None, help='station.yaml path')
     parser.add_argument(
-        '--discard-retries', type=int, default=1,
-        help='끼움 실패(VERIFY_FAIL) 때 블록을 버리고 새 블록으로 다시 할 횟수 (기본 1, 0 = 끔: 바로 PAUSED_VERIFY)',
+        '--discard-retries', type=int, default=0,
+        help='끼움 실패(VERIFY_FAIL) 때 블록을 버리고 새 블록으로 다시 할 횟수 (기본 0 = 끔: 바로 PAUSED_VERIFY, 1 이상 = 켬)',
     )
     parser.add_argument(
         '--auto-activate',

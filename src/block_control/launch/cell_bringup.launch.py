@@ -124,7 +124,7 @@ def generate_launch_description() -> LaunchDescription:
 
     discard_retries_arg = DeclareLaunchArgument(
         'discard_retries',
-        default_value='1',
+        default_value='0',
         description='Press-fail recovery: discard the block and retry with a new one this many times (0 = off, pause in PAUSED_VERIFY)',
     )
 

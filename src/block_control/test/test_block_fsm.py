@@ -189,7 +189,8 @@ def test_verify_fail_discards_and_retries_same_step_with_new_block():
     db = StateDB(':memory:')
     gw = RobotGateway(MockBackend())
     sk = MockSkills(fail={'press_and_verify': {2: VERIFY_FAIL}})
-    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk,
+                   discard_retries=1)
 
     oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
     fsm.start_order(oid, blocking=True)
@@ -206,7 +207,8 @@ def test_discard_fail_aborts():
     db = StateDB(':memory:')
     gw = RobotGateway(MockBackend())
     sk = MockSkills(fail={'press_and_verify': {2: VERIFY_FAIL}, 'discard': {2: VERIFY_FAIL}})
-    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk,
+                   discard_retries=1)
 
     oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
     fsm.start_order(oid, blocking=True)

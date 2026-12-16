@@ -116,7 +116,7 @@ class _CellHarness:
     """Isolated ROS 2 DDS harness spinning Arbiter + StationTf + BlockFsm + TestClient."""
 
     def __init__(self, *, skills_factory=None, planner=None, tmp_path: Optional[Path] = None,
-                 discard_retries: int = 1):
+                 discard_retries: int = 0):
         self.ctx = Context()
         rclpy.init(context=self.ctx)
 

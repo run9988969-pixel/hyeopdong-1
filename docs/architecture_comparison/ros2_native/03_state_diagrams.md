@@ -108,7 +108,7 @@ stateDiagram-v2
         F_VERIFYING --> F_DONE : "마지막 스텝 완료"
 
         F_PICKING --> F_PAUSED_REFILL : "빈 파지 -> HOLD + Lease 반납 + RunOrder Action 종료"
-        F_VERIFYING --> F_PLACING : "Z오차 초과 1회차 (discard_retries=1) -> 블록 다시 잡아 폐기 자리에 버림 (substep DISCARDING)"
+        F_VERIFYING --> F_PLACING : "Z오차 초과 1회차 (discard_retries≥1 로 켰을 때, 기본 0 = 끔) -> 블록 다시 잡아 폐기 자리에 버림 (substep DISCARDING)"
         F_PLACING --> F_PICKING : "버리기 완료 -> 같은 단계 PENDING (attempts+1) -> 새 블록 집기부터 다시"
         F_VERIFYING --> F_PAUSED_VERIFY : "버리고 다시 해도 Z오차 초과 -> HOLD + Lease 반납 + RunOrder Action 종료"
         F_PLACING --> F_ABORTED : "버리기 동작 실패 (블록 위치 모름) -> 작업자 확인"

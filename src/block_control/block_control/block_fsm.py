@@ -91,7 +91,7 @@ class BlockFSM:
         owner: str = 'block_fsm',
         poll_hz: float = 5.0,
         on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
-        discard_retries: int = 1,
+        discard_retries: int = 0,
     ):
         self.state_db = state_db
         self._planner = planner
