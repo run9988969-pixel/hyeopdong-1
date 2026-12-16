@@ -928,6 +928,77 @@ class GatewaySkills(AssemblySkills):
         self.holding = None
         return SkillResult.success('내려놓기 완료', target_pose=dst_pose)
 
+    def discard(self, task: Dict[str, Any], placed: Sequence[Dict[str, Any]] = ()) -> SkillResult:
+        """끼움 실패 복구: 판에 덜 끼워진 블록을 다시 잡아 버리는 자리에 떨어뜨린다.
+
+        FSM 이 VERIFY_FAIL 뒤에 부르고, 성공하면 같은 블록을 레인에서 새로 집어 다시 시도한다.
+          놓은 자리 위 → 그리퍼 열기 → 놓았던 높이로 내려가 잡기 → 잡혔는지 확인(실기)
+          → 안전 높이로 버리는 자리 위 → 내려가 열기 → 위로
+        이미 들고 있으면(holding) 다시 잡기를 건너뛴다. 실패하면 ABORT (블록 위치를 알 수 없으므로 작업자 확인).
+        """
+        cur_pose = self._adapter().get_current_pose_base()
+        dst_pose = self.last_target_base or self.station.block_target_base_pose(task, ref_pose=cur_pose)
+        approach_dz = self._motion_cfg()['approach_above_mm']
+        above = list(dst_pose)
+        above[2] += approach_dz
+
+        if self.holding is None:
+            for label, fn in (
+                ('놓은 자리 위', lambda: self._exec_move(above, vel=60.0, acc=80.0)),
+                ('그리퍼 열기', lambda: self._exec_gripper('open')),
+                ('다시 잡는 높이', lambda: self._exec_move(dst_pose, vel=25.0, acc=40.0)),
+                ('그리퍼 닫기', lambda: self._exec_gripper('close')),
+            ):
+                res = fn()
+                if not res.ok:
+                    return SkillResult.fail(ABORT, f'discard {label} 실패: {res.message}')
+            st = self._state()
+            if st.get('system') == 'real' and st.get('gripper_fresh') is True:
+                g_rad = st.get('gripper_rad')
+                if g_rad is not None and float(g_rad) <= self._empty_threshold_rad():
+                    self._exec_gripper('open')
+                    self._exec_move(above, vel=60.0, acc=80.0)
+                    return SkillResult.fail(
+                        ABORT,
+                        f"discard: 순서 {task.get('order')} 자리에서 블록이 잡히지 않음 "
+                        f'(gripper_rad={float(g_rad):.3f}) → 판 확인 필요',
+                    )
+            self.holding = {k: task.get(k) for k in ('order', 'id', 'type', 'color')}
+            res = self._exec_move(above, vel=40.0, acc=60.0)
+            if not res.ok:
+                return SkillResult.fail(ABORT, f'discard 들어 올리기 실패: {res.message}')
+            cur_pose = above
+
+        drop_pose, where = self.station.get_discard_pose(cur_pose)
+        plan = self.transport_planner.plan(
+            cur_pose, drop_pose, task, placed,
+            board_transform=self.station.board_transform,
+            station=self.station,
+        )
+        if not plan.ok:
+            return SkillResult.fail(ABORT, f'discard 경로 거부: {plan.reason}')
+        drop_above = list(drop_pose)
+        drop_above[2] = plan.waypoints_base[-1][2]
+        for idx, wp in enumerate(plan.waypoints_base):
+            res = self._exec_move(wp, vel=80.0, acc=100.0)
+            if not res.ok:
+                return SkillResult.fail(ABORT, f'discard 운반 경유점 #{idx + 1} 실패: {res.message}')
+        for label, fn in (
+            ('버리는 높이', lambda: self._exec_move(drop_pose, vel=40.0, acc=60.0)),
+            ('그리퍼 열기', lambda: self._exec_gripper('open')),
+            ('위로', lambda: self._exec_move(drop_above, vel=60.0, acc=80.0)),
+        ):
+            res = fn()
+            if not res.ok:
+                return SkillResult.fail(ABORT, f'discard {label} 실패: {res.message}')
+
+        self.holding = None
+        self.last_target_base = None
+        return SkillResult.success(
+            f"순서 {task.get('order')} 덜 끼워진 블록 버림 ({where})",
+            discard_pose=drop_pose,
+        )
+
     def _press_target_poses(self, task: Dict[str, Any], fallback_pose: Sequence[float]) -> List[List[float]]:
         """task['press'] 칸별 누름 목표 Base 좌표 목록을 계산한다."""
         press_cells = task.get('press') or []

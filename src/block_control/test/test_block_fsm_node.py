@@ -115,7 +115,8 @@ def _wait_until(pred, timeout_sec: float = 5.0, interval: float = 0.02) -> bool:
 class _CellHarness:
     """Isolated ROS 2 DDS harness spinning Arbiter + StationTf + BlockFsm + TestClient."""
 
-    def __init__(self, *, skills_factory=None, planner=None, tmp_path: Optional[Path] = None):
+    def __init__(self, *, skills_factory=None, planner=None, tmp_path: Optional[Path] = None,
+                 discard_retries: int = 1):
         self.ctx = Context()
         rclpy.init(context=self.ctx)
 
@@ -126,6 +127,7 @@ class _CellHarness:
             db_path=db_path,
             planner=planner or _StubPlanner(),
             skills_factory=skills_factory,
+            discard_retries=discard_retries,
             context=self.ctx,
         )
         self.client_node = Node('test_hmi_client', context=self.ctx)
@@ -409,6 +411,7 @@ def test_scenario2_paused_refill_and_verify_decision_then_resume(tmp_path):
     harness = _CellHarness(
         skills_factory=lambda _st, _sp: sk,
         tmp_path=tmp_path,
+        discard_retries=0,   # 버리기 없이 PAUSED_VERIFY 경로 확인
     )
     try:
         sub = harness.submit_order()

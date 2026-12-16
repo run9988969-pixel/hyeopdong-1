@@ -160,7 +160,8 @@ def test_paused_refill_and_verify_release_lease_and_resume():
     db = StateDB(':memory:')
     gw = RobotGateway(MockBackend())
     sk = MockSkills(fail={'pick': {1: REFILL}, 'press_and_verify': {2: VERIFY_FAIL}})
-    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk,
+                   discard_retries=0)   # 버리기 없이 바로 PAUSED_VERIFY 경로 확인
 
     oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
     fsm.start_order(oid, blocking=True)
@@ -181,6 +182,54 @@ def test_paused_refill_and_verify_release_lease_and_resume():
     assert fsm.state == WAITING_PICKUP
     assert sk.calls[calls_before:] == [('press_and_verify', 2)]
     db.close()
+
+
+def test_verify_fail_discards_and_retries_same_step_with_new_block():
+    """끼움 실패 → 손의 블록을 폐기 자리에 버리고 → 같은 순서를 새 블록으로 다시 (pick 부터)"""
+    db = StateDB(':memory:')
+    gw = RobotGateway(MockBackend())
+    sk = MockSkills(fail={'press_and_verify': {2: VERIFY_FAIL}})
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+
+    oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
+    fsm.start_order(oid, blocking=True)
+    assert fsm.state == WAITING_PICKUP          # 멈추지 않고 끝까지
+    i = sk.calls.index(('discard', 2))
+    assert sk.calls[i - 1] == ('press_and_verify', 2)
+    assert sk.calls[i + 1] == ('pick', 2)        # 버린 뒤 새 블록 집기부터 다시
+    assert sk.calls.count(('press_and_verify', 2)) == 2
+    db.close()
+
+
+def test_discard_fail_aborts():
+    """버리기 동작 자체가 실패하면 블록 위치를 모르므로 ABORTED (작업자 확인)"""
+    db = StateDB(':memory:')
+    gw = RobotGateway(MockBackend())
+    sk = MockSkills(fail={'press_and_verify': {2: VERIFY_FAIL}, 'discard': {2: VERIFY_FAIL}})
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+
+    oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
+    fsm.start_order(oid, blocking=True)
+    assert fsm.state == ABORTED
+    assert gw.auto_owner is None
+    db.close()
+
+
+def test_discard_pose_priority_points_then_station_then_temp():
+    """버리는 자리: HMI points 'discard' > discard_station.pose > 임시 자리(판 좌표)"""
+    from block_control.station_loader import DISCARD_TEMP_BOARD_MM
+    st = StationLoader()
+    ref = [300.0, 0.0, 200.0, 0.0, 180.0, 0.0]
+    pose, desc = st.get_discard_pose(ref)
+    x, y, z = st.board_transform.board_to_base_mm(*DISCARD_TEMP_BOARD_MM)
+    assert '임시' in desc and abs(pose[0] - x) < 1e-6 and abs(pose[1] - y) < 1e-6
+    st.station['discard_station'] = {'pose': [400.0, 250.0, 90.0, 0.0, 180.0, 0.0]}
+    pose, desc = st.get_discard_pose(ref)
+    assert pose[:3] == [400.0, 250.0, 90.0]
+    st.station['points'] = [{'id': 'discard', 'group': 'custom', 'coord_ref': 'base',
+                             'pose': [355.0, 245.0, 85.0, 0.0, 180.0, 0.0]}]
+    pose, desc = st.get_discard_pose(ref)
+    assert pose[:3] == [355.0, 245.0, 85.0] and 'points' in desc
 
 
 def test_virtual_mode_skips_empty_grasp_refill_but_real_triggers():
@@ -307,6 +356,7 @@ def test_fsm_http_server_ephemeral_port():
 def test_skill_test_cli_mock():
     rc = skill_test_main(['--mock', '--step', 'pick,regrasp,transport,place,verify'])
     assert rc == 0
+    assert skill_test_main(['--mock', '--step', 'discard']) == 0        # 버리기 단독 (다시 잡아 버림)
     rc_dry = skill_test_main(['--mock', '--dry-run', '--step', 'pick,transport,place'])
     assert rc_dry == 0
 

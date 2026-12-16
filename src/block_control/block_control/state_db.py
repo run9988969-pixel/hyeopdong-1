@@ -397,6 +397,20 @@ class StateDB:
             )
             self._conn.commit()
 
+    def retry_step_after_discard(self, order_id: str, step_order: int, reason: Optional[str] = None) -> None:
+        """끼움 실패 블록을 버린 뒤 같은 단계를 처음(집기)부터 다시: PENDING · IDLE · attempts + 1."""
+        now = _utc_now()
+        with self._lock:
+            self._conn.execute(
+                """
+                UPDATE brick_steps
+                SET status = 'PENDING', substep = 'IDLE', attempts = attempts + 1, reason = ?, updated_at = ?
+                WHERE order_id = ? AND step_order = ?
+                """,
+                (reason, now, order_id, int(step_order)),
+            )
+            self._conn.commit()
+
     def reset_step_for_pause(
         self,
         order_id: str,

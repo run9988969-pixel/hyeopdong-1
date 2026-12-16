@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import urllib.request
 
 from .gateway_skills import GatewayAdapter, GatewaySkills
-from .skills import ABORT, REFILL, VERIFY_FAIL, AssemblySkills
+from .skills import ABORT, REFILL, VERIFY_FAIL, AssemblySkills, SkillResult
 from .state_db import StateDB
 from .station_loader import StationLoader
 
@@ -91,6 +91,7 @@ class BlockFSM:
         owner: str = 'block_fsm',
         poll_hz: float = 5.0,
         on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+        discard_retries: int = 1,
     ):
         self.state_db = state_db
         self._planner = planner
@@ -107,6 +108,8 @@ class BlockFSM:
                 else GatewayAdapter(gateway, owner=self.owner, caller='auto', state_provider=self._get_cached_or_live_state)
             )
         self._skills_factory = skills_factory
+        # 끼움 실패(VERIFY_FAIL) 때 블록을 버리고 같은 블록을 다시 시도하는 횟수 (0 이면 지금처럼 바로 PAUSED_VERIFY)
+        self.discard_retries = max(0, int(discard_retries))
         self._sync_reporter = sync_reporter or _make_default_sync_reporter(gateway, arbiter_url=arbiter_url)
 
         self._lock = threading.RLock()
@@ -609,6 +612,38 @@ class BlockFSM:
 
         return True, 200, {'ok': True, 'message': msg, 'fsm_state': self.state}
 
+    # ---- 끼움 실패 복구: 버리고 같은 블록 다시 ------------------------------
+    def _discard_for_retry(self, order_id: str, step_order: int, task: Dict[str, Any],
+                           skills: AssemblySkills, fail_msg: str) -> Tuple[Optional[bool], str]:
+        """VERIFY_FAIL 뒤: 덜 끼워진 블록을 다시 잡아 버리고, 같은 단계를 집기부터 다시 하도록 되돌린다.
+
+        반환 (True, 메시지)  버림 → 단계 PENDING (attempts + 1)
+             (False, 메시지) 버리는 동작 중 실패 → 호출자가 ABORTED
+             (None, 메시지)  스킬이 버리기를 지원 안 함 → 지금처럼 PAUSED_VERIFY
+        DB substep 은 PLACING (블록을 들고 있을 수 있는 단계, 기존 DB 스키마 그대로),
+        진행 표시(active_step)는 DISCARDING.
+        """
+        if type(skills).discard is AssemblySkills.discard:
+            return None, '버리기 미지원 스킬'
+        if self.gateway is not None:
+            ok_chk, reason_chk = self.gateway.check_auto_ok(self.owner)
+            if not ok_chk:
+                return False, f'버리기 전 중단: {reason_chk}'
+        self.state_db.mark_step_in_progress(order_id, step_order, 'PLACING')
+        with self._lock:
+            if self.active_step is not None:
+                self.active_step['substep'] = 'DISCARDING'
+        self._set_state(PLACING, alert=f'끼움 실패 → 버리고 다시: {fail_msg}')
+        try:
+            r = skills.discard(task, list(self.placed_blocks))
+        except Exception as e:
+            return False, f'DISCARDING 예외: {e}'
+        if not r.ok:
+            return False, f'버리기 실패: {r.message}'
+        self.state_db.retry_step_after_discard(order_id, step_order, reason=f'버리고 재시도: {fail_msg}')
+        self._notify_progress()
+        return True, r.message
+
     # ---- 작업자 실행 루프 ---------------------------------------------------
     def _run_order(self, order_id: str) -> None:
         skills = self._make_skills()
@@ -693,6 +728,18 @@ class BlockFSM:
                             self._release_lease_safely()
                         self._set_state(PAUSED_REFILL, alert=res.message)
                         return
+
+                    if res.kind == VERIFY_FAIL and int(step.get('attempts') or 0) < self.discard_retries:
+                        d_ok, d_msg = self._discard_for_retry(order_id, step_order, task, skills, res.message)
+                        if self._stop_worker.is_set() or self.state == ABORTED:
+                            return
+                        if d_ok is True:
+                            break          # 같은 단계가 PENDING 으로 돌아감 → while 이 집기부터 다시
+                        if d_ok is False:  # 버리는 중 실패: 블록 위치를 모름 → 작업자 확인
+                            self._handle_external_abort(order_id, reason=d_msg)
+                            self._release_lease_safely()
+                            return
+                        res = SkillResult.fail(VERIFY_FAIL, f'{res.message} · {d_msg}')   # 미지원 → 지금처럼 멈춤
 
                     if res.kind == VERIFY_FAIL:
                         self.state_db.reset_step_for_pause(order_id, step_order, substep='VERIFYING', reason=res.message)

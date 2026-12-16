@@ -105,6 +105,11 @@ points:
     coord_ref: "base"
     meta: { for: ["3x2", "slope"] }
     note: "방향 전환용 재파지 스테이션"
+  - id: "discard"              # 선택. 없으면 임시 자리 (베이스 약 (360, 240), 판 위 40 mm)
+    group: "custom"
+    pose: [360.0, 240.0, 81.0, 0.0, 180.0, 0.0]
+    coord_ref: "base"
+    note: "끼움 실패 블록 폐기 자리 (그리퍼를 여는 높이로 교시)"
 ```
 
 ### 1.5 `config/assembly_rules.json` (판·블록·규칙 단일 설정)

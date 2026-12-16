@@ -66,7 +66,7 @@ STATUS_QOS = QoSProfile(
     durability=DurabilityPolicy.TRANSIENT_LOCAL,
 )
 
-HOLDING_SUBSTEPS = frozenset({'PICKING', 'REGRASPING', 'TRANSPORT', 'PLACING'})
+HOLDING_SUBSTEPS = frozenset({'PICKING', 'REGRASPING', 'TRANSPORT', 'PLACING', 'DISCARDING'})
 
 
 class BlockFsmLifecycleNode(LifecycleNode):
@@ -86,8 +86,10 @@ class BlockFsmLifecycleNode(LifecycleNode):
         state_db: Optional[StateDB] = None,
         station_loader: Optional[StationLoader] = None,
         context: Any = None,
+        discard_retries: int = 1,
     ):
         super().__init__(node_name, context=context)
+        self._discard_retries = int(discard_retries)   # 끼움 실패 시 버리고 다시 할 횟수 (0 = 바로 PAUSED_VERIFY)
         self._db_path = db_path
         self._station_config = station_config
         self._owner = str(owner)
@@ -154,6 +156,7 @@ class BlockFsmLifecycleNode(LifecycleNode):
                 station_loader=self.station_loader,
                 owner=self._owner,
                 on_progress=self._on_fsm_progress,
+                discard_retries=self._discard_retries,
             )
             # Zero-polling: deliberately do NOT call self.fsm.start_watcher()
 

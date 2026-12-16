@@ -1,7 +1,8 @@
 """단위 스킬 시험 CLI (skill_test).
 
 GatewayClient + dev_session() 또는 --mock (RobotGateway(MockBackend))으로
-pick / regrasp / transport / place / verify 단계를 개별 또는 순차 실행한다.
+pick / regrasp / transport / place / verify / discard 단계를 개별 또는 순차 실행한다.
+discard 는 기본 순서에 없음: --step discard 로 따로 준다 (끼움 실패 블록을 폐기 자리에 버리기).
 """
 import argparse
 import json
@@ -12,7 +13,7 @@ from typing import Any, Dict, List, Optional
 from .gateway_skills import GatewayAdapter, GatewaySkills
 from .station_loader import StationLoader
 
-VALID_STEPS = ('pick', 'regrasp', 'transport', 'place', 'verify')
+VALID_STEPS = ('pick', 'regrasp', 'transport', 'place', 'verify', 'discard')
 
 
 def _load_plan_blocks(plan_path: Optional[str]) -> List[Dict[str, Any]]:
@@ -72,6 +73,8 @@ def _run_steps(
             res = skills.place(task)
         elif st == 'verify':
             res = skills.press_and_verify(task)
+        elif st == 'discard':
+            res = skills.discard(task, placed)
         else:
             print(f'[ERROR] 알 수 없는 단계: {st}', file=sys.stderr)
             return 2
@@ -90,7 +93,7 @@ def main(argv=None) -> int:
     ap.add_argument('--plan', default=None, help='AssemblyPlan 또는 MapDesign JSON 경로')
     ap.add_argument('--order', type=int, default=1, help='실행할 블록 순서 번호 (기본 1)')
     ap.add_argument('--step', default='pick,regrasp,transport,place,verify',
-                    help='실행할 단계 쉼표 구분 (pick,regrasp,transport,place,verify)')
+                    help='실행할 단계 쉼표 구분 (pick,regrasp,transport,place,verify,discard). discard 는 따로 지정')
     ap.add_argument('--station', default=None, help='station.yaml 경로')
     ap.add_argument('--dry-run', action='store_true', help='실제 모션 명령을 보내지 않고 시뮬레이션 출력')
     ap.add_argument('--mock', action='store_true', help='로컬 RobotGateway(MockBackend)로 실행')

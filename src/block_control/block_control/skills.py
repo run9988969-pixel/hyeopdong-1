@@ -69,6 +69,11 @@ class AssemblySkills(ABC):
     def press_and_verify(self, task) -> SkillResult:
         """닫은 손가락으로 press 칸을 눌러 끼우고 높이를 확인한다."""
 
+    def discard(self, task, placed=()) -> SkillResult:
+        """끼움 실패 복구: 덜 끼워진 블록을 다시 잡아 버리는 자리에 놓는다 (같은 블록 재시도 전).
+        기본은 미지원 → FSM 이 지금처럼 PAUSED_VERIFY 로 멈춘다."""
+        return SkillResult.fail(ABORT, f'{self.name}: 버리기 미지원')
+
 
 class MockSkills(AssemblySkills):
     """로봇 없이 동작. fail={'pick': {3: 'refill'}, 'press_and_verify': {5: 'verify_fail'}} 처럼
@@ -110,6 +115,12 @@ class MockSkills(AssemblySkills):
 
     def press_and_verify(self, task):
         return self._step('press_and_verify', task, f"눌러 끼우기 {len(task.get('press', []))}칸 (Mock)")
+
+    def discard(self, task, placed=()):
+        r = self._step('discard', task, '덜 끼워진 블록 다시 잡아 버리기 (Mock)')
+        if r.ok:
+            self.holding = None
+        return r
 
 
 class DoosanSkills(AssemblySkills):

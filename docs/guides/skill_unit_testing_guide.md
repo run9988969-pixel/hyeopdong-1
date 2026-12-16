@@ -1,6 +1,6 @@
 # 스킬(파지·이동·결합·재파지) 단위테스트 및 알고리즘 고도화 가이드
 
-이 문서는 팀원들이 전체 조립 공정(게임 주문 → 수십 개 블록 전체 조립)을 매번 실행하지 않고, **개별 스킬(`pick`, `regrasp`, `transport`, `place`, `verify`)이나 고난도 조립 시나리오만 독립적으로 반복 검증·고도화**하는 방법을 정리합니다.
+이 문서는 팀원들이 전체 조립 공정(게임 주문 → 수십 개 블록 전체 조립)을 매번 실행하지 않고, **개별 스킬(`pick`, `regrasp`, `transport`, `place`, `verify`, `discard`)이나 고난도 조립 시나리오만 독립적으로 반복 검증·고도화**하는 방법을 정리합니다.
 
 ---
 
@@ -31,6 +31,7 @@
 | **D. 지붕(slope) 가압 결합** | 경사면 위/지붕 블록의 15°·가압 파지 및 결합 검증 | 하부 지지 블록 사전 배치 + 지붕 블록 파지 | `pick,place,verify` |
 | **E. 재파지(`regrasp`) 회전** | 파지 축 90° 전환 시 스테이션 안착·재파지 정밀도 | 재파지 스테이션 비움 확인, 그리퍼에 블록 물린 상태 | `regrasp` |
 | **F. 빈 파지 / 결합 실패 복구** | `PAUSED_REFILL` / `PAUSED_VERIFY` 감지 임계치 튜닝 | 공급 레인 의도적 비움(파지) / 어긋난 위치(검증) | `pick` 또는 `verify` |
+| **G. 끼움 실패 블록 버리기** | 덜 끼워진 블록을 다시 잡아 폐기 자리에 놓는지 확인 (FSM 은 첫 끼움 실패 때 자동 실행 후 같은 블록 재시도) | 목표 칸에 블록을 덜 끼운 채 올려 둠, 폐기 자리(재파지 자리 왼쪽) 비움 | `discard` |
 
 ### 테스트 JSON(Fixture) 작성 팁
 - 게임 UI(`:8610`)에서 원하는 고난도 상황을 만든 뒤 **`JSON 보기`**로 복사해 `my_fixture.json`으로 저장하면 바로 테스트 플랜으로 쓸 수 있습니다.
@@ -69,7 +70,13 @@ ros2 run block_control skill_test \
   --url http://<메인PC IP>:8609 --pin <DEV_PIN> \
   --plan my_fixture.json --order 5 --step transport
 
-# 4) 재파지(regrasp)만 단독 테스트
+# 4) 끼움 실패 블록 버리기(discard)만 단독 테스트
+#    ※ 목표 칸에 블록을 덜 끼운 채 올려 두고 실행 (다시 잡아 → 폐기 자리에 놓음). 기본 순서에는 없으므로 따로 지정
+ros2 run block_control skill_test \
+  --url http://<메인PC IP>:8609 --pin <DEV_PIN> \
+  --plan my_fixture.json --order 5 --step discard
+
+# 5) 재파지(regrasp)만 단독 테스트
 ros2 run block_control skill_test \
   --url http://<메인PC IP>:8609 --pin <DEV_PIN> \
   --plan my_fixture.json --order 5 --step regrasp
@@ -127,6 +134,7 @@ with gw.dev_session(ttl=120.0):
 3. **물리 사전 세팅(Fixture) 확인**:
    - `place`/`verify` 단독 시: 보드 위 사전 배치 블록이 `my_fixture.json`의 `1 ~ N-1`번 좌표와 정확히 일치하는지 확인합니다.
    - `regrasp` 단독 시: 재파지 스테이션 위에 이전 블록이 남아 있지 않은지 확인합니다.
+   - `discard` 단독 시: 폐기 자리(기본: 재파지 자리 왼쪽, 베이스 약 (360, 240))가 비어 있는지 확인합니다. 자리를 바꾸려면 HMI 좌표 티칭에서 id `discard` 점을 교시합니다.
 4. **비상정지 준비**: 테스트 중에는 물리 E-STOP 버튼 또는 HMI 상단 `[비상 정지]` 버튼에 즉시 접근 가능한 상태를 유지합니다.
 
 ---

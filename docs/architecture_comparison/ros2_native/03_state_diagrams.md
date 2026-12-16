@@ -108,7 +108,10 @@ stateDiagram-v2
         F_VERIFYING --> F_DONE : "마지막 스텝 완료"
 
         F_PICKING --> F_PAUSED_REFILL : "빈 파지 -> HOLD + Lease 반납 + RunOrder Action 종료"
-        F_VERIFYING --> F_PAUSED_VERIFY : "Z오차 초과 -> HOLD + Lease 반납 + RunOrder Action 종료"
+        F_VERIFYING --> F_PLACING : "Z오차 초과 1회차 (discard_retries=1) -> 블록 다시 잡아 폐기 자리에 버림 (substep DISCARDING)"
+        F_PLACING --> F_PICKING : "버리기 완료 -> 같은 단계 PENDING (attempts+1) -> 새 블록 집기부터 다시"
+        F_VERIFYING --> F_PAUSED_VERIFY : "버리고 다시 해도 Z오차 초과 -> HOLD + Lease 반납 + RunOrder Action 종료"
+        F_PLACING --> F_ABORTED : "버리기 동작 실패 (블록 위치 모름) -> 작업자 확인"
         F_PAUSED_REFILL --> F_IDLE : "Srv /brick_decision(REFILL_DONE) -> 주문 PAUSED (RunOrder 재전송 대기)"
         F_PAUSED_VERIFY --> F_IDLE : "Srv /brick_decision(VERIFY_RETRY/SKIP) -> 주문 PAUSED (RunOrder 재전송 대기)"
 
@@ -177,7 +180,7 @@ stateDiagram-v2
 | **`IDLE`** | O | O | 정상 대기 |
 | **`PLANNING` / `PICKING` / `REGRASPING` / `PLACING` / `VERIFYING`** | X *(AUTO 실행 중)* | X | **`[⏸ 일시정지]`** 또는 **`[■ E-STOP]`** |
 | **`PAUSED_REFILL`** (공급대 빈 집기) | **O** | X | 블록 보충 후 **`[보충 완료 (REFILL_DONE)]`** → 재개 |
-| **`PAUSED_VERIFY`** (끼움 검사 실패) | **O** | X | 현장 확인 후 **`[재검증]`** 또는 **`[건너뛰기]`** |
+| **`PAUSED_VERIFY`** (끼움 검사 실패) | **O** | X | 현장 확인 후 **`[재검증]`** 또는 **`[건너뛰기]`** *(첫 실패는 멈추지 않고 블록을 폐기 자리에 버린 뒤 새 블록으로 한 번 더 시도. 그래도 실패하면 이 상태)* |
 | **`ABORTED`** (중단 블록 `UNKNOWN_INTERRUPTED`) | **O** *(아비터 해제 후)* | X *(중단건 미해결)* | 그리퍼 비움 확인 후 **`[재시도(RETRY)]` / `[건너뛰기(SKIP)]` / `[✕ 취소]`** *(취소 시 잔여 중단 단계 자동 정리 → `IDLE`)* |
 | **`WAITING_PICKUP`** (완성품 수거 대기) | **O** | X *(충돌 방지)* | 완성품 수거 후 **`[완성품 수거 · 판 비움 확인]`** → `IDLE` |
 

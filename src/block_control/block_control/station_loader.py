@@ -40,6 +40,13 @@ DEFAULT_STATION_YAML = REPO_ROOT / 'config' / 'station.yaml'
 DEFAULT_RULES_JSON = REPO_ROOT / 'config' / 'assembly_rules.json'
 DEFAULT_ROBOT_CONFIG_JSON = REPO_ROOT / 'block_world_game' / 'tools' / 'robot_config.json'
 
+# 임시 버리는 자리 (판 좌표 mm, 원점 = ③ 교시점 = 게임 칸 (0,22) 2×2 중심, +Y = ④ 쪽).
+# 12/16 재파지 자리 왼쪽: 베이스 약 (360, 240), 로봇에서 433 mm, 재파지 자리와 약 100 mm.
+# 판 +Y 끝 바깥 약 50 mm. 레인 1~6 예비 슬라이드(−Y 로 뻗음)·레인 7~9 슬라이드(+X 로 뻗음)와 겹치지 않음.
+# 판 윗면 위 40 mm에서 그리퍼를 열어 떨어뜨림.
+# (뺀 후보: 판 +Y 끝 오른쪽 (619, 239) 로봇에서 멂 / 레인 3 아래 (235, −340) 예비 블록 슬라이드 자리)
+DISCARD_TEMP_BOARD_MM = (60.8, 419.1, 40.0)
+
 
 def _wrap_deg(angle: float) -> float:
     """각도를 (-180, 180] 범위로 정규화한다."""
@@ -450,6 +457,34 @@ class StationLoader:
         dx = (1 - u) * (1 - w) * a00[0] + u * (1 - w) * a10[0] + (1 - u) * w * a01[0] + u * w * a11[0]
         dy = (1 - u) * (1 - w) * a00[1] + u * (1 - w) * a10[1] + (1 - u) * w * a01[1] + u * w * a11[1]
         return (dx, dy)
+
+    def get_discard_pose(self, ref_pose: Sequence[float]) -> Tuple[List[float], str]:
+        """끼움 실패 블록을 버리는 자리 (Base TCP, 놓는 높이)와 출처 설명.
+
+        우선순위
+          1) station.yaml v2 points 에 id 'discard' 점 (HMI 좌표 티칭 탭, 그룹 custom, coord_ref base)
+          2) discard_station.pose (Base posx 6개, regrasp_station 과 같은 형식)
+          3) 임시 자리: 판 좌표 discard_station.board_mm (기본 DISCARD_TEMP_BOARD_MM) 를 Base 로 바꾸고,
+             손목 자세는 지금 잡고 있는 자세(ref_pose) 그대로 둔다 (12/13 v2 --temp-reject 와 같은 방식).
+        """
+        self.reload_if_changed()
+        pts = self.station.get('points')
+        if isinstance(pts, list):
+            for pt in pts:
+                if (isinstance(pt, dict) and pt.get('id') == 'discard'
+                        and str(pt.get('coord_ref', 'base')) == 'base'
+                        and isinstance(pt.get('pose'), (list, tuple)) and len(pt['pose']) >= 6):
+                    return normalize_zyz_pose(pt['pose'], ref_pose=ref_pose), '교시된 버리는 자리 (points: discard)'
+        ds = self.station.get('discard_station') or {}
+        if isinstance(ds, dict) and isinstance(ds.get('pose'), (list, tuple)) and len(ds['pose']) >= 6:
+            return normalize_zyz_pose(ds['pose'], ref_pose=ref_pose), '교시된 버리는 자리'
+        bm = ds.get('board_mm') if isinstance(ds, dict) else None
+        bx, by, bz = (float(v) for v in (bm if isinstance(bm, (list, tuple)) and len(bm) >= 3
+                                         else DISCARD_TEMP_BOARD_MM))
+        x, y, z = self.board_transform.board_to_base_mm(bx, by, bz)
+        ref = list(ref_pose)
+        pose = normalize_zyz_pose([x, y, z, ref[3], ref[4], ref[5]], ref_pose=ref)
+        return pose, f'임시 버리는 자리 (판 좌표 {bx:.0f}, {by:.0f}, 판 위 {bz:.0f} mm)'
 
     def lane_place_offset_mm(self, block_type: str, color: str, c_deg: float) -> Tuple[float, float]:
         """레인별 놓기 보정(place_off.tool)을 손목 C 각도에 맞춰 보드 XY(dx, dy mm)로 회전."""
