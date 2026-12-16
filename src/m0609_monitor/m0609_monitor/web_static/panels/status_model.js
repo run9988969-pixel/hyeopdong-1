@@ -198,20 +198,25 @@ export function deriveStatusModel({
   // 7.5) 소프트웨어 E-STOP 잠금 (ABORTED / ABORTING, 드라이버는 정상)
   if (estopLatched || packmlState === 'ABORTED' || packmlState === 'ABORTING') {
     const why = estopReason ? ` (${estopReason})` : '';
+    const drvReady = dsrState === 1;
     return {
       key: 'sw_estop',
       level: 'stop',
       icon: '■',
-      title: '비상정지(E-STOP) 잠금 중',
-      subtitle: `서보 ON 상태로 즉시 급정지되었습니다${why} — 원인 확인 후 잠금을 해제하세요.`,
-      banner: `■ 비상정지(E-STOP) 잠금 중${why} — 원인 확인 후 [비상정지 해제] 필요`,
-      pill: 'E-STOP 잠금',
+      title: drvReady ? '비상정지 잠금 중 (드라이버 STANDBY 복귀됨)' : '비상정지(E-STOP) 잠금 중',
+      subtitle: drvReady
+        ? `로봇 드라이버는 대기(STANDBY)로 복귀했습니다. 아비터 안전 잠금만 남아 있습니다${why} — [비상정지 해제]를 누르면 즉시 복귀합니다.`
+        : `서보 ON 상태로 즉시 급정지되었습니다${why} — 원인 확인 후 잠금을 해제하세요.`,
+      banner: drvReady
+        ? `■ 드라이버 정상(STANDBY) · 아비터 잠금 유지 중${why} — [비상정지 해제] 클릭 시 즉시 복귀`
+        : `■ 비상정지(E-STOP) 잠금 중${why} — 원인 확인 후 [비상정지 해제] 필요`,
+      pill: drvReady ? '잠금 해제 대기' : 'E-STOP 잠금',
       recovery: {
         kind: 'sw_estop',
         heading: '비상정지 잠금 해제 순서',
         needControlNote: !writable,
         steps: [
-          { state: 'done', text: '서보 ON 유지 급정지 완료 (후속 모션·자동 공정 차단됨)' },
+          { state: 'done', text: drvReady ? '드라이버 STANDBY(1) 복귀 확인됨 (아비터 안전 잠금만 유지 중)' : '서보 ON 유지 급정지 완료 (후속 모션·자동 공정 차단됨)' },
           { state: 'now', text: '정지 원인을 확인한 뒤 아래 [비상정지 해제] 클릭' },
           { state: 'next', text: '해제 직후 [+50mm 수직 후퇴] · 조그로 즉시 복구 가능' },
         ],

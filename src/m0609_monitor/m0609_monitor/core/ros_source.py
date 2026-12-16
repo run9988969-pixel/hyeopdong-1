@@ -15,7 +15,7 @@ from .nodes import NodeWatcher
 
 class Poller:
     """서비스를 주기적으로 부른다. 응답이 오기 전에는 다시 부르지 않으며, 감속 모드(1 Hz)를 지원한다."""
-    DROP_SEC = 60.0
+    DROP_SEC = 5.0
 
     def __init__(self, node, srv_type, name, hz, on_result, on_metric=None,
                  callback_group=None, non_essential: bool = False):

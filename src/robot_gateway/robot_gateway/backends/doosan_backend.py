@@ -485,6 +485,12 @@ class DoosanBackend(RobotBackend):
 
     def reset_safety(self, robot_state=None) -> CommandResult:
         st = self.get_robot_state() if robot_state is None else int(robot_state)
+        if st is None:
+            return CommandResult(
+                False,
+                '드라이버 상태를 읽지 못했습니다 — 브링업 연결을 확인한 뒤 다시 시도하세요',
+                data={'conflict': True, 'dsr_state': None},
+            )
         if st == int(DsrState.EMERGENCY_STOP):
             return CommandResult(
                 False,
