@@ -937,6 +937,8 @@ class GatewaySkills(AssemblySkills):
         이미 들고 있으면(holding) 다시 잡기를 건너뛴다. 실패하면 ABORT (블록 위치를 알 수 없으므로 작업자 확인).
         """
         cur_pose = self._adapter().get_current_pose_base()
+        if cur_pose is None:
+            return SkillResult.fail(ABORT, '현재 로봇 TCP 좌표를 확인할 수 없습니다 (드라이버/상태 미수신) — 버리기 중단')
         dst_pose = self.last_target_base or self.station.block_target_base_pose(task, ref_pose=cur_pose)
         approach_dz = self._motion_cfg()['approach_above_mm']
         above = list(dst_pose)
