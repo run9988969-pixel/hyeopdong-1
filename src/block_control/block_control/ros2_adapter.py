@@ -531,12 +531,19 @@ class Ros2GatewayAdapter(GatewayAdapter):
                 'http_equiv_code': int(result.http_equiv_code),
                 'error_code': str(result.error_code),
                 'final_pose': final_pose,
+                'pose': final_pose,
+                'condition_met': bool(result.condition_met),
+                'contact_z_mm': float(result.contact_z_mm),
+                'travel_mm': float(result.travel_mm),
                 'action_status': int(status),
             }
             if status == GoalStatus.STATUS_CANCELED:
                 return CommandResult(False, str(result.message) or 'Motion cancelled', data=data)
             if not result.ok or status != GoalStatus.STATUS_SUCCEEDED:
                 return CommandResult(False, str(result.message) or 'Motion failed', data=data)
+            if len(final_pose) >= 6 and any(abs(v) > 1e-6 for v in final_pose[:6]):
+                with self._status_lock:
+                    self._last_pose_base = list(final_pose[:6])
             return CommandResult(True, str(result.message) or 'OK', data=data)
         finally:
             with self._motion_lock:
@@ -623,6 +630,80 @@ class Ros2GatewayAdapter(GatewayAdapter):
         goal.acc = float(acc)
         goal.mode = str(mode)
         return self._execute_motion(goal)
+
+    def force_down(
+        self,
+        push_n: float = 15.0,
+        threshold_n: float = 10.0,
+        hold_sec: float = 0.0,
+        timeout_sec: float = 10.0,
+        min_travel_mm: float = 0.0,
+        stiffness: Optional[Sequence[float]] = None,
+    ) -> CommandResult:
+        goal = ExecuteMotion.Goal()
+        goal.motion_type = ExecuteMotion.Goal.TYPE_FORCE_DOWN
+        goal.lease_token = self.lease_token
+        goal.owner_id = self.owner
+        goal.caller = self.caller
+        goal.force_push_n = float(push_n)
+        goal.force_threshold_n = float(threshold_n)
+        goal.hold_sec = float(hold_sec)
+        goal.timeout_sec = float(timeout_sec)
+        goal.min_travel_mm = float(min_travel_mm)
+        if stiffness is not None and len(stiffness) == 6:
+            goal.stiffness = [float(v) for v in stiffness]
+        return self._execute_motion(goal, timeout_sec=max(self._motion_timeout_sec, float(timeout_sec) + 15.0))
+
+    def wiggle_place(
+        self,
+        target_z_max_mm: float = 0.0,
+        push_n: float = 20.0,
+        amp: Optional[Sequence[float]] = None,
+        period: Optional[Sequence[float]] = None,
+        timeout_sec: float = 5.0,
+        periodic_ref: str = 'tool',
+        stiffness: Optional[Sequence[float]] = None,
+    ) -> CommandResult:
+        goal = ExecuteMotion.Goal()
+        goal.motion_type = ExecuteMotion.Goal.TYPE_WIGGLE_PLACE
+        goal.lease_token = self.lease_token
+        goal.owner_id = self.owner
+        goal.caller = self.caller
+        goal.target_z_max_mm = float(target_z_max_mm)
+        goal.force_push_n = float(push_n)
+        goal.timeout_sec = float(timeout_sec)
+        goal.periodic_ref = str(periodic_ref or 'tool')
+        if amp is not None and len(amp) == 6:
+            goal.periodic_amp = [float(v) for v in amp]
+        if period is not None and len(period) == 6:
+            goal.periodic_period = [float(v) for v in period]
+        if stiffness is not None and len(stiffness) == 6:
+            goal.stiffness = [float(v) for v in stiffness]
+        return self._execute_motion(goal, timeout_sec=max(self._motion_timeout_sec, float(timeout_sec) + 15.0))
+
+    def slide_to(
+        self,
+        target_pose_base: Sequence[float],
+        vel: float = 5.0,
+        force_limit_n: float = 5.0,
+        push_n: float = 5.0,
+        timeout_sec: float = 8.0,
+        stiffness: Optional[Sequence[float]] = None,
+    ) -> CommandResult:
+        vec = [float(v) for v in target_pose_base[:6]]
+        goal = ExecuteMotion.Goal()
+        goal.motion_type = ExecuteMotion.Goal.TYPE_SLIDE_TO
+        goal.lease_token = self.lease_token
+        goal.owner_id = self.owner
+        goal.caller = self.caller
+        goal.target_pose = vec
+        goal.vel = float(vel)
+        goal.force_threshold_n = float(force_limit_n)
+        goal.force_push_n = float(push_n)
+        goal.timeout_sec = float(timeout_sec)
+        if stiffness is not None and len(stiffness) == 6:
+            goal.stiffness = [float(v) for v in stiffness]
+        return self._execute_motion(goal, timeout_sec=max(self._motion_timeout_sec, float(timeout_sec) + 15.0))
 
     def shutdown(self) -> None:
         with self._lease_lock:

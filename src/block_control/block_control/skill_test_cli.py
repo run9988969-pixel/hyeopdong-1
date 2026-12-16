@@ -94,6 +94,8 @@ def main(argv=None) -> int:
     ap.add_argument('--station', default=None, help='station.yaml 경로')
     ap.add_argument('--dry-run', action='store_true', help='실제 모션 명령을 보내지 않고 시뮬레이션 출력')
     ap.add_argument('--mock', action='store_true', help='로컬 RobotGateway(MockBackend)로 실행')
+    ap.add_argument('--calibrate', action='store_true', help='첫 블록 전 판 스터드 force_down 높이 보정 수행')
+    ap.add_argument('--simple-skills', action='store_true', help='힘 기반 pick/wiggle/slide 대신 단순 위치 기반 스킬 사용')
     args = ap.parse_args(argv)
 
     steps = [s.strip().lower() for s in str(args.step).split(',') if s.strip()]
@@ -116,7 +118,13 @@ def main(argv=None) -> int:
         from robot_gateway.backends.mock_backend import MockBackend
         gw = RobotGateway(MockBackend())
         adapter = GatewayAdapter(gw, owner='skill_test', caller='dev')
-        skills = GatewaySkills(station, dry_run=args.dry_run, caller='dev')
+        skills = GatewaySkills(
+            station,
+            dry_run=args.dry_run,
+            caller='dev',
+            use_force_skills=not args.simple_skills,
+            calibrate_first=bool(args.calibrate),
+        )
         skills.begin(adapter, 'skill_test')
         try:
             return _run_steps(skills, target, placed, steps)
@@ -127,7 +135,13 @@ def main(argv=None) -> int:
     cli = GatewayClient(base_url=args.url, pin=args.pin, operator='skill_test', role='operator')
     with cli.dev_session(task_name='skill_test', ttl_sec=15.0):
         adapter = GatewayAdapter(cli, owner='skill_test', caller='dev')
-        skills = GatewaySkills(station, dry_run=args.dry_run, caller='dev')
+        skills = GatewaySkills(
+            station,
+            dry_run=args.dry_run,
+            caller='dev',
+            use_force_skills=not args.simple_skills,
+            calibrate_first=bool(args.calibrate),
+        )
         skills.begin(adapter, 'skill_test')
         try:
             return _run_steps(skills, target, placed, steps)

@@ -203,6 +203,7 @@ def test_virtual_mode_skips_empty_grasp_refill_but_real_triggers():
     sk_r = GatewaySkills(
         station,
         state_provider=lambda: {'system': 'real', 'gripper_fresh': True, 'gripper_rad': -0.45},
+        use_force_skills=False,
     )
     sk_r.begin(GatewayAdapter(gw_r, owner='test'), 'test')
     r = sk_r.pick(task)
@@ -329,6 +330,7 @@ def test_gateway_skills_regrasp_key_posx_and_press_z_verify():
     skills = GatewaySkills(
         state_provider=lambda: {'posx': [410.0, 20.0, 999.0, 140.0, 180.0, 170.0], 'posx_fresh': True, 'system': 'real'},
         hold_sec=0.0,
+        use_force_skills=False,
     )
     skills.begin(gw, 'test_sk')
     task = {

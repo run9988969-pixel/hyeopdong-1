@@ -266,3 +266,152 @@ class SafeZTransport(TransportPlanner):
             reason='OK',
             collision_id=None,
         )
+
+
+class AStarSceneTransport(TransportPlanner):
+    """RG2 3단 도면 치수 · 구간 동적 안전 높이 · 격자 A* 우회 기반 운반 계획기 (`scene_plan.py`)."""
+
+    def __init__(
+        self,
+        *,
+        safe_min_u: float = 120.0,
+        clear_mm: float = 30.0,
+        z_max_u: float = 300.0,
+        approach_above_mm: float = 30.0,
+        max_safe_z_base_mm: float = 420.0,
+        finger_tip_below_tcp_mm: float = 3.0,
+    ):
+        self.safe_min_u = float(safe_min_u)
+        self.clear_mm = float(clear_mm)
+        self.z_max_u = float(z_max_u)
+        self.approach_above_mm = float(approach_above_mm)
+        self.max_safe_z_base_mm = float(max_safe_z_base_mm)
+        self.finger_tip_below_tcp_mm = float(finger_tip_below_tcp_mm)
+        self._fallback = SafeZTransport(
+            approach_above_mm=approach_above_mm,
+            max_safe_z_base_mm=max_safe_z_base_mm,
+        )
+
+    def _build_scene(
+        self,
+        placed_blocks: Sequence[Dict[str, Any]],
+        *,
+        station: Optional[StationLoader] = None,
+        exclude_id: Any = None,
+    ):
+        from .scene_plan import ScenePlanner
+
+        pitch = station.pitch_mm if station is not None else 15.95
+        plate_z = (
+            float(station.board_transform.plate_top_z_mm)
+            if (station is not None and getattr(station, 'board_transform', None) is not None)
+            else -4.33
+        )
+        sc = ScenePlanner(
+            pitch_mm=pitch,
+            plate_top_z=plate_z,
+            finger_tip_below_tcp_mm=self.finger_tip_below_tcp_mm,
+            safe_min_u=self.safe_min_u,
+            clear_mm=self.clear_mm,
+            z_max_u=self.z_max_u,
+            station=station,
+        )
+        sc.load_placed(placed_blocks, exclude_id=exclude_id)
+        return sc
+
+    def check_descent(
+        self,
+        dst_block: Dict[str, Any],
+        board_x: float,
+        board_y: float,
+        tcp_board_z: float,
+        placed_blocks: Sequence[Dict[str, Any]],
+        *,
+        station: Optional[StationLoader] = None,
+    ) -> List[str]:
+        sc = self._build_scene(placed_blocks, station=station, exclude_id=dst_block.get('id'))
+        axis = str(dst_block.get('grasp_axis') or dst_block.get('grip') or 'y').lower()
+        return sc.descent_hits(dst_block, board_x, board_y, tcp_board_z, grip_axis=axis)
+
+    def plan(
+        self,
+        cur_pose_base: Sequence[float],
+        dst_pose_base: Sequence[float],
+        dst_block: Dict[str, Any],
+        placed_blocks: Sequence[Dict[str, Any]],
+        *,
+        board_transform: Optional[BoardTransform] = None,
+        station: Optional[StationLoader] = None,
+    ) -> TransportPlan:
+        bt = board_transform or (station.board_transform if station is not None else None)
+        if bt is None:
+            return self._fallback.plan(
+                cur_pose_base, dst_pose_base, dst_block, placed_blocks,
+                board_transform=None, station=station,
+            )
+
+        sc = self._build_scene(placed_blocks, station=station, exclude_id=dst_block.get('id'))
+        cur_u = bt.base_to_user_mm(float(cur_pose_base[0]), float(cur_pose_base[1]), float(cur_pose_base[2]))
+        dst_u = bt.base_to_user_mm(float(dst_pose_base[0]), float(dst_pose_base[1]), float(dst_pose_base[2]))
+
+        z_u, xy_path, how = sc.route((cur_u[0], cur_u[1]), (dst_u[0], dst_u[1]), held=dst_block)
+        if z_u is None:
+            return TransportPlan(ok=False, waypoints_base=[], safe_z_base_mm=0.0, reason=f'경로 계획 실패: {how}')
+
+        # 하강 간섭 사전 검사 (RG2 3단 도면 치수 — sc.boxes와 동일한 설계 격자 XY 기준)
+        from .scene_plan import block_board_xy
+
+        axis = str(dst_block.get('grasp_axis') or dst_block.get('grip') or 'y').lower()
+        nom_x, nom_y = block_board_xy(dst_block, station=station, pitch_mm=sc.pitch_mm)
+        hits = sc.descent_hits(dst_block, nom_x, nom_y, dst_u[2], grip_axis=axis)
+        if hits:
+            return TransportPlan(
+                ok=False,
+                waypoints_base=[],
+                safe_z_base_mm=0.0,
+                reason=f'하강 그리퍼 간섭: {"; ".join(hits)}',
+                collision_id=str(hits[0]),
+            )
+
+        z_base_from_u = float(bt.user_to_base_mm(dst_u[0], dst_u[1], z_u)[2])
+        safe_z_base = max(
+            float(cur_pose_base[2]) + 30.0,
+            float(dst_pose_base[2]) + self.approach_above_mm,
+            z_base_from_u,
+        )
+        if safe_z_base > self.max_safe_z_base_mm:
+            return TransportPlan(
+                ok=False,
+                waypoints_base=[],
+                safe_z_base_mm=safe_z_base,
+                reason=f'안전 높이({safe_z_base:.1f} mm)가 천장 한계({self.max_safe_z_base_mm:.1f} mm)를 초과합니다',
+            )
+
+        cur_norm = normalize_zyz_pose(cur_pose_base)
+        dst_norm = normalize_zyz_pose(dst_pose_base, ref_pose=cur_norm)
+        waypoints: List[List[float]] = [
+            [cur_norm[0], cur_norm[1], safe_z_base, cur_norm[3], cur_norm[4], cur_norm[5]]
+        ]
+        prev_pose = waypoints[0]
+        for bx, by in xy_path[:-1]:
+            wx, wy, _ = bt.user_to_base_mm(bx, by, z_u)
+            wp = normalize_zyz_pose([wx, wy, safe_z_base, dst_norm[3], dst_norm[4], dst_norm[5]], ref_pose=prev_pose)
+            waypoints.append(wp)
+            prev_pose = wp
+
+        transit_pose = normalize_zyz_pose(
+            [dst_norm[0], dst_norm[1], safe_z_base, dst_norm[3], dst_norm[4], dst_norm[5]],
+            ref_pose=prev_pose,
+        )
+        waypoints.append(transit_pose)
+        approach_z = min(safe_z_base, dst_norm[2] + self.approach_above_mm)
+        approach_pose = [dst_norm[0], dst_norm[1], approach_z, dst_norm[3], dst_norm[4], dst_norm[5]]
+        waypoints.append(approach_pose)
+
+        return TransportPlan(
+            ok=True,
+            waypoints_base=waypoints,
+            safe_z_base_mm=safe_z_base,
+            reason=how,
+            collision_id=None,
+        )
