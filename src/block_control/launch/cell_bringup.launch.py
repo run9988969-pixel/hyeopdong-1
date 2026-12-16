@@ -24,7 +24,7 @@ def _build_arbiter_node(context):
     return [
         Node(
             package='robot_gateway',
-            executable='m0609_arbiter_node',
+            executable='arbiter_node',
             name='m0609_arbiter_node',
             output='screen',
             arguments=args,
@@ -110,7 +110,7 @@ def generate_launch_description() -> LaunchDescription:
     )
 
     client_web_node = Node(
-        package='block_control',
+        package='client_web',
         executable='client_web_node',
         name='client_web_node',
         output='screen',

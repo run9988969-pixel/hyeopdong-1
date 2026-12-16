@@ -862,13 +862,27 @@ def main(argv: list[str] | None = None) -> int:
         ros_thread.start()
 
     server = create_server(args.host, args.port, bridge=bridge)
+    stop_ev = threading.Event()
+
+    def _on_sig(*_a: Any) -> None:
+        stop_ev.set()
+
+    import signal as _signal
+    _signal.signal(_signal.SIGINT, _on_sig)
+    _signal.signal(_signal.SIGTERM, _on_sig)
+
+    http_thread = threading.Thread(
+        target=server.serve_forever, name='client_web_http', daemon=True
+    )
+    http_thread.start()
     try:
         print(
             f'[client_web] Serving on http://{args.host}:{args.port} '
             f'(mode={"standalone" if args.standalone else "ros2"})',
             flush=True,
         )
-        server.serve_forever()
+        while not stop_ev.is_set():
+            stop_ev.wait(timeout=0.5)
     except KeyboardInterrupt:
         pass
     finally:

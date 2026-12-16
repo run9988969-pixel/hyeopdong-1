@@ -239,10 +239,11 @@ def main(args: Optional[List[str]] = None) -> None:
         while not stop_ev.is_set() and rclpy.ok():
             stop_ev.wait(timeout=0.5)
     finally:
-        try:
-            node.shutdown_sequence()
-        except Exception as exc:
-            node.get_logger().error(f'Error during shutdown_sequence: {exc}')
+        if rclpy.ok():
+            try:
+                node.shutdown_sequence(timeout_sec=1.5)
+            except Exception as exc:
+                node.get_logger().error(f'Error during shutdown_sequence: {exc}')
         executor.shutdown()
         node.destroy_node()
         if rclpy.ok():

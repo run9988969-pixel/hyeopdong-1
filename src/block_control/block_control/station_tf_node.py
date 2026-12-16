@@ -357,16 +357,23 @@ class StationTfNode(Node):
 
 
 def main(args: Optional[List[str]] = None) -> None:
+    import signal as _signal
+    from rclpy.executors import ExternalShutdownException
+
     rclpy.init(args=args)
     node = StationTfNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.destroy_node()
+        _signal.signal(_signal.SIGINT, _signal.SIG_IGN)
+        try:
+            node.destroy_node()
+        except Exception:
+            pass
         if rclpy.ok():
-            rclpy.shutdown()
+            rclpy.try_shutdown()
 
 
 if __name__ == '__main__':
