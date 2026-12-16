@@ -103,6 +103,8 @@ class BlockFsmLifecycleNode(LifecycleNode):
         self._station_version: int = 0
         self._goal_lock = threading.Lock()
         self._order_goal_active: bool = False
+        self._last_driver_connected: Optional[bool] = None
+        self._last_resync_ts: float = 0.0
         self._cancel_ev = threading.Event()
         self._abort_lock = threading.Lock()
         self._pub_lock = threading.RLock()
@@ -305,17 +307,49 @@ class BlockFsmLifecycleNode(LifecycleNode):
         if self.adapter is not None:
             self.adapter.report_sync_status(db_synced, scene_synced, interrupted_block)
 
+    def _trigger_resync_async(self) -> None:
+        now = time.monotonic()
+        if now - self._last_resync_ts < 2.0:
+            return
+        self._last_resync_ts = now
+
+        def _do_resync() -> None:
+            if not self._active or self.state_db is None or self.adapter is None:
+                return
+            try:
+                interrupted = self.state_db.get_interrupted_steps()
+                if not interrupted:
+                    self.adapter.report_sync_status(True, True, None)
+                else:
+                    self.adapter.report_sync_status(False, False, interrupted[0])
+                self.publish_status()
+            except Exception as exc:
+                self.get_logger().warning(f'Auto resync failed: {exc}')
+
+        threading.Thread(target=_do_resync, daemon=True).start()
+
     def _on_arbiter_status(self, st: Dict[str, Any]) -> None:
         fsm = self.fsm
         if fsm is None:
             return
         with fsm._cache_lock:
-            for k in ('q', 'system', 'gripper_rad', 'gripper_fresh', 'packml_state', 'safe_home_ok'):
-                if k in st:
-                    fsm.cached_state[k] = st[k]
-            for k, v in st.items():
-                if k not in fsm.cached_state:
-                    fsm.cached_state[k] = v
+            fsm.cached_state.update(st)
+
+        # 브링업 재연결(offline -> online) 또는 아비터 재시작(db_synced 리셋) 시 자동 재동기화
+        now_connected = st.get('driver_connected')
+        prev_connected = self._last_driver_connected
+        if isinstance(now_connected, bool):
+            self._last_driver_connected = now_connected
+
+        reconnected = (prev_connected is False and now_connected is True)
+        arbiter_unsynced = (
+            self._active
+            and st.get('db_synced') is False
+            and self.state_db is not None
+            and not self.state_db.get_interrupted_steps()
+        )
+        if reconnected or arbiter_unsynced:
+            self._trigger_resync_async()
 
     def _on_arbiter_abort(self, st: Dict[str, Any]) -> None:
         fsm = self.fsm
