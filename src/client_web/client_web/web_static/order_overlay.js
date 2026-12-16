@@ -7,14 +7,20 @@ function createOverlay() {
 
   const style = document.createElement('style');
   style.textContent = `
-    #hyeopdong-order-overlay {
+    #hyeopdong-order-overlay.hd-docked {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--line, rgba(20, 26, 34, 0.16));
+      color: var(--ink, #151a22);
+      font: 12px/1.45 "Noto Sans KR", system-ui, sans-serif;
+    }
+    #hyeopdong-order-overlay.hd-floating {
       position: fixed;
       bottom: 14px;
-      left: 50%;
-      transform: translateX(-50%);
+      right: 14px;
       z-index: 9000;
-      min-width: 340px;
-      max-width: min(560px, calc(100vw - 28px));
+      width: 248px;
+      max-width: calc(100vw - 28px);
       background: var(--panel, rgba(255, 255, 255, 0.92));
       color: var(--ink, #151a22);
       border: 1px solid var(--line, rgba(20, 26, 34, 0.16));
@@ -22,25 +28,20 @@ function createOverlay() {
       box-shadow: 0 10px 30px rgba(10, 20, 40, 0.18);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      padding: 12px 14px;
-      font: 13px/1.45 "Noto Sans KR", system-ui, sans-serif;
-    }
-    #hyeopdong-order-overlay .hd-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
+      padding: 12px;
+      font: 12px/1.45 "Noto Sans KR", system-ui, sans-serif;
     }
     #hyeopdong-order-overlay .hd-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
+      gap: 6px;
+      margin-bottom: 6px;
     }
     #hyeopdong-order-overlay .hd-title {
-      font-weight: 900;
-      font-size: 13px;
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--mute, #5a6472);
     }
     #hyeopdong-order-overlay .hd-file {
       font-size: 11px;
@@ -48,9 +49,14 @@ function createOverlay() {
       cursor: pointer;
       text-decoration: underline;
     }
+    #hyeopdong-order-overlay .hd-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
     #hyeopdong-order-overlay .hd-btn {
       min-height: 34px;
-      padding: 0 11px;
+      padding: 0 10px;
       border-radius: 9px;
       border: 1px solid var(--line, rgba(20, 26, 34, 0.2));
       background: transparent;
@@ -62,6 +68,8 @@ function createOverlay() {
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      width: 100%;
+      box-sizing: border-box;
     }
     #hyeopdong-order-overlay .hd-btn:hover {
       background: var(--line, rgba(20, 26, 34, 0.08));
@@ -79,10 +87,10 @@ function createOverlay() {
       cursor: default;
     }
     #hyeopdong-order-overlay .hd-status {
-      margin-top: 8px;
-      padding: 7px 10px;
-      border-radius: 9px;
-      font-size: 12px;
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 11px;
       background: rgba(127, 127, 127, 0.1);
       display: none;
       white-space: pre-wrap;
@@ -100,14 +108,16 @@ function createOverlay() {
   `;
   document.head.appendChild(style);
 
+  const sidePanel = document.getElementById('side');
   const card = document.createElement('section');
   card.id = 'hyeopdong-order-overlay';
+  card.className = sidePanel ? 'hd-docked' : 'hd-floating';
   card.setAttribute('aria-label', '로봇 조립 주문');
   card.innerHTML = `
     <div class="hd-head">
       <span class="hd-title">로봇 조립 주문</span>
       <label class="hd-file" title="JSON 설계 파일을 직접 불러옵니다">
-        <span id="hd-source-label">현재 캔버스 설계 사용</span> · JSON 파일 선택
+        <span id="hd-source-label">캔버스</span> · JSON
         <input id="hd-file-input" type="file" accept=".json,application/json" style="display:none">
       </label>
     </div>
@@ -118,7 +128,11 @@ function createOverlay() {
     </div>
     <div id="hd-status" class="hd-status" role="status" aria-live="polite"></div>
   `;
-  document.body.appendChild(card);
+  if (sidePanel) {
+    sidePanel.appendChild(card);
+  } else {
+    document.body.appendChild(card);
+  }
 
   const fileInput = document.getElementById('hd-file-input');
   const sourceLabel = document.getElementById('hd-source-label');
