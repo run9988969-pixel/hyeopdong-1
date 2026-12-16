@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / 'robot'))
 sys.path.insert(0, str(ROOT / 'tools'))
 
 from build_run import (DsrRobot, DryRobot, Builder, Abort, convert, apply_place_map,  # noqa: E402
-                       STUD_H, V_SLOW, V_CREEP)
+                       STUD_H, V_SLOW, V_CREEP, lane_off_user, lane_off_entry)
 
 HOME_J = (0.0, 0.0, 90.0, 0.0, 90.0, 0.0)      # robot_gateway HOME_JOINTS_DEG 와 같음
 HOME_V = 20.0
@@ -78,23 +78,32 @@ def make_task(cfg, lane, a):
     if rot in (90, 270):
         w, h = h, w
     press = [[gx + i, gy + j] for i in range(w) for j in range(h)]
+    # 12/16 게임 규칙(index.html gripCands): 3×2 는 긴 쪽이 x(회전 0)면 grip y, 돌려 놓으면(회전 90) grip x → 손목 C 가 90° 다름
+    grip = 'x' if typ == '3x2' and rot in (90, 270) else 'y'
     game = {'version': 1, 'robot_ready': True, 'ungrippable': [], 'violations': [],
             'board': {'cols': 24, 'rows': 24, 'pitch_mm': cfg['pitch_mm'], 'layer_mm': 19, 'max_layer': 7, 'max_top_mm': 133},
             'blocks': [{'order': 1, 'id': 1, 'type': typ, 'color': color, 'x': gx, 'y': gy, 'layer': 1, 'base_mm': 0,
-                        'rotation': rot, 'grip': 'y', 'press': press}]}
+                        'rotation': rot, 'grip': grip, 'press': press}]}
     tasks, _, _ = convert(game, cfg)
     t = tasks[0]
     if not a.no_map:
         apply_place_map(tasks, cfg)
     X, Y, _, _, _, C = t['place']
 
-    return t, typ, gx, gy, rot, X, Y, C
+    return t, typ, gx, gy, rot, X, Y, C, grip
 
 
 def probe(rb, b, cfg, lane, a):
     """한 레인: 집기 → 돌기 바로 위 → 수동으로 맞추기 → 기록 → 자동·홈"""
-    t, typ, gx, gy, rot, X, Y, C = make_task(cfg, lane, a)
-    print(f"레인 {lane} (레인 {t['lane']}) → 게임 칸 ({gx}, {gy}) 회전 {rot}° grip y, 사용자 좌표 ({X:.2f}, {Y:.2f}) C {C:.1f}")
+    t, typ, gx, gy, rot, X, Y, C, grip = make_task(cfg, lane, a)
+    print(f"레인 {lane} (레인 {t['lane']}) → 게임 칸 ({gx}, {gy}) 회전 {rot}° grip {grip}, 사용자 좌표 ({X:.2f}, {Y:.2f}) C {C:.1f}")
+    lo = cfg['lanes'][lane].get('place_off')
+    if lo:
+        e = lane_off_entry(lo, C)
+        ux, uy = lane_off_user(lo, C)
+        how = '기본값을 손목만큼 돌린 값' if e is lo and abs(((C - lo.get('c_deg', C) + 180) % 360) - 180) > 1 else \
+              ('추정' if e.get('estimate') else '실측')
+        print(f"  지금 이 손목 각도에서 쓰는 레인 보정: 사용자 ({ux:+.2f}, {uy:+.2f}) ({how})")
     print(f"블록 바닥이 판 돌기보다 {a.gap:g} mm 위에서 멈춤 → 놓지 않음. 그다음 수동 모드에서 직접 맞춰 끼우기")
     g_meas = b.pick_lane(t)                      # 실제 조립과 같은 집기 (윗면 터치 → 잡기 → 들어 올림)
     g = g_meas if g_meas is not None else b.g
@@ -130,7 +139,7 @@ def probe(rb, b, cfg, lane, a):
         k = input("저장 = Enter, 다시 맞추고 읽기 = r : ").strip().lower()
         if k != 'r':
             break
-    rec = {'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'lane': lane, 'cell': [gx, gy], 'rot': rot, 'C': C,
+    rec = {'time': time.strftime('%Y-%m-%d %H:%M:%S'), 'lane': lane, 'cell': [gx, gy], 'rot': rot, 'grip': grip, 'C': C,
            'gap': a.gap, 'map': not a.no_map, 'grip_depth': round(g, 2), 'user_start': u0, 'user_end': u1,
            'du': [round(v, 2) for v in du], 'dbase': [round(v, 2) for v in db],
            'dtool': [round(tx, 2), round(ty, 2)], 'z_seat_calc': round(z_seat, 2), 'dry': a.dry}

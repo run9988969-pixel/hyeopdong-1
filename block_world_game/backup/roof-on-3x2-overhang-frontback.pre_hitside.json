@@ -1,0 +1,84 @@
+{
+ "version": 1,
+ "robot_ready": true,
+ "ungrippable": [],
+ "violations": [],
+ "board": {
+  "cols": 24,
+  "rows": 24,
+  "pitch_mm": 15.95,
+  "layer_mm": 19,
+  "max_layer": 7,
+  "max_top_mm": 133
+ },
+ "blocks": [
+  {
+   "order": 1,
+   "id": 1,
+   "type": "3x2",
+   "color": "red",
+   "x": 7,
+   "y": 11,
+   "layer": 1,
+   "base_mm": 0,
+   "rotation": 0,
+   "grip": "y",
+   "press": [
+    [
+     7,
+     11
+    ],
+    [
+     7,
+     12
+    ],
+    [
+     8,
+     11
+    ],
+    [
+     8,
+     12
+    ],
+    [
+     9,
+     11
+    ],
+    [
+     9,
+     12
+    ]
+   ]
+  },
+  {
+   "order": 2,
+   "id": 2,
+   "type": "slope",
+   "color": "red",
+   "x": 7,
+   "y": 11,
+   "layer": 2,
+   "base_mm": 19,
+   "rotation": 0,
+   "grip": "y",
+   "press": [
+    [
+     7,
+     11
+    ],
+    [
+     7,
+     12
+    ],
+    [
+     8,
+     11
+    ],
+    [
+     8,
+     12
+    ]
+   ]
+  }
+ ]
+}

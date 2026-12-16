@@ -1,0 +1,240 @@
+{
+  "version": 1,
+  "robot_ready": true,
+  "ungrippable": [],
+  "violations": [],
+  "board": {
+    "cols": 24,
+    "rows": 24,
+    "pitch_mm": 15.95,
+    "layer_mm": 19,
+    "max_layer": 7,
+    "max_top_mm": 133
+  },
+  "blocks": [
+    {
+      "order": 1,
+      "id": 37,
+      "type": "2x2",
+      "color": "red",
+      "x": 4,
+      "y": 14,
+      "layer": 1,
+      "base_mm": 0,
+      "rotation": 0,
+      "grip": "y",
+      "press": [
+        [
+          4,
+          14
+        ],
+        [
+          4,
+          15
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ]
+      ]
+    },
+    {
+      "order": 2,
+      "id": 39,
+      "type": "3x2",
+      "color": "yellow",
+      "x": 4,
+      "y": 4,
+      "layer": 1,
+      "base_mm": 0,
+      "rotation": 0,
+      "grip": "y",
+      "press": [
+        [
+          4,
+          4
+        ],
+        [
+          4,
+          5
+        ],
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          6,
+          5
+        ]
+      ]
+    },
+    {
+      "order": 3,
+      "id": 42,
+      "type": "2x2",
+      "color": "red",
+      "x": 11,
+      "y": 13,
+      "layer": 1,
+      "base_mm": 0,
+      "rotation": 0,
+      "grip": "y",
+      "press": [
+        [
+          11,
+          13
+        ],
+        [
+          11,
+          14
+        ],
+        [
+          12,
+          13
+        ],
+        [
+          12,
+          14
+        ]
+      ]
+    },
+    {
+      "order": 4,
+      "id": 38,
+      "type": "2x2",
+      "color": "red",
+      "x": 5,
+      "y": 14,
+      "layer": 2,
+      "base_mm": 19,
+      "rotation": 0,
+      "grip": "y",
+      "press": [
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          15
+        ]
+      ]
+    },
+    {
+      "order": 5,
+      "id": 41,
+      "type": "3x2",
+      "color": "red",
+      "x": 5,
+      "y": 4,
+      "layer": 2,
+      "base_mm": 19,
+      "rotation": 0,
+      "grip": "y",
+      "press": [
+        [
+          5,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          6,
+          4
+        ],
+        [
+          6,
+          5
+        ]
+      ]
+    },
+    {
+      "order": 6,
+      "id": 44,
+      "type": "slope",
+      "color": "blue",
+      "x": 12,
+      "y": 13,
+      "layer": 2,
+      "base_mm": 19,
+      "rotation": 270,
+      "grip": "y",
+      "press": [
+        [
+          12,
+          13
+        ],
+        [
+          12,
+          14
+        ]
+      ]
+    },
+    {
+      "order": 7,
+      "id": 45,
+      "type": "slope",
+      "color": "blue",
+      "x": 10,
+      "y": 13,
+      "layer": 2,
+      "base_mm": 19,
+      "rotation": 90,
+      "grip": "y",
+      "press": [
+        [
+          11,
+          13
+        ],
+        [
+          11,
+          14
+        ]
+      ]
+    },
+    {
+      "order": 8,
+      "id": 46,
+      "type": "2x2",
+      "color": "blue",
+      "x": 11,
+      "y": 13,
+      "layer": 4,
+      "base_mm": 47.5,
+      "rotation": 0,
+      "grip": "y",
+      "press": [
+        [
+          11,
+          13
+        ],
+        [
+          11,
+          14
+        ],
+        [
+          12,
+          13
+        ],
+        [
+          12,
+          14
+        ]
+      ]
+    }
+  ]
+}

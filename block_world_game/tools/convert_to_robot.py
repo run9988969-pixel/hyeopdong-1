@@ -41,12 +41,19 @@ SUPPORT_TOL = 1.0   # 아래 블록 윗면과 이 블록 바닥 높이 차가 �
 
 def support_cells(b, tops):
     """설계도로 계산한 받침 칸: 바로 아래 블록 윗면(지붕은 높은 쪽 돌기 줄만)이 이 블록 바닥과 맞닿는 칸.
-    tops = {칸: [먼저 놓인 블록 윗면 높이(판 기준 mm), ...]}. 1층(base 0)은 판이 받쳐서 모든 칸."""
+    tops = {칸: [(먼저 놓인 블록 윗면 높이(판 기준 mm), 지붕인지), ...]}. 1층(base 0)은 판이 받쳐서 모든 칸."""
     base = float(b['base_mm'])
     cells = footprint(b)
     if base < SUPPORT_TOL:
         return cells
-    return [c for c in cells if any(abs(z - base) <= SUPPORT_TOL for z in tops.get(c, []))]
+    return [c for c in cells if any(abs(z - base) <= SUPPORT_TOL for z, _ in tops.get(c, []))]
+
+
+def on_roof(b, tops):
+    """받침 칸 중 하나라도 지붕(돌기 한 줄)이 받치면 True — 받침이 약한 블록"""
+    base = float(b['base_mm'])
+    return base >= SUPPORT_TOL and any(abs(z - base) <= SUPPORT_TOL and r
+                                       for c in footprint(b) for z, r in tops.get(c, []))
 
 
 class Frame:
@@ -72,7 +79,15 @@ class Frame:
         return s + ax.upper()
 
 
-def validate(data):
+def short_3x2(b):
+    """3×2 를 짧은 면으로 잡는 블록인지 (12/16 게임 grip_face, 없으면 grip 이 긴 쪽 축인지로 판단)"""
+    if b.get('type') != '3x2' or b.get('grip') not in ('x', 'y'):
+        return False
+    return b.get('grip_face') == 'short' or b['grip'] == ('x' if b.get('rotation', 0) in (0, 180) else 'y')
+
+
+def validate(data, allow_short3x2=False):
+    """allow_short3x2: 3×2 짧은 면 잡기(방향 바꾸기 자리 다시 잡기)를 할 수 있는 실행기만 True (build_with_roof)"""
     errs = []
     if data.get('robot_ready') is not True:
         errs.append('robot_ready 가 true 가 아님')
@@ -83,6 +98,9 @@ def validate(data):
             errs.append(f"블록 id {b.get('id')}: grip 없음")
         if len(b.get('press') or []) < 2:
             errs.append(f"블록 id {b.get('id')}: 누를 칸(press)이 2칸 미만")
+        if not allow_short3x2 and short_3x2(b):
+            # 12/16 레일에서는 긴 면을 잡으므로 손목만 돌리면 블록이 90° 틀어져 놓임 → 다시 잡기가 있는 build_with_roof 로만
+            errs.append(f"블록 id {b.get('id')}: 3×2 짧은 면 잡기 (방향 바꾸기 자리 다시 잡기) — robot/build_with_roof.py 로 실행")
         if b.get('type') not in ('2x2', '3x2', 'slope'):
             errs.append(f"블록 id {b.get('id')}: 알 수 없는 종류 {b.get('type')}")
     orders = [b.get('order') for b in data.get('blocks', [])]
@@ -112,6 +130,7 @@ def convert(data, cfg):
         studs = set(stud_cells(b)) if roof else None
         # 12/16 누를 칸 = 설계도로 계산한 받침 칸 (밑이 비어 있는 칸은 누르지 않음). 지붕은 그중 평평한 돌기 줄만
         sup = support_cells(b, tops)
+        roof_under = on_roof(b, tops)
         press_cells = [c for c in sup if not roof or c in studs]
         game_press = [tuple(c) for c in b['press'] if not roof or tuple(c) in studs]
         note = None
@@ -122,7 +141,7 @@ def convert(data, cfg):
             press_cells = game_press
         for c in footprint(b):
             if not roof or c in studs:           # 지붕 경사 쪽은 받침이 아님
-                tops.setdefault(c, []).append(base + h)
+                tops.setdefault(c, []).append((base + h, roof))
         press = [[*fr.xy(i + 0.5, j + 0.5), round(top, 2)] for i, j in press_cells]
         key = f"{b['type']}/{b['color']}"
         lane = cfg['lanes'].get(key)
@@ -141,6 +160,7 @@ def convert(data, cfg):
             'grip': b['grip'],
             'press': press,
             'support': [len(sup), len(footprint(b))],   # 받침 칸 / 전체 칸
+            'on_roof': roof_under,                       # 지붕 위에 올라감 (받침이 돌기 한 줄씩)
         }
         if note:
             t['press_note'] = note

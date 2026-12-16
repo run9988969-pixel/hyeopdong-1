@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_run import (apply_place_map, SLIDE_SHIFT, SIDE_SHIFT, SLIDE_LIFT, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate,   # noqa: E402
+from build_run import (apply_place_map, WEAK_AMP, SLIDE_SHIFT, SIDE_SHIFT, SLIDE_LIFT, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate,   # noqa: E402
                        vertical_abc, wrap180, STUD_H, V_FAST, V_SLOW, V_CREEP,
                        LANE_PUSH, LANE_TH, LANE_ABOVE, LANE_LIFT, MIN_TRAVEL, PRESS_LIFT,
                        PRESS_HOLD, TOL_UP, TOL_DOWN)
@@ -80,7 +80,7 @@ def flat_press(b, t, C, gap, steps, exp, label, abort, escalate=False):
     return tops
 
 
-def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: None):
+def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: None, flat=True, hit_check=True):
     """낮게 잡은 지붕: 돌기 위로 내려가 잡은 채로 흔들며 살짝 꽂고 놓음 →
     → 잡은 그대로 25 → 30 → 35 N 눌러 끝까지 끼우기(12/16) → 놓고 ② 평평한 면 중 받쳐진 칸만 25 → 30 → 35 N 누르기"""
     rb = b.rb
@@ -99,11 +99,35 @@ def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: N
         raise Abort(f'손가락 끝이 돌기보다 {tip_clear:.2f} mm 위뿐 (최소 {STUD_CLEAR}) → --gap 늘리기')
     gy = b.cfg['grip_c_deg']['y']
     axis = 'y' if abs(((C - gy + 90) % 180) - 90) < 45 else 'x'     # 지금 손목이 잡고 있는 면 (다시 잡으면 바뀜)
-    hits = b.scene.descent_hits(t, X, Y, floor + h - g, axis)       # 12/16 끝까지 꽂았을 때 그리퍼 간섭
+    # 12/16 손가락은 블록을 물고 있으므로 블록이 실제로 놓일 자리(놓기 보정 뺀 자리) 기준으로 검사.
+    # TCP(보정 포함)로 검사하면 다시 잡기 보정(예: Y +4.16)만큼 손가락이 옆 블록 쪽으로 밀린 것처럼 보여 잘못 멈춤
+    ldx, ldy = t.get('lane_d', (0.0, 0.0))
+    hits = b.scene.descent_hits(t, X - ldx, Y - ldy, floor + h - g - b.plate_shift(), axis)   # 끝까지 꽂았을 때 그리퍼 간섭 (설정 판 높이 기준)
+    hit_probe = shallow = False
     if hits:
-        raise Abort(f"순서 {t['order']} 지붕: 내려가면 그리퍼가 닿음 — {'; '.join(hits)} (블록은 잡혀 있음)")
+        # 12/16 끝까지 꽂으면 손가락이 닿지만 흔들기 시작 높이(손가락 끝이 돌기 위)에서는 안 닿음
+        #  = 손가락 밑 아래층 블록(튀어나온 칸) → 살짝 꽂고 놓은 뒤 위에서 누름(누름판·평평한 면). 실기: 깊이 28 로 1.3 mm 꽂힘
+        hits_start = b.scene.descent_hits(t, X - ldx, Y - ldy, Z - b.plate_shift(), axis)
+        if not hits_start:
+            shallow = True
+            hits = []
+            rb.log(f"손가락이 아래층 블록에 닿음 (끝까지 꽂으면 {'; '.join(b.scene.descent_hits(t, X - ldx, Y - ldy, floor + h - g - b.plate_shift(), axis))}) "
+                   f"→ 흔들며 살짝 꽂고 놓은 뒤 위에서 눌러 끼움 (잡은 채로 누르기 건너뜀)")
+    if hits:
+        if hit_check:
+            raise Abort(f"순서 {t['order']} 지붕: 내려가면 그리퍼가 닿음 — {'; '.join(hits)} (블록은 잡혀 있음)")
+        # 12/16 --no-hit-check 단위 시험: 실제로 닿는지 보려고 흔들며 꽂기(작은 힘)까지만 하고 놓고 멈춤. 누르기는 안 함
+        hit_probe = True
+        rb.log(f"⚠ 간섭 검사 건너뜀 (--no-hit-check): 계산상 닿음 — {'; '.join(hits)} → 흔들며 꽂기 {seat:g} N 까지만 하고 멈춤")
     above = bottom + h + STUD_H + b.tip + 10.0    # 얹힌 블록 돌기 위 10 mm (손가락을 여닫는 높이)
     sx, sy, nb_amp, msg = b.side_shift(t, SLIDE_SHIFT / SIDE_SHIFT)   # 같은 층 옆 블록 (12/15)
+    # 12/16 받침 약한 지붕(일부만 받쳐짐·지붕 위): 크게 흔들거나 돌리면 안 들어감 → 판 X·Y ±0.5 mm, 회전 없이
+    sup = t.get('support')
+    weak = (sup is not None and sup[0] < sup[1]) or bool(t.get('on_roof'))
+    if weak:
+        nb_amp = WEAK_AMP if nb_amp is None else [WEAK_AMP[0] if nb_amp[0] else 0.0, WEAK_AMP[1] if nb_amp[1] else 0.0,
+                                                  0.0, 0.0, 0.0, 0.0]
+        rb.log(f"받침 약한 지붕 → 판 X ±{nb_amp[0]:g} Y ±{nb_amp[1]:g} mm, 회전 없이 흔들며 꽂고 잡은 채로 끼울 때도 흔듦")
     z_ok = (stud_top - SEAT_INSERT) + (h - g)          # 블록 바닥이 돌기 윗면 − SEAT_INSERT 가 되는 TCP
     if not msg:
         su = b.go_user(X, Y, C, held=t, g=g, label='놓을 자리 위')
@@ -121,11 +145,15 @@ def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: N
         x0, y0 = b.slide_in(t, X, Y, Zs, C, sx, sy)
     if seat > 0:
         # 수직으로만 꽂으면 돌기에 어긋나게 닿아 위치 오차 → 잡은 채로 작게 흔들며 내려가 살짝 꽂음
-        ok = (rb.wiggle_place(z_ok, push=seat, amp=SEAT_AMP, timeout=SEAT_TIMEOUT) if nb_amp is None else
-              rb.wiggle_place(z_ok, push=seat, amp=nb_amp, timeout=SEAT_TIMEOUT, ref='user') or
-              b.seat_search(t, x0, y0, stud_top - STUD_H + (h - g), z_ok, C, nb_amp, push=seat))
+        if nb_amp is None:
+            ok = rb.wiggle_place(z_ok, push=seat, amp=SEAT_AMP, timeout=SEAT_TIMEOUT)
+        elif not msg:       # 12/16 받침 약한 지붕, 옆 블록 없음: 작게 판 X·Y 로만
+            ok = rb.wiggle_place(z_ok, push=seat, amp=nb_amp, timeout=SEAT_TIMEOUT, ref='user')
+        else:
+            ok = (rb.wiggle_place(z_ok, push=seat, amp=nb_amp, timeout=SEAT_TIMEOUT, ref='user') or
+                  b.seat_search(t, x0, y0, stud_top - STUD_H + (h - g), z_ok, C, nb_amp, push=seat))
         if not ok:
-            if nb_amp is None:
+            if not msg:
                 rb.log(f'⚠ 흔들며 꽂기: {SEAT_TIMEOUT:g} s 안에 목표 높이 못 감 → 그 자리에서 놓음')
             else:
                 zc = rb.cur_z('user')
@@ -141,8 +169,17 @@ def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: N
                 rb.release()
                 rb.move([X, Y, above, 0, 180, C], 'user', V_SLOW)
                 raise Abort(f'흔들며 꽂기에서 {down:.1f} mm 내려감 (> {SEAT_MAX_DOWN}) → 블록이 손가락에서 빠졌는지 확인')
+    if hit_probe:
+        zc = rb.cur_z('user')
+        rb.log(f"간섭 시험 결과: 흔들며 꽂기 목표 z ≤ {z_ok:.2f}, 지금 z=" + ('?' if zc is None else f'{zc:.2f}')
+               + ('' if zc is None else f" ({zc - z_ok:+.2f} mm" + (', 목표까지 못 내려감 → 손가락이 닿은 것으로 보임)' if zc > z_ok + 0.5 else ', 목표까지 내려감)')))
+        rb.release()
+        rb.move([X, Y, above, 0, 180, C], 'user', V_SLOW, '놓고 올라감 (간섭 시험)')
+        raise Abort(f"순서 {t['order']} 지붕: 간섭 시험 끝 (--no-hit-check, 누르기 안 함) → 지붕·손가락 자리 확인")
     # 12/16 1 mm 만 꽂고 놓으면 걸친 지붕이 경사 쪽으로 넘어짐 → 잡은 그대로 끝까지 눌러 끼운 뒤 놓음
-    b.hold_press(t, floor + h - g, '지붕 ')
+    # (손가락이 아래층에 닿는 경우는 잡은 채로 못 누름 → 놓고 위에서 누름)
+    if not shallow:
+        b.hold_press(t, floor + h - g, '지붕 ', amp=nb_amp if weak else None)
     rb.release()
     rb.move([X, Y, above, 0, 180, C], 'user', V_CREEP, '물러나기 (블록 위로)')
     exp = (b.contact0 + t['base_mm'] + h) if b.contact0 is not None else None     # 끼웠을 때 돌기 윗면 접촉
@@ -152,6 +189,10 @@ def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: N
     sup = t.get('support')
     if sup and sup[0] < sup[1]:
         rb.log(f"밑이 비어 있는 지붕: 받침 {sup[0]}/{sup[1]}칸 → 받쳐진 평평한 칸만 누름")
+    if not flat:    # 12/16 받침 4/4칸 지붕은 놓은 뒤 누름판으로 누름 (press_jig.jig_press)
+        rb.log('평평한 면 누르기 대신 누름판으로 누름 (받침 다 있음)')
+        rb.move([X, Y, su, 0, 180, C], 'user', V_SLOW)
+        return
     pause('② 평평한 면 누르기')
     flat_press(b, t, C, gap, FLAT_STEPS, exp, '평평한 면 ②', abort=False, escalate=True)
     rb.move([X, Y, su, 0, 180, C], 'user', V_SLOW)
