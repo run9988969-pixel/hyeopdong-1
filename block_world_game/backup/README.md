@@ -66,3 +66,6 @@
 | robot_config.pre_r32x1.json | 3x2 빨강 레인 보정 로봇 +X 1 mm 전 (5번 실기) |
 | robot_config.pre_b32x1.json | 3x2 파랑 레인 보정 로봇 +X 1 mm 전 (5번 실기) |
 | robot_config.pre_b32x2.json | 3x2 파랑 레인 보정 로봇 +X 2 mm 더 하기 전 (5번 실기, 3.06 → 5.06) |
+| build_run.pre_bridge.py | 가운데 누르기를 받침 덩어리별로 나누기(다리) + 손목 각도별 레인 보정(by_c) 읽기 전 |
+| robot_config.pre_bridge.json | x 잡기 지붕 추정 보정(by_c) 넣기 전 |
+| README.pre_bridge.md | 위 설명 넣기 전 |

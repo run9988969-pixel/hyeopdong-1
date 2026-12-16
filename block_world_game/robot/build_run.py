@@ -191,6 +191,22 @@ def map_correction(cfg, X, Y):
                  for i in range(2))
 
 
+def press_groups(press, pitch):
+    """누를 칸을 옆으로 붙은(한 칸 거리) 덩어리로 묶음. 다리처럼 가운데가 빈 블록은 덩어리가 둘 (12/16)"""
+    left, groups = list(press), []
+    while left:
+        grp, todo = [], [left.pop(0)]
+        while todo:
+            q = todo.pop()
+            grp.append(q)
+            near = [r for r in left if math.hypot(r[0] - q[0], r[1] - q[1]) < 1.3 * pitch]
+            for r in near:
+                left.remove(r)
+            todo += near
+        groups.append(grp)
+    return groups
+
+
 def shift_task(t, dx, dy):
     """놓는 위치·누를 칸 XY 를 옮김. 처음 위치는 place_nom 에 남김 (이웃 판단용)"""
     t.setdefault('place_nom', list(t['place'][:2]))
@@ -203,13 +219,21 @@ def shift_task(t, dx, dy):
 LANE_OFF_WARN = 5.0
 
 
+def lane_off_entry(off, C):
+    """손목 C 에 쓸 레인 보정 항목. 기본(c_deg) · flip(+180°) · by_c(손목 각도별, 12/16 x 잡기 지붕 등) 중
+    c_deg 가 C 에 가장 가까운 것 (45° 안). 없으면 기본 값을 돌려 씀"""
+    cands = [off] + ([off['flip']] if off.get('flip') else []) + list(off.get('by_c', []))
+    best = min(cands, key=lambda e: abs(wrap180(C - e.get('c_deg', C))))
+    if best is not off and abs(wrap180(C - best['c_deg'])) > 45.0:
+        return off
+    return best
+
+
 def lane_off_user(off, C):
     """레인 place_off(툴 기준) → 손목 C 일 때 사용자 좌표 (dx, dy). 툴 X = (−cosC, sinC), 툴 Y = (sinC, cosC)
     12/16: off 에 'flip'(손목 +180° 쪽에서 따로 맞춘 값)이 있고 C 가 기준 c_deg 에서 90° 넘게 벗어나면 그 값을 씀
     (손 안 치우침만이 아니라 손목 따라 돌지 않는 오차도 있어서 하나를 돌려 쓰면 한쪽이 어긋남)"""
-    fl = off.get('flip')
-    if fl and abs(wrap180(C - off.get('c_deg', C))) > 90.0:
-        off = fl
+    off = lane_off_entry(off, C)
     tx, ty = off['tool']
     c, s = math.cos(math.radians(C)), math.sin(math.radians(C))
     return -c * tx + s * ty, s * tx + c * ty
@@ -226,7 +250,9 @@ def apply_lane_off(tasks, cfg, log=print, skip=()):
         dx, dy = lane_off_user(off, t['place'][5])
         shift_task(t, dx, dy)
         t['lane_d'] = (round(dx, 2), round(dy, 2))
-        out.append(f"{t['order']}:({dx:+.2f},{dy:+.2f})" + (' ⚠' if max(abs(dx), abs(dy)) > LANE_OFF_WARN else ''))
+        est = lane_off_entry(off, t['place'][5]).get('estimate')
+        out.append(f"{t['order']}:({dx:+.2f},{dy:+.2f})" + (' 추정' if est else '') +
+                   (' ⚠' if max(abs(dx), abs(dy)) > LANE_OFF_WARN else ''))
     if out:
         log('레인별 놓기 보정 적용: ' + ', '.join(out) + (f'  (다시 잡기 지붕 {sorted(skip)} 은 안 함)' if skip else ''))
     big = [t['order'] for t in tasks if 'lane_d' in t and max(map(abs, t['lane_d'])) > LANE_OFF_WARN]
@@ -1059,15 +1085,18 @@ class Builder:
             # 한 귀퉁이부터 누르면 반대쪽이 들려 덜 끼워짐(12/15 칸 1 +1.5 mm) → 가운데 먼저, 그다음 네 귀퉁이
             # 12/16 가운데 = 누를 칸(받침 칸)들의 가운데. 다 받쳐진 블록은 블록 가운데와 같고, 걸친 블록은 받쳐진 쪽 가운데
             ctop = press[0][2]
-            cx = sum(q[0] for q in press) / len(press) + self.dx
-            cy = sum(q[1] for q in press) / len(press) + self.dy
-            rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW, '가운데 누르기 (누를 칸 가운데)')
-            rb.grip()
-            zc = rb.force_down('user', CENTER_PRESS, CENTER_PRESS * 0.75, PRESS_HOLD, label=f'가운데 누르기 {CENTER_PRESS:g} N')
-            if zc is not None:
-                rb.log(f'가운데 누르기 {CENTER_PRESS:g} N: z={zc:.2f} (돌기 사이 윗면이면 끼웠을 때 약 '
-                       f'{exp - STUD_H:.2f})' if exp is not None else f'가운데 누르기: z={zc:.2f}')
-            rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW)
+            # 12/16 다리(가운데가 빈 블록): 받침 칸이 떨어진 덩어리로 나뉘면 덩어리마다 그 가운데를 따로 누름
+            for gi, grp in enumerate(press_groups(press, self.cfg['pitch_mm']), 1):
+                cx = sum(q[0] for q in grp) / len(grp) + self.dx
+                cy = sum(q[1] for q in grp) / len(grp) + self.dy
+                name = '가운데 누르기 (누를 칸 가운데)' if gi == 1 and len(grp) == len(press) else f'가운데 누르기 (받침 덩어리 {gi}, {len(grp)}칸)'
+                rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW, name)
+                rb.grip()
+                zc = rb.force_down('user', CENTER_PRESS, CENTER_PRESS * 0.75, PRESS_HOLD, label=f'가운데 누르기 {CENTER_PRESS:g} N')
+                if zc is not None:
+                    rb.log(f'가운데 누르기 {CENTER_PRESS:g} N: z={zc:.2f} (돌기 사이 윗면이면 끼웠을 때 약 '
+                           f'{exp - STUD_H:.2f})' if exp is not None else f'가운데 누르기: z={zc:.2f}')
+                rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW)
             xs = [q[0] for q in press]
             ys = [q[1] for q in press]
             corners = [q for q in press if q[0] in (min(xs), max(xs)) and q[1] in (min(ys), max(ys))]
