@@ -89,6 +89,22 @@ def handle_process_post(handler, path: str, token: Optional[str], is_local: bool
             handler._reply_json(400, {'ok': False, 'error': 'order_id가 필요합니다'})
             return True
 
+        # 아비터가 비상정지(ABORTED) 잠금 상태면 HMI 제어권을 반납하지 않고 즉시 안내
+        if hub.cmd is not None and hasattr(hub.cmd, 'gateway'):
+            try:
+                gw_st = hub.cmd.gateway.status()
+                if gw_st.get('estop_latched') or str(gw_st.get('packml_state') or '').upper() in ('ABORTED', 'ABORTING'):
+                    handler._reply_json(
+                        409,
+                        {
+                            'ok': False,
+                            'error': '아비터가 비상정지(ABORTED) 잠금 상태입니다 — [수동 제어] 탭에서 비상정지 해제 후 다시 시작하세요',
+                        },
+                    )
+                    return True
+            except Exception:
+                pass
+
         # CRITICAL Lease Handoff:
         # 1) unlocked -> 바로 시작
         # 2) 호출자 본인의 토큰이 보유한 HMI_MANUAL Lease -> 선반납 후 시작

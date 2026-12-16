@@ -385,6 +385,7 @@ class ArbiterLifecycleNode(LifecycleNode):
             self.gateway = RobotGateway(self._injected_backend)
         elif self._mock:
             self.gateway = RobotGateway(FaultInjectableMockBackend())
+            self.gateway.on_robot_state_sample(self.gateway.backend.get_robot_state())
         else:
             self.gateway = self._start_dsr_io()
 
