@@ -52,12 +52,16 @@ class GatewayAdapter:
         for key in ('posx', 'tcp_base', 'pose_base', 'pose'):
             val = st.get(key)
             if isinstance(val, (list, tuple)) and len(val) >= 6:
-                return [float(v) for v in val[:6]]
+                vec = [float(v) for v in val[:6]]
+                if any(abs(v) > 1e-6 for v in vec):
+                    return vec
         backend = getattr(self.gw, 'backend', None)
         if backend is not None and hasattr(backend, 'pose'):
             p = getattr(backend, 'pose')
             if isinstance(p, (list, tuple)) and len(p) >= 6:
-                return [float(v) for v in p[:6]]
+                vec = [float(v) for v in p[:6]]
+                if any(abs(v) > 1e-6 for v in vec):
+                    return vec
         return list(self._last_pose_base)
 
     def acquire_auto_lease(self, owner: Optional[str] = None, ttl_sec: Optional[float] = None) -> CommandResult:

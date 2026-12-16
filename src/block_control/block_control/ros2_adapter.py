@@ -120,6 +120,7 @@ class Ros2GatewayAdapter(GatewayAdapter):
     def _on_arbiter_status(self, msg: ArbiterStatus) -> None:
         q_list = [float(v) for v in msg.joint_deg]
         posx_list = [float(v) for v in msg.tcp_pose_mm_deg]
+        posx_valid = len(posx_list) >= 6 and any(abs(v) > 1e-6 for v in posx_list[:6])
         force_list = [float(v) for v in msg.force_xyz_n]
         ext_torque_list = [float(v) for v in msg.ext_torque_nm]
 
@@ -150,8 +151,8 @@ class Ros2GatewayAdapter(GatewayAdapter):
             'lease_dev_enabled': bool(msg.lease_dev_enabled),
             'lease_ttl_remaining': float(msg.lease_ttl_remaining),
             'q': q_list,
-            'posx': posx_list,
-            'posx_fresh': len(posx_list) >= 6,
+            'posx': list(posx_list[:6]) if posx_valid else None,
+            'posx_fresh': posx_valid,
             'gripper_rad': float(msg.gripper_rad),
             'gripper_fresh': bool(msg.gripper_fresh),
             'force': force_list,
@@ -161,7 +162,7 @@ class Ros2GatewayAdapter(GatewayAdapter):
 
         with self._status_lock:
             self._status_cache = st
-            if len(posx_list) >= 6 and any(v != 0.0 for v in posx_list):
+            if posx_valid:
                 self._last_pose_base = list(posx_list[:6])
             self._status_received_ev.set()
 

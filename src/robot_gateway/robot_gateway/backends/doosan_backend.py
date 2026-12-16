@@ -185,6 +185,7 @@ class DoosanBackend(RobotBackend):
                 pass
         self.safety_cb_group = safety_cb_group
         self.io_cb_group = io_cb_group
+        self._last_pose_base: Optional[list] = None
 
         from dsr_msgs2.srv import (
             ChangeOperationSpeed,
@@ -351,6 +352,10 @@ class DoosanBackend(RobotBackend):
             return [float(v) for v in res.pos]
         return None
 
+    @property
+    def pose(self) -> Optional[list]:
+        return list(self._last_pose_base) if self._last_pose_base is not None else None
+
     def current_posx(self, ref: int = 0) -> Optional[list]:
         srv_cls, _ = self._srvs['get_posx']
         req = srv_cls.Request()
@@ -359,7 +364,10 @@ class DoosanBackend(RobotBackend):
         if ok and res is not None and getattr(res, 'task_pos_info', None):
             data = res.task_pos_info[0].data
             if len(data) >= 6:
-                return [float(v) for v in data[:6]]
+                pose = [float(v) for v in data[:6]]
+                if int(ref) == 0 and any(abs(v) > 1e-6 for v in pose):
+                    self._last_pose_base = list(pose)
+                return pose
         return None
 
     def _fire_move_stop(self, stop_mode: int = DR_QSTOP) -> bool:
