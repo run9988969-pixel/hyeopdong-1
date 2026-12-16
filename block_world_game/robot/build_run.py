@@ -45,6 +45,16 @@ TOOL_NAME, TCP_NAME = "Tool Weight", "GripperDA_v2"     # 펜던트에서 켜져
 V_FAST, A_FAST = 80, 80
 V_SLOW, A_SLOW = 25, 25
 V_CREEP = 10
+# 손목 나눠 돌리기 (12/16): 손목 C 가 크게 바뀌는 이동은 '그 자리에서 조인트 6만 천천히' 돌린 뒤 자세 고정 직선 이동
+# (지붕 높은 쪽 +180° 를 이동과 한 번에 하면 조인트 4~5 가 순간적으로 빨라짐). 값은 가정
+WRIST_TURN_MIN = 120.0     # 이보다 크게 바뀔 때만 나눔 (°). 일반 블록 레인↔판 ~90° 는 그대로 (7층 탑 문제 없었음)
+WRIST_VEL = 20.0           # 조인트 6 속도 (°/s). 12/16 30 → 20 (블록 든 채 삐걱임)
+WRIST_ACC = 10.0           # 조인트 6 가속 (°/s²). 출발·멈춤을 부드럽게
+J6_LIMIT = 350.0           # 조인트 6 범위 ±360 에서 여유 둔 값
+J_VEL = 20.0               # 지붕 든 채 레인→판 이동의 관절 이동 속도 (°/s, 가정)
+J_ACC = 10.0               # 그 가속 (°/s², 가정)
+J_SAMPLES = 10             # 관절 이동 중 TCP 높이를 fkin 으로 미리 확인하는 점 수
+J_DIP = 2.0                # 이동 중 출발·도착 중 낮은 쪽보다 이만큼 더 내려가면 관절 이동 안 함 (mm)
 
 # ---------- 높이 (mm) ----------
 STUD_H = 4.5
@@ -66,6 +76,7 @@ PRESS_STEPS = [20.0, 25.0, 30.0, 35.0] # 끼우기 (pick_place 와 같음)
 PRESS_HOLD = 1.0
 HOLD_PRESS_STEPS = [25.0, 30.0, 35.0]   # 12/16: 걸친 블록·지붕은 놓기 전에 잡은 채로 이 힘으로 눌러 끼움 (가정)
 HOLD_TOL = 1.0                          # 블록 바닥이 끝까지 끼운 높이에서 이 안이면 끼운 것 (TCP 높이로 판단, 가정)
+WEAK_AMP = [0.5, 0.5, 0.0, 0.0, 0.0, 0.0]   # 12/16: 받침 약한 블록(걸침·지붕 위)은 판 X·Y ±0.5 mm, 회전 없이 흔듦 (가정)
 HOLD_SLIP = 3.0                         # 끝까지 끼운 높이보다 이만큼 더 내려가면 손가락이 미끄러진 것 → 그만 누름 (가정)
 PRESS_ANYWAY = 3.0       # 12/15: 밀어 넣고도 못 맞물렸을 때, 블록 바닥이 돌기 윗면 + 이만큼 안이면 그냥 놓고 누르기로 끼움
 PRESS_ALL = 35.0         # 12/15: 덜 들어간 칸이 있으면 누를 칸 전체를 이 힘으로 한 번씩
@@ -76,6 +87,7 @@ TOL_UP, TOL_DOWN = 1.0, 4.0            # 끼운 높이 허용 (목표보다 높�
 TIMEOUT = 10.0
 LANE_TIMEOUT = 30.0                    # 레인 누르기 제한 시간 (8 N 은 느리게 내려감). 12/15 15→30 (시작 높이 30 mm 로 늘려서)
 FZ_BIAS_MAX = 10.0                     # 닿기 전 외력이 이보다 크면 측정 중단 (추정 오차가 너무 큼)
+RETOUCH_TOL = 1.5                      # 판 높이 측정이 설정과 이만큼 넘게 다르면 다른 돌기 한 번 더 (돌기 사이 짚음 의심, 가정)
 MIN_TRAVEL = 1.0                       # 힘 제어로 이만큼도 안 내려가고 접촉이면 오검출로 봄 (레인·판 터치만, 12/15)
 LANE_FORCE_START = 30.0                # 예상 접촉 높이 + 이만큼까지는 movel, 그 아래만 힘 제어. 12/15 10→30 (지붕 레인 movel 충돌)
 
@@ -117,6 +129,22 @@ def vertical_abc(posx, yaw_off=0.0):
     yaw = np.degrees(np.arctan2(m[1, 0], m[0, 0])) + yaw_off
     c = (180.0 - yaw + 180.0) % 360.0 - 180.0          # ZYZ(0,180,c) 의 툴 x 방향 = 180 - c
     return [0.0, 180.0, round(c, 3)]
+
+
+def tool_yaw(abc):
+    """ZYZ (a, b, c) 자세의 툴 x 방향 각도. 툴이 아래(b≈180)면 a·c 가 서로 바뀌어 나올 수 있어 c 차이로는 손목 회전을 못 구함"""
+    m = R.from_euler('ZYZ', list(abc), degrees=True).as_matrix()
+    return math.degrees(math.atan2(m[1, 0], m[0, 0]))
+
+
+def _ikin_sane(q):
+    """ikin 결과가 쓸 만한 관절값인지 (12/16 실기: 해 공간에 따라 관절 1000°대 엉뚱한 값이 옴)"""
+    return all(abs(float(v)) <= 360.0 for v in q)
+
+
+def _dsr_fail(r):
+    """DSR ikin/fkin 결과가 실패(None 또는 정수 -1)인지. 성공하면 배열이 와서 '== -1' 로 비교하면 ValueError"""
+    return r is None or (isinstance(r, (int, float)) and r == -1)
 
 
 def wrap180(a):
@@ -176,7 +204,12 @@ LANE_OFF_WARN = 5.0
 
 
 def lane_off_user(off, C):
-    """레인 place_off(툴 기준) → 손목 C 일 때 사용자 좌표 (dx, dy). 툴 X = (−cosC, sinC), 툴 Y = (sinC, cosC)"""
+    """레인 place_off(툴 기준) → 손목 C 일 때 사용자 좌표 (dx, dy). 툴 X = (−cosC, sinC), 툴 Y = (sinC, cosC)
+    12/16: off 에 'flip'(손목 +180° 쪽에서 따로 맞춘 값)이 있고 C 가 기준 c_deg 에서 90° 넘게 벗어나면 그 값을 씀
+    (손 안 치우침만이 아니라 손목 따라 돌지 않는 오차도 있어서 하나를 돌려 쓰면 한쪽이 어긋남)"""
+    fl = off.get('flip')
+    if fl and abs(wrap180(C - off.get('c_deg', C))) > 90.0:
+        off = fl
     tx, ty = off['tool']
     c, s = math.cos(math.radians(C)), math.sin(math.radians(C))
     return -c * tx + s * ty, s * tx + c * ty
@@ -236,8 +269,44 @@ class DryRobot:
     def log(self, s):
         print('  · ' + s)
 
+    user_yaw = 0.0      # 사용자 X 축의 베이스 각도 (Builder 가 채움)
+    yaw_b = None        # 마지막 자세의 툴 x 방향 (베이스 각도) — 드라이런 손목 추적용
+
+    def tool_yaw_b(self, p, frame):
+        return wrap180(180.0 - p[5] + (self.user_yaw if frame == 'user' else 0.0))
+
     def move(self, p, frame, v, label=''):
         self.log(f"movel {frame:4} [{', '.join(f'{x:8.2f}' for x in p)}] v={v} {label}")
+        self.yaw_b = self.tool_yaw_b(p, frame)
+        self.last = (list(p), frame)
+
+    def cur_c_user(self):
+        return wrap180(180.0 - (self.yaw_b - self.user_yaw))
+
+    def need_turn(self, p, frame):
+        return self.yaw_b is not None and abs(wrap180(self.tool_yaw_b(p, frame) - self.yaw_b)) > WRIST_TURN_MIN
+
+    def rise(self, z_user, z_base, label=''):
+        """지금 XY·자세 그대로 수직으로 이동 높이까지 올라감 (이미 높으면 안 움직임)"""
+        p, frame = self.last
+        z = z_user if frame == 'user' else z_base
+        if p[2] < z - 0.5:
+            self.move([p[0], p[1], z, *p[3:6]], frame, V_SLOW, label)
+
+    def move_joint(self, p, frame, label=''):
+        self.log(f"movej → {frame:4} [{', '.join(f'{x:8.2f}' for x in p)}] {J_VEL:g}°/s (관절 이동) {label}")
+        self.yaw_b = self.tool_yaw_b(p, frame)
+        self.last = (list(p), frame)
+        return True, '드라이런'
+
+    def turn_wrist(self, p, frame, label=''):
+        """손목이 WRIST_TURN_MIN 넘게 바뀌면 제자리에서 조인트 6만 돌림. 돌린 각도(툴 C 기준) 반환, 안 돌리면 0"""
+        if not self.need_turn(p, frame):
+            return 0.0
+        d = wrap180(self.tool_yaw_b(p, frame) - self.yaw_b)
+        self.log(f"movej 조인트 6만 {-d:+.1f}° (제자리, {WRIST_VEL:g}°/s) {label}")
+        self.yaw_b = self.tool_yaw_b(p, frame)
+        return -d
 
     def grip(self):
         self.log('그리퍼 닫기')
@@ -279,7 +348,8 @@ class DsrRobot:
         self.node = rclpy.create_node('block_world_run', namespace=ROBOT_ID)
         setattr(DR_init, '__dsr__node', self.node)
         import DSR_ROBOT2 as D        # 노드 등록 후 import
-        from DR_common2 import posx
+        from DR_common2 import posx, posj
+        self.posj = posj
         from dsr_msgs2.srv import MoveStop
         self.D, self.posx, self.MoveStop = D, posx, MoveStop
         self.logger = self.node.get_logger()
@@ -304,15 +374,27 @@ class DsrRobot:
         D = self.D
         try:
             pb = list(p) if frame == 'base' else list(D.coord_transform(self.posx(*p), self.USER, D.DR_BASE))
+            pb = [float(v) for v in pb]
             sol = D.get_current_solution_space()
-            q = D.ikin(self.posx(*pb), int(sol) if isinstance(sol, int) and sol >= 0 else 2)
-            if q is None or q == -1:
-                return False, 'ikin 해 없음'
-            back = D.fkin(q)
-            if back is None or back == -1:
-                return None, 'fkin 응답 없음'
-            d = sum((float(back[i]) - float(pb[i])) ** 2 for i in range(3)) ** 0.5
-            return d < 2.0, f'ikin→fkin 차이 {d:.1f} mm, 관절 {[round(float(v), 1) for v in q]}'
+            sols = ([int(sol)] if isinstance(sol, int) and 0 <= sol <= 7 else []) + [k for k in range(8) if k != sol]
+            seen = []
+            for sp in sols:     # 지금 해 공간부터, 엉뚱한 해면 다른 해 공간도 (12/16)
+                q = D.ikin(self.posx(*pb), sp)
+                if _dsr_fail(q):
+                    continue
+                q = [float(v) for v in q]       # ikin 결과는 배열 → fkin 은 list/posj 만 받음 (틀리면 DR_Error 가 rclpy 를 꺼 버림)
+                if not _ikin_sane(q):
+                    seen.append(f'해 공간 {sp}: 관절 범위 밖')
+                    continue
+                back = D.fkin(q)
+                if _dsr_fail(back):
+                    continue
+                d = sum((float(back[i]) - pb[i]) ** 2 for i in range(3)) ** 0.5
+                if d < 2.0:
+                    return True, f'해 공간 {sp}, 관절 {[round(v, 1) for v in q]}'
+                seen.append(f'해 공간 {sp}: ikin→fkin 차이 {d:.1f} mm')
+            # 교시로 늘 가던 레인 자리도 ikin 이 엉뚱한 해를 줘서(12/16) '못 감'으로 단정하지 않음
+            return None, 'ikin 으로 확인 안 됨 (' + '; '.join(seen[:3]) + ')'
         except Exception as e:
             return None, f'{type(e).__name__}: {e}'
 
@@ -320,6 +402,96 @@ class DsrRobot:
         if label:   # 실물에서도 어느 동작에서 멈췄는지 알 수 있게
             self.log(f"→ {label} ({frame} z={p[2]:.2f})")
         self.D.movel(self.posx(*p), v=v, a=v, ref=self.ref(frame))
+
+    def _target_rot(self, p, frame):
+        D = self.D
+        pb = list(p) if frame == 'base' else list(D.coord_transform(self.posx(*p), self.USER, D.DR_BASE))
+        return pb, R.from_euler('ZYZ', pb[3:6], degrees=True)
+
+    def _rot_err(self, a, m_t):
+        return (R.from_euler('ZYZ', list(a)[3:6], degrees=True).inv() * m_t).magnitude() * 180.0 / math.pi
+
+    def cur_c_user(self):
+        """지금 툴의 사용자 좌표 C (자세를 (0, 180, C) 로 보고 툴 x 방향으로 구함 — a·c 가 바뀌어 나와도 맞음)"""
+        cur, _ = self.D.get_current_posx(ref=self.USER)
+        return wrap180(180.0 - tool_yaw(list(cur)[3:6]))
+
+    def need_turn(self, p, frame):
+        _, m_t = self._target_rot(p, frame)
+        cur, _ = self.D.get_current_posx(ref=self.D.DR_BASE)
+        return self._rot_err(cur, m_t) > WRIST_TURN_MIN
+
+    def rise(self, z_user, z_base, label=''):
+        cur, _ = self.D.get_current_posx(ref=self.USER)
+        if cur[2] < z_user - 0.5:
+            self.move([cur[0], cur[1], z_user, *cur[3:6]], 'user', V_SLOW, label)
+
+    def move_joint(self, p, frame, label=''):
+        """p 로 관절 이동(movej) (12/16): 멀리 뻗은 레인 자세에서 직선 이동하면 조인트 4·5 가 꺾여 부하 → 관절을 고르게 움직임.
+        ikin(지금 해 공간) 후 조인트 1·4·6 은 지금 값에 가장 가까운 같은 각도로. 이동 중 TCP 높이를 fkin 으로 미리 확인해서
+        출발·도착 중 낮은 쪽보다 J_DIP 넘게 내려가면 안 함. (했으면 True, 이유)"""
+        D = self.D
+        pb = [float(v) for v in (p if frame == 'base' else D.coord_transform(self.posx(*p), self.USER, D.DR_BASE))]
+        q0 = [float(v) for v in D.get_current_posj()]
+        sol = D.get_current_solution_space()
+        q = D.ikin(self.posx(*pb), int(sol) if isinstance(sol, int) and sol >= 0 else 2)
+        if _dsr_fail(q):
+            return False, 'ikin 해 없음'
+        q = [float(v) for v in q]
+        if not _ikin_sane(q):
+            return False, 'ikin 해가 관절 범위 밖'
+        for i in (0, 3, 5):
+            alts = [q[i] + k * 360.0 for k in (-1, 0, 1) if abs(q[i] + k * 360.0) <= J6_LIMIT]
+            if alts:
+                q[i] = min(alts, key=lambda a: abs(a - q0[i]))
+        back = D.fkin(q, ref=D.DR_BASE)
+        if _dsr_fail(back) or sum((float(back[k]) - pb[k]) ** 2 for k in range(3)) ** 0.5 > 2.0:
+            return False, 'ikin→fkin 위치 안 맞음'
+        cur, _ = D.get_current_posx(ref=D.DR_BASE)
+        z_lo = min(float(cur[2]), pb[2]) - J_DIP
+        for k in range(1, J_SAMPLES):
+            qs = [a + (b - a) * k / J_SAMPLES for a, b in zip(q0, q)]
+            f = D.fkin(qs, ref=D.DR_BASE)
+            if _dsr_fail(f):
+                return False, 'fkin 응답 없음'
+            if float(f[2]) < z_lo:
+                return False, f'이동 중 {z_lo - float(f[2]):.1f} mm 더 내려감'
+        dq = max(abs(b - a) for a, b in zip(q0, q))
+        self.log(f"→ 관절 이동 {label} (가장 많이 도는 관절 {dq:.0f}°, {J_VEL:g}°/s 가속 {J_ACC:g}°/s², 관절 {[round(v, 1) for v in q]})")
+        D.movej(q, vel=J_VEL, acc=J_ACC)
+        return True, ''
+
+    def turn_wrist(self, p, frame, label=''):
+        """손목이 WRIST_TURN_MIN 넘게 바뀌면 지금 자리에서 조인트 6만 천천히 돌림 (12/16).
+        돌릴 방향은 fkin 으로 목표 자세와 맞는지(5° 안) 확인하고, 그중 돌린 뒤 조인트 6 이 범위 가운데(0°)에 가까운 쪽
+        (12/16 실기: 끝 쪽으로 돌리면 뒤 이동에서 조인트 4·5 가 꺾여 부하). 돌린 각도 반환"""
+        D = self.D
+        pb, m_t = self._target_rot(p, frame)
+        cur, _ = D.get_current_posx(ref=D.DR_BASE)
+        ang = lambda a: self._rot_err(a, m_t)
+        if ang(cur) <= WRIST_TURN_MIN:
+            return 0.0
+        q = [float(v) for v in D.get_current_posj()]
+        best = None
+        d0 = wrap180(tool_yaw(pb[3:6]) - tool_yaw(list(cur)[3:6]))   # C 차이가 아니라 툴 x 방향 차이 (12/16)
+        for s0 in (d0, -d0):
+            for s in (s0, s0 - 360.0, s0 + 360.0):
+                if abs(q[5] + s) > J6_LIMIT:
+                    continue
+                q2 = q[:5] + [q[5] + s]
+                back = D.fkin([float(v) for v in q2], ref=D.DR_BASE)
+                if _dsr_fail(back):
+                    continue
+                err = ang(back)
+                key = (abs(q2[5]), abs(s))
+                if err < 5.0 and (best is None or key < best[1]):
+                    best = (err, key, q2, s)
+        if best is None:
+            self.log(f'손목 나눠 돌리기 못 찾음 → 직선 이동이 같이 돌림 {label}')
+            return 0.0
+        self.log(f'→ 조인트 6만 {best[3]:+.1f}° 돌리기 ({q[5]:.1f} → {best[2][5]:.1f}°, 제자리, 남는 자세 차이 {best[0]:.1f}°) {label}')
+        D.movej([float(v) for v in best[2]], vel=WRIST_VEL, acc=WRIST_ACC)
+        return best[3]
 
     def _io(self, ch):
         D = self.D
@@ -470,6 +642,8 @@ class DsrRobot:
 class Builder:
     def __init__(self, rb, cfg, step, dx=0.0, dy=0.0, roof_press=ROOF_GRIP_PRESS):
         self.rb, self.cfg, self.step = rb, cfg, step
+        tp = cfg['teach_points_base']
+        rb.user_yaw = math.degrees(math.atan2(tp['P1'][1] - tp['P3'][1], tp['P1'][0] - tp['P3'][0]))
         self.roof_press = roof_press                    # 지붕 잡은 채로 누르는 힘 (0 이면 안 함)
         self.dx, self.dy = dx, dy                       # 놓기 오프셋 (사용자 좌표계 mm)
         self.g = cfg['grasp_from_top_mm']
@@ -509,17 +683,46 @@ class Builder:
             self.rb.log(f'경로: {how}')
         return z, path
 
+    @staticmethod
+    def roof_joint(held, path):
+        """지붕 든 채 우회 경유점 없는 직선 경로(레인→판, 레인→방향 바꾸기 자리)는 관절 이동 (12/16 실기: 직선 이동이면 관절 부하)"""
+        return bool(held) and held.get('type') == 'slope' and len(path) == 1
+
+    def travel(self, p, frame, v, label, joint):
+        """이동 높이에서 목표 위로: joint 면 관절 이동(movej, 높이 미리 확인), 안 되면 직선 이동"""
+        if joint:
+            ok, why = self.rb.move_joint(p, frame, label)
+            if ok:
+                return
+            self.rb.log(f'관절 이동 안 함 ({why}) → 직선 이동')
+        self.rb.move(p, frame, v, label)
+
     def go_user(self, x, y, C, held=None, g=None, label='', v=None):
         """판 위 (x, y) 위로 장애물을 피해 이동. 이동 높이(사용자 z) 반환"""
         z, path = self.leg(x, y, held, g)
         c0 = self.C if self.C is not None else C
+        # 손목이 WRIST_TURN_MIN 넘게 바뀌면(지붕 높은 쪽 +180° 등) 손목은 그대로 둔 채 이동하고
+        # 도착한 자리 위 공중(이동 높이)에서 조인트 6만 돌림 (12/16: 멀리 뻗은 레인 자세에서 돌리면 관절 부하)
+        big = self.rb.need_turn([0, 0, 0, 0, 180, C], 'user')
+        if big:
+            c0 = round(self.rb.cur_c_user(), 3)
+            self.rb.rise(z, self.O_z + z, '이동 높이로 수직 상승 (손목은 그대로)')
         for i, (wx, wy) in enumerate(path[:-1], 1):
             p = [wx, wy, z, 0, 180, c0]
             self.check_reach(p, 'user', f'우회 경유점 {i}')
             self.rb.move(p, 'user', v or V_FAST, f'우회 경유점 {i}')
         p = [x, y, z, 0, 180, C]
-        self.check_reach(p, 'user', label or '이동')
-        self.rb.move(p, 'user', v or V_FAST, label)
+        joint = self.roof_joint(held, path)
+        if big:
+            pc = [x, y, z, 0, 180, c0]
+            self.check_reach(pc, 'user', label or '이동')
+            self.travel(pc, 'user', v or V_FAST, (label + ' (손목 그대로)').strip(), joint)
+            if not self.rb.turn_wrist(p, 'user', '(놓을 자리 위 공중에서 손목 맞추기)'):
+                self.check_reach(p, 'user', label or '이동')
+                self.rb.move(p, 'user', V_SLOW, '손목 맞추기 (제자리 직선 이동)')
+        else:
+            self.check_reach(p, 'user', label or '이동')
+            self.travel(p, 'user', v or V_FAST, label, joint)
         self.pos, self.C = (x, y), C
         return z
 
@@ -528,6 +731,10 @@ class Builder:
         u = path_plan.base_to_user(self.cfg, bx, by)
         z, path = self.leg(*u, held, g)
         c0 = self.C if self.C is not None else 0.0
+        if self.rb.need_turn([0, 0, 0, *abc], 'base'):
+            self.rb.rise(z, self.O_z + z, '손목 돌리기 전 이동 높이로 수직 상승')
+        if self.rb.turn_wrist([0, 0, 0, *abc], 'base', '(이동 전 손목 맞추기)'):
+            c0 = round(wrap180(abc[2] + self.rb.user_yaw), 3)   # 베이스 C → 사용자 C
         for i, (wx, wy) in enumerate(path[:-1], 1):
             p = [wx, wy, z, 0, 180, c0]
             self.check_reach(p, 'user', f'우회 경유점 {i}')
@@ -535,7 +742,7 @@ class Builder:
         zb = max(z_min_b, self.O_z + z)
         p = [bx, by, zb, *abc]
         self.check_reach(p, 'base', label or '이동')
-        self.rb.move(p, 'base', V_FAST, label)
+        self.travel(p, 'base', V_FAST, label, self.roof_joint(held, path))
         self.pos, self.C = u, None
         return zb
 
@@ -600,12 +807,16 @@ class Builder:
                f"{rest:+.2f} mm" + (' (블록이 손가락에서 이웃 쪽으로 치우쳐 잡혔을 가능성)' if hit and rest > 0.5 else ''))
         return x, y
 
-    def hold_press(self, t, z_full, label=''):
+    def hold_press(self, t, z_full, label='', amp=None):
         """12/16 놓기 전에 잡은 채로 아래로 눌러 끼움 (손을 놓는 순간 걸친 블록·지붕이 넘어지는 문제).
         z_full = 끝까지 끼웠을 때 TCP 높이. 그 + HOLD_TOL 안에 들어오면 멈춤. 반환: 끼웠으면 True"""
         rb = self.rb
         for f in HOLD_PRESS_STEPS:
-            z = rb.force_down('user', f, f * 0.75, PRESS_HOLD, label=f'{label}잡은 채로 끼우기 {f:g} N')
+            if amp is not None:     # 12/16 누르면서 앞뒤·양옆 살짝 흔들기 (판 X·Y)
+                rb.wiggle_place(z_full + HOLD_TOL, push=f, amp=amp, ref='user')
+                z = rb.cur_z('user')
+            else:
+                z = rb.force_down('user', f, f * 0.75, PRESS_HOLD, label=f'{label}잡은 채로 끼우기 {f:g} N')
             if z is None:
                 return None
             rb.log(f'{label}잡은 채로 끼우기 {f:g} N: z={z:.2f} (끝까지 끼우면 {z_full:.2f}, 차이 {z - z_full:+.2f})')
@@ -652,19 +863,44 @@ class Builder:
     # ---------- 판 높이 측정 ----------
     def calibrate(self, t):
         rb = self.rb
-        x, y = t['press'][0][:2] if t['press'] else t['place'][:2]
-        x, y = x + self.dx, y + self.dy
+        # 12/16: 누를 칸 좌표에는 레인 놓기 보정(손 안 블록 치우침)이 더해져 있음 → 빈 손가락 터치는 빼고 돌기 가운데를 짚음
+        # (2x2 빨강 레인 보정 +2.0, +3.0 만큼 돌기 가장자리를 짚어 판을 2.3 mm 낮게 잰 적 있음)
+        ldx, ldy = t.get('lane_d', (0.0, 0.0))
+        cells = [(q[0] - ldx + self.dx, q[1] - ldy + self.dy) for q in t['press']] or \
+                [(t['place'][0] - ldx + self.dx, t['place'][1] - ldy + self.dy)]
+        x, y = cells[0]
         C = t['place'][5]
         base = float(t.get('base_mm', 0.0))   # 2층 이상이면 아래 블록 돌기를 터치 (12/15 --start 5 충돌 위험)
-        rb.log(f'판 높이 측정: 첫 블록 자리 돌기 (사용자 {x:.2f}, {y:.2f})' +
+        rb.log(f'판 높이 측정: 첫 블록 자리 돌기 가운데 (사용자 {x:.2f}, {y:.2f}, 레인 보정 뺌)' +
                (f' — 아래 블록 돌기 (판 + {base:g} mm) 터치' if base else ''))
         self.pause('판 높이 측정 (닫은 손가락으로 판 돌기를 살짝 터치)')
         rb.grip()
-        zu = self.go_user(x, y, C, label='판 위')
         exp = self.cfg['plate_top_z'] + base + STUD_H + self.tip
-        rb.move([x, y, exp + 15.0, 0, 180, C], 'user', V_SLOW, '터치 시작')
-        z = rb.force_down('user', TOUCH_PUSH, TOUCH_TH, label='판 돌기', min_travel=MIN_TRAVEL)
-        rb.move([x, y, zu, 0, 180, C], 'user', V_SLOW)
+
+        def touch(px, py, lab):
+            zu = self.go_user(px, py, C, label=lab)
+            rb.move([px, py, exp + 15.0, 0, 180, C], 'user', V_SLOW, '터치 시작')
+            zt = rb.force_down('user', TOUCH_PUSH, TOUCH_TH, label='판 돌기', min_travel=MIN_TRAVEL)
+            rb.move([px, py, zu, 0, 180, C], 'user', V_SLOW)
+            return zt
+
+        z = touch(x, y, '판 위')
+        if z is not None and abs(z - base - STUD_H - self.tip - self.cfg['plate_top_z']) > RETOUCH_TOL:
+            # 돌기 사이·가장자리를 짚으면 낮게 나옴 → 다른 돌기(같은 블록의 다른 누를 칸, 1층이면 옆 돌기)를 한 번 더, 높은 값
+            if len(cells) > 1:
+                x2, y2 = cells[1]
+            elif not base:
+                x2, y2 = x + self.cfg['pitch_mm'], y
+            else:
+                x2 = None
+            if x2 is None:
+                rb.log(f'⚠ 판 높이가 설정과 {RETOUCH_TOL:g} mm 넘게 다름 — 다시 짚을 다른 돌기 없음, 그대로 씀')
+            else:
+                rb.log(f'판 높이가 설정과 {RETOUCH_TOL:g} mm 넘게 다름 (z={z:.2f}) → 다른 돌기 (사용자 {x2:.2f}, {y2:.2f}) 한 번 더')
+                z2 = touch(x2, y2, '판 위 (다시 짚기)')
+                if z2 is not None:
+                    rb.log(f'다시 짚기 z={z2:.2f} (처음 {z:.2f}) → 높은 쪽 {max(z, z2):.2f} 씀')
+                    z = max(z, z2)
         if z is not None:
             self.contact0 = z - base                      # 판 돌기 높이로 환산
             est = self.contact0 - STUD_H - self.tip
@@ -737,6 +973,12 @@ class Builder:
         tx, ty = t['place'][0] + self.dx, t['place'][1] + self.dy
         rb.move([s[0], s[1], max(safe_b, self.lift_for(s[0], s[1], t, self.g, tx, ty)), *a1], 'base', V_SLOW)
 
+    def plate_shift(self):
+        """잰 판 윗면 − 설정 판 윗면. 간섭 검사(놓인 블록 = 설계·설정 높이)와 같은 기준으로 비교하려고 TCP 높이에서 뺌 (12/16)"""
+        if self.contact0 is None:
+            return 0.0
+        return (self.contact0 - STUD_H - self.tip) - self.cfg['plate_top_z']
+
     # ---------- 판에 놓기 + 끼우기 ----------
     def place(self, t, C, g_meas=None):
         rb = self.rb
@@ -751,18 +993,29 @@ class Builder:
         Z = Z_new
         X, Y = X + self.dx, Y + self.dy
         sx, sy, amp, msg = self.side_shift(t, SLIDE_SHIFT / SIDE_SHIFT)
+        # 12/16 받침이 약한 블록(일부만 받쳐짐 · 지붕 위): 크게 흔들거나 돌리면 허공·경사 쪽으로 굴러 떨어짐
+        sup = t.get('support')
+        full = sup is None or sup[0] >= sup[1]
+        weak = t['type'] != 'slope' and (not full or t.get('on_roof'))
+        if weak:
+            amp = WEAK_AMP if amp is None else [WEAK_AMP[0] if amp[0] else 0.0, WEAK_AMP[1] if amp[1] else 0.0,
+                                                0.0, 0.0, 0.0, 0.0]
+            rb.log(f"받침 약한 블록 ({'받침 ' + str(sup[0]) + '/' + str(sup[1]) + '칸' if not full else '지붕 위'}) "
+                   f"→ 판 X ±{amp[0]:g} Y ±{amp[1]:g} mm, 회전 없이 흔들며 놓고 잡은 채로 끼움")
         # 12/16 끝까지 끼운 자리(X, Y, Z) + 비켜 내려가는 자리(돌기 바로 위 Zs 까지만 내려감) 둘 다 검사
-        hits = self.scene.descent_hits(t, X, Y, Z, t.get('grip', 'y'))
+        # 판을 설정보다 낮게(높게) 쟀으면 놓인 블록도 같이 낮게(높게) 있음 → 같은 기준으로 검사 (12/16)
+        Zc = Z - self.plate_shift()
+        hits = self.scene.descent_hits(t, X, Y, Zc, t.get('grip', 'y'))
         if msg:
             hits += [h + ' (비켜 내려가는 자리)' for h in
-                     self.scene.descent_hits(t, X + sx, Y + sy, Z + STUD_H + SLIDE_LIFT, t.get('grip', 'y'))]
+                     self.scene.descent_hits(t, X + sx, Y + sy, Zc + STUD_H + SLIDE_LIFT, t.get('grip', 'y'))]
         if hits:
             raise Abort(f"순서 {t['order']}: 내려가면 그리퍼가 닿음 — {'; '.join(hits)} (블록은 잡혀 있음)")
         if not msg:
             su = self.go_user(X, Y, C, held=t, g=g, label='놓을 자리 위')
             rb.move([X, Y, approach, 0, 180, C], 'user', V_SLOW, '접근')
             rb.move([X, Y, Z + PLACE_START, 0, 180, C], 'user', V_SLOW, '흔들기 시작')
-            if not rb.wiggle_place(Z + ENGAGE_MARGIN):
+            if not (rb.wiggle_place(Z + ENGAGE_MARGIN, amp=amp, ref='user') if weak else rb.wiggle_place(Z + ENGAGE_MARGIN)):
                 rb.log(f'⚠ 흔들기 중 목표 높이 도달 못 함 (z={rb.cur_z("user")}) → 누르기로 확인')
         else:
             # 옆 블록이 있으면: 반대로 비켜 돌기 바로 위까지 내려가 → 이웃 쪽으로 밀어 자리 잡기 → 흔들며 내려감
@@ -784,12 +1037,11 @@ class Builder:
                     rb.move([X, Y, approach, 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
                     raise Abort(f"순서 {t['order']}: 밀어 넣은 뒤에도 못 내려감 (z={zc}, 목표 ≤ {Z + ENGAGE_MARGIN:.2f}) "
                                 f"→ 블록은 그리퍼에 잡혀 있음. 손으로 빼고 --start {t['order']}")
-        sup = t.get('support')
-        full = sup is None or sup[0] >= sup[1]
         if sup and not full:
             rb.log(f"밑이 비어 있는 블록: 받침 {sup[0]}/{sup[1]}칸 → 놓기 전에 잡은 채로 끼우고, 받쳐진 칸만 누름" +
                    (f" ({t['press_note']})" if t.get('press_note') else ''))
-            self.hold_press(t, Z)
+        if weak:
+            self.hold_press(t, Z, amp=amp)      # 누르면서 앞뒤·양옆 살짝 흔들어 끝까지 끼운 뒤 놓음
         if t['type'] == 'slope' and self.roof_press > 0 and full:
             # 지붕은 돌기 쪽 한 줄만 누를 수 있어서, 놓기 전에 잡은 채로 블록 가운데를 눌러 4칸을 고르게 끼움
             z0 = rb.cur_z('user')

@@ -41,12 +41,19 @@ SUPPORT_TOL = 1.0   # 아래 블록 윗면과 이 블록 바닥 높이 차가 �
 
 def support_cells(b, tops):
     """설계도로 계산한 받침 칸: 바로 아래 블록 윗면(지붕은 높은 쪽 돌기 줄만)이 이 블록 바닥과 맞닿는 칸.
-    tops = {칸: [먼저 놓인 블록 윗면 높이(판 기준 mm), ...]}. 1층(base 0)은 판이 받쳐서 모든 칸."""
+    tops = {칸: [(먼저 놓인 블록 윗면 높이(판 기준 mm), 지붕인지), ...]}. 1층(base 0)은 판이 받쳐서 모든 칸."""
     base = float(b['base_mm'])
     cells = footprint(b)
     if base < SUPPORT_TOL:
         return cells
-    return [c for c in cells if any(abs(z - base) <= SUPPORT_TOL for z in tops.get(c, []))]
+    return [c for c in cells if any(abs(z - base) <= SUPPORT_TOL for z, _ in tops.get(c, []))]
+
+
+def on_roof(b, tops):
+    """받침 칸 중 하나라도 지붕(돌기 한 줄)이 받치면 True — 받침이 약한 블록"""
+    base = float(b['base_mm'])
+    return base >= SUPPORT_TOL and any(abs(z - base) <= SUPPORT_TOL and r
+                                       for c in footprint(b) for z, r in tops.get(c, []))
 
 
 class Frame:
@@ -112,6 +119,7 @@ def convert(data, cfg):
         studs = set(stud_cells(b)) if roof else None
         # 12/16 누를 칸 = 설계도로 계산한 받침 칸 (밑이 비어 있는 칸은 누르지 않음). 지붕은 그중 평평한 돌기 줄만
         sup = support_cells(b, tops)
+        roof_under = on_roof(b, tops)
         press_cells = [c for c in sup if not roof or c in studs]
         game_press = [tuple(c) for c in b['press'] if not roof or tuple(c) in studs]
         note = None
@@ -122,7 +130,7 @@ def convert(data, cfg):
             press_cells = game_press
         for c in footprint(b):
             if not roof or c in studs:           # 지붕 경사 쪽은 받침이 아님
-                tops.setdefault(c, []).append(base + h)
+                tops.setdefault(c, []).append((base + h, roof))
         press = [[*fr.xy(i + 0.5, j + 0.5), round(top, 2)] for i, j in press_cells]
         key = f"{b['type']}/{b['color']}"
         lane = cfg['lanes'].get(key)
@@ -141,6 +149,7 @@ def convert(data, cfg):
             'grip': b['grip'],
             'press': press,
             'support': [len(sup), len(footprint(b))],   # 받침 칸 / 전체 칸
+            'on_roof': roof_under,                       # 지붕 위에 올라감 (받침이 돌기 한 줄씩)
         }
         if note:
             t['press_note'] = note

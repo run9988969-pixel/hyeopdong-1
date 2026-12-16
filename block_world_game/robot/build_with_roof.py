@@ -9,7 +9,9 @@ build_run.py 와 같은 순서로 쌓되, 지붕(slope)만 test_roof_regrasp.py 
   - 게임 grip 이 옆면(삼각형 면) 축이면: 레인에서 잡은 그대로 놓음 (정상)
     rotation 0·180 → 옆면 축 x,  rotation 90·270 → 옆면 축 y
   - 앞뒤(뒷면·경사면) 축이면: 방향 바꾸기 자리에서 손목 --rot 돌려 앞뒤를 --depth 로 다시 잡고 놓음
-  높은 쪽이 게임과 같은 방향(±180°)인지는 아직 코드가 구분하지 않음 → 실기에서 확인.
+  높은 쪽 방향(12/16): 레인에서 잡은 그대로면 높은 쪽 방향이 손목 C 로 정해짐 → 설계도와 반대면 놓을 때 손목 +180°.
+    기준(가정, 12/16 실기): y축 잡기 C −59.7 이면 높은 쪽 = 사용자 +X (게임 +x, rotation 90).
+    → y축: 90° 그대로, 270° 는 +180° / x축(C 30.3): 0° 그대로, 180° 는 +180°. 앞뒤 다시 잡기도 같은 방향을 유지함.
 
 예)  python3 robot/build_with_roof.py examples/mixed-roof-7.json --dry
      python3 robot/build_with_roof.py examples/mixed-roof-7.json --start 6     # 6번(지붕)부터
@@ -23,6 +25,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_run import apply_place_map, apply_lane_off, path_check, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate, wrap180  # noqa: E402
 from test_roof_regrasp import (regrasp_90, place_on_studs, SEAT_PUSH, MIN_TIP_ABOVE_BOTTOM,  # noqa: E402
                                FLAT_PRESS, FLAT_STEPS)
+
+
+# 12/16 지붕 높은 쪽 기준 (가정: 노랑 mixed-roof-7·파랑 special-1 실기). 세 레인 모두 같은 방향으로 놓였다고 봄
+ROOF_REF_C = -59.7          # 이 손목 C(사용자 좌표계)로 레인에서 잡은 그대로 놓으면
+ROOF_REF_HIGH = 0.0         # 높은 쪽이 사용자 +X (각도, 사용자 좌표계)
+SIDE_DEG = {'+X': 0.0, '+Y': 90.0, '-X': 180.0, '-Y': -90.0}
+
+
+def roof_high_deg(C):
+    """레인에서 잡은 방향을 유지한 채 손목 C 로 놓을 때 높은 쪽 방향 (사용자 좌표계 각도).
+    툴 x 방향 = 180 − C 라서 C 가 늘면 블록은 반대로 돎"""
+    return wrap180(ROOF_REF_HIGH - (C - ROOF_REF_C))
+
+
+def roof_wrist(t, C):
+    """설계도 높은 쪽(roof_high_side)과 반대면 손목 +180°. 반환 (C, 뒤집었는지)"""
+    want = SIDE_DEG.get(t.get('roof_high_side'))
+    if want is None or abs(wrap180(want - roof_high_deg(C))) <= 90.0:
+        return C, False
+    return round(wrap180(C + 180.0), 3), True
 
 
 def roof_side_axis(block):
@@ -71,6 +93,13 @@ def main():
     def roof_mode(t):
         return '정상' if blocks[t['order']]['grip'] == roof_side_axis(blocks[t['order']]) else '앞뒤 다시 잡기'
 
+    flipped = set()
+    for t in tasks:     # 12/16 레인 보정·누르기·간섭 검사가 바뀐 손목 기준이 되도록 먼저 정함 (앞뒤 다시 잡기는 실행 때)
+        if t['type'] == 'slope' and roof_mode(t) == '정상':
+            t['place'][5], f = roof_wrist(t, t['place'][5])
+            if f:
+                flipped.add(t['order'])
+
     if not a.no_lane_off:
         apply_lane_off(tasks, cfg, skip={t['order'] for t in tasks if t['type'] == 'slope' and roof_mode(t) != '정상'})
 
@@ -84,6 +113,11 @@ def main():
         extra = ''
         if t['type'] == 'slope':
             extra = f" 회전 {b['rotation']}° 높은 쪽 {t.get('roof_high_side')} · 지붕 {roof_mode(t)}"
+            if roof_mode(t) == '정상':
+                extra += f" · 손목 C {t['place'][5]:.1f}" + (' (높은 쪽 맞추려고 +180°)' if t['order'] in flipped else '')
+            else:
+                c_rg, f = roof_wrist(t, wrap180(cfg['grip_c_deg'][roof_side_axis(b)] - a.rot))
+                extra += f" · 다시 잡은 뒤 손목 C {c_rg:.1f}" + (' (높은 쪽 맞추려고 +180°)' if f else '')
         print(f"  {t['order']:>3} {t['type']:5} {t['color']:6} 레인 {t['lane']}  {b['layer']}층  "
               f"놓기 ({t['place'][0]:.2f}, {t['place'][1]:.2f}, {t['place'][2]:.2f}) grip {b['grip']}{extra}")
     if any(t['type'] == 'slope' for t in run):
@@ -115,11 +149,16 @@ def main():
             else:
                 if roof_mode(t) == '정상':
                     g, C = (g_meas if g_meas is not None else bd.g), t['place'][5]
+                    if t['order'] in flipped:
+                        rb.log(f"지붕 높은 쪽 {t.get('roof_high_side')} 맞추려고 손목 +180° → C {C:.1f}")
                 else:
                     # 게임 grip 이 앞뒤 축 → 옆면으로 잡아 온 것을 손목 rot 돌려 다시 잡음.
                     # 툴 C = 옆면 축 C − rot (test_roof_regrasp 와 같은 관계, 높은 쪽 방향 유지)
                     g = regrasp_90(bd, t, a.rot, a.depth, nop)
                     C = wrap180(cfg['grip_c_deg'][roof_side_axis(blocks[t['order']])] - a.rot)
+                    C, f = roof_wrist(t, C)     # 12/16 높은 쪽이 설계도와 반대면 손목 +180°
+                    if f:
+                        rb.log(f"지붕 높은 쪽 {t.get('roof_high_side')} 맞추려고 손목 +180° → C {C:.1f}")
                 place_on_studs(bd, t, C, g, a.gap, a.mid_depth, a.seat, nop)
                 bd.mark_placed(t)
             done.append(t['order'])

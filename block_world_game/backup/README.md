@@ -36,3 +36,33 @@
 | convert_to_robot/build_run/test_roof_regrasp/build_with_roof/test_roof_three.pre_support.py, README.pre_support.md | 받침 칸 계산(설계도에서 아래 블록이 받치는 칸만 누르기)·가운데 누르기를 누를 칸 가운데로·지붕 ①③ 잡은 채로 누르기 빼기 전 |
 | robot_config.pre_y32x1.json | 3×2 노랑 레인 놓기 보정 X +1 mm (1.04 → 2.04) 전 |
 | build_run.pre_hold.py, test_roof_regrasp.pre_hold.py | 걸친 블록·지붕을 놓기 전에 잡은 채로 누르기(25→30→35 N, 끝까지 끼운 높이 1 mm 안) 넣기 전 |
+| convert_to_robot.pre_weak.py, build_run.pre_weak.py | 받침 약한 블록(걸침·지붕 위)을 ±0.5 mm 회전 없이 흔들며 놓고, 잡은 채로 끼울 때도 흔들기 전 |
+| build_with_roof.pre_highside.py, README.pre_highside.md | 지붕 높은 쪽 방향 판단(필요하면 손목 +180°) 넣기 전 |
+| test_roof_regrasp.pre_roofweak.py | 받침 약한 지붕도 ±0.5 mm 회전 없이 흔들며 꽂고 잡은 채로 끼울 때도 흔들기 전 |
+| robot_config.pre_bluey2.json | 파랑 지붕 레인 놓기 보정: 6번(손목 +180°) 지붕이 로봇 +Y 2 mm 더 가도록 Y 2.97 → 0.97 전 |
+| build_run.pre_wrist.py | 손목이 크게 바뀌는 이동을 제자리 조인트 6 회전 + 자세 고정 직선 이동으로 나누기 전 |
+| README.pre_wrist.md | 손목 나눠 돌리기 설명 넣기 전 |
+| robot_config.pre_bluexy1.json | 파랑 지붕 레인 놓기 보정: 6번(손목 +180°)이 로봇 +X 1, +Y 1 mm 더 가도록 user_at_c (5.04, 0.97) → (4.04, −0.03) 전 |
+| build_run.pre_flipoff.py | 레인 보정에 손목 +180° 전용 값(flip) 읽기 넣기 전 |
+| robot_config.pre_flipoff.json | 파랑 지붕 보정을 손목 그대로 / +180° 두 값으로 나누기 전 (하나를 돌려 쓰던 (4.04, −0.03)) |
+| README.pre_flipoff.md | 손목 방향별 레인 보정 설명 넣기 전 |
+| build_run.pre_fkinfix.py | fkin/ikin 결과(배열)를 -1 과 비교하다 ValueError 나던 것 고치기 전 |
+| build_run.pre_fkintype.py | fkin 에 ikin 결과(배열)를 그대로 넣어 DR_Error → rclpy 종료되던 것 고치기 전 |
+| build_run.pre_movej.py | 조인트 6 방향을 범위 가운데 쪽으로 고르기 + 손목 크게 도는 레인→판 이동을 관절 이동(movej)으로 바꾸기 전 |
+| robot_config.pre_flipy2.json | 파랑 지붕 flip(6번) 보정 Y +0.03 → +2.03 전 |
+| README.pre_movej.md | 관절 이동 설명 넣기 전 |
+| build_run.pre_slowj.py | 손목 돌리기·관절 이동 속도/가속 30/30 → 20/10 낮추기 전 |
+| README.pre_slowj.md | 위 설명 바꾸기 전 |
+| build_run.pre_yawfix.py | 손목 돌릴 각도를 C 값 차이로 구해 못 찾던 것 + ikin 엉뚱한 해(관절 1000°대)로 도달 확인이 멈추던 것 고치기 전 |
+| robot_config.pre_redflip.json | 빨강 지붕 flip(손목 +180°) 보정 넣기 전: 6번 로봇 +X 1, +Y 5 |
+| build_run.pre_turnabove.py | 손목 큰 회전을 출발점(레인 위)에서 하고 관절 이동으로 가던 것 → 놓을 자리 위 공중에서 돌리기로 바꾸기 전 |
+| README.pre_turnabove.md | 위 설명 바꾸기 전 |
+| robot_config.pre_yellowflip.json | 노랑 지붕 flip(손목 +180°) 보정 넣기 전: 6번 로봇 +X 1, +Y 5 |
+| build_run.pre_roofmovej.py | 지붕 든 채 레인→판 이동을 관절 이동(movej)으로 바꾸기 전 |
+| README.pre_roofmovej.md | 위 설명 넣기 전 |
+| build_run.pre_touchfix.py | 판 높이 터치에 레인 보정이 섞여 돌기 가장자리를 짚던 것 + 간섭 검사 높이 기준 맞추기 전 |
+| README.pre_touchfix.md | 위 설명 넣기 전 |
+| test_roof_regrasp.pre_touchfix.py | 지붕 간섭 검사 높이를 설계 기준으로 맞추기 전 |
+| robot_config.pre_r32x1.json | 3x2 빨강 레인 보정 로봇 +X 1 mm 전 (5번 실기) |
+| robot_config.pre_b32x1.json | 3x2 파랑 레인 보정 로봇 +X 1 mm 전 (5번 실기) |
+| robot_config.pre_b32x2.json | 3x2 파랑 레인 보정 로봇 +X 2 mm 더 하기 전 (5번 실기, 3.06 → 5.06) |
