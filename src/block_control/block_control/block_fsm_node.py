@@ -756,6 +756,10 @@ def main(args: Optional[List[str]] = None) -> None:
     parser.add_argument('--db-path', default=None, help='SQLite WAL DB file path')
     parser.add_argument('--station-config', default=None, help='station.yaml path')
     parser.add_argument(
+        '--discard-retries', type=int, default=1,
+        help='끼움 실패(VERIFY_FAIL) 때 블록을 버리고 새 블록으로 다시 할 횟수 (기본 1, 0 = 끔: 바로 PAUSED_VERIFY)',
+    )
+    parser.add_argument(
         '--auto-activate',
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -767,6 +771,7 @@ def main(args: Optional[List[str]] = None) -> None:
     node = BlockFsmLifecycleNode(
         db_path=parsed.db_path,
         station_config=parsed.station_config,
+        discard_retries=parsed.discard_retries,
     )
     executor = MultiThreadedExecutor(num_threads=6)
     executor.add_node(node)

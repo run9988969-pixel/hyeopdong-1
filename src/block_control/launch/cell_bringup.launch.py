@@ -122,6 +122,12 @@ def generate_launch_description() -> LaunchDescription:
         description='HMI_MANUAL idle timeout in seconds after disconnect (0 = unlimited, explicit release/admin preempt only)',
     )
 
+    discard_retries_arg = DeclareLaunchArgument(
+        'discard_retries',
+        default_value='1',
+        description='Press-fail recovery: discard the block and retry with a new one this many times (0 = off, pause in PAUSED_VERIFY)',
+    )
+
     enforce_localhost = SetEnvironmentVariable(
         'ROS_AUTOMATIC_DISCOVERY_RANGE',
         'LOCALHOST',
@@ -139,7 +145,7 @@ def generate_launch_description() -> LaunchDescription:
         executable='block_fsm_node',
         name='block_fsm_node',
         output='screen',
-        arguments=['--no-auto-activate'],
+        arguments=['--no-auto-activate', '--discard-retries', LaunchConfiguration('discard_retries')],
     )
 
     cell_lifecycle_manager = Node(
@@ -175,6 +181,7 @@ def generate_launch_description() -> LaunchDescription:
         admin_pin_arg,
         dev_pin_arg,
         control_timeout_arg,
+        discard_retries_arg,
         enforce_localhost,
         OpaqueFunction(function=_build_arbiter_node),
         station_tf_node,
