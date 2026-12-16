@@ -12,6 +12,7 @@ hyeopdong-1/
 │   ├── robot_gateway/          # 범용 쓰기·안전 관문 (상태 변이·API 정리: src/robot_gateway/README.md)
 │   └── m0609_monitor/          # 작업자용 3D/웹 HMI (:8609 — 모니터링, 수동 제어·복구, 좌표 티칭, PIN 제어권)
 ├── block_world_game/           # 블록 월드 3D 설계 게임 (웹, COLCON_IGNORE)
+├── hardware/                   # 3D 프린팅 부품 (경사 브릭 누름 지그: 도면·STL·생성 스크립트)
 ├── docs/                       # 설계·관계도·인터페이스·테스트 문서 (목차: docs/README.md)
 │   ├── README.md               # 관점별 전체 문서 목차
 │   ├── architecture.md         # 시스템 5계층 아키텍처 (To-Be v2.0)
