@@ -94,6 +94,91 @@ def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any
     return out
 
 
+def _extract_board_points(station: Dict[str, Any]) -> Dict[str, List[float]]:
+    """station.yaml v2(points: list) 및 legacy(points: dict / board.points)에서 기준점을 추출한다."""
+    out: Dict[str, List[float]] = {}
+    board = station.get('board')
+    if isinstance(board, dict) and isinstance(board.get('points'), dict):
+        for k, v in board['points'].items():
+            if isinstance(v, (list, tuple)) and len(v) >= 3:
+                out[str(k)] = list(v)
+
+    pts = station.get('points')
+    if isinstance(pts, dict):
+        for k, v in pts.items():
+            if isinstance(v, (list, tuple)) and len(v) >= 3:
+                out[str(k)] = list(v)
+    elif isinstance(pts, list):
+        for item in pts:
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get('id') or '').strip()
+            grp = str(item.get('group') or '').strip()
+            pose = item.get('pose')
+            if (grp == 'board_ref' or pid in ('p00', 'p_x', 'p_y', 'p_xy')) and isinstance(pose, (list, tuple)) and len(pose) >= 3:
+                out[pid] = list(pose)
+    return out
+
+
+def _extract_lanes_map(station: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """station.yaml v2(points: list[feeder] / lanes: list) 및 legacy(lanes: dict)를 {type/color: dict}로 정규화한다."""
+    out: Dict[str, Dict[str, Any]] = {}
+    lanes = station.get('lanes')
+    if isinstance(lanes, dict):
+        for k, v in lanes.items():
+            if isinstance(v, dict):
+                out[str(k)] = copy.deepcopy(v)
+    elif isinstance(lanes, list):
+        for item in lanes:
+            if not isinstance(item, dict):
+                continue
+            btype = str(item.get('block_type') or '').strip()
+            color = str(item.get('color') or '').strip()
+            if not btype or not color:
+                continue
+            key = f'{btype}/{color}'
+            entry = copy.deepcopy(item)
+            pose = item.get('pick') or item.get('pose')
+            if isinstance(pose, (list, tuple)) and len(pose) >= 6:
+                entry['pick'] = list(pose)
+            out[key] = entry
+
+    pts = station.get('points')
+    if isinstance(pts, list):
+        for item in pts:
+            if not isinstance(item, dict) or item.get('group') != 'feeder':
+                continue
+            meta = item.get('meta') if isinstance(item.get('meta'), dict) else {}
+            btype = str(meta.get('block_type') or '').strip()
+            color = str(meta.get('color') or '').strip()
+            if not btype or not color:
+                continue
+            key = f'{btype}/{color}'
+            entry = copy.deepcopy(out.get(key) or {})
+            entry.update(meta)
+            pose = item.get('pose')
+            if isinstance(pose, (list, tuple)) and len(pose) >= 6:
+                entry['pick'] = list(pose)
+            out[key] = entry
+    return out
+
+
+def _extract_regrasp_pose(station: Dict[str, Any]) -> Optional[List[float]]:
+    """points(group=regrasp) 또는 regrasp_station.pose에서 재파지 좌표를 추출한다."""
+    pts = station.get('points')
+    if isinstance(pts, list):
+        for item in pts:
+            if not isinstance(item, dict) or item.get('group') != 'regrasp':
+                continue
+            pose = item.get('pose')
+            if isinstance(pose, (list, tuple)) and len(pose) >= 6:
+                return normalize_zyz_pose(pose)
+    rs = station.get('regrasp_station') or {}
+    if isinstance(rs, dict) and isinstance(rs.get('pose'), (list, tuple)) and len(rs['pose']) >= 6:
+        return normalize_zyz_pose(rs['pose'])
+    return None
+
+
 class StationLoader:
     """station.yaml + robot_config.json + assembly_rules.json 자동 리로드 로더."""
 
@@ -193,10 +278,18 @@ class StationLoader:
             }
 
             merged = _deep_merge(base_station, st_yaml)
+            # v2 list 포맷의 lanes/points를 base_station의 dict lanes와 병합해 일관된 dict 뷰 유지
+            merged_lanes = _extract_lanes_map(base_station)
+            for k, v in _extract_lanes_map(st_yaml).items():
+                if k in merged_lanes and isinstance(merged_lanes[k], dict):
+                    merged_lanes[k] = _deep_merge(merged_lanes[k], v)
+                else:
+                    merged_lanes[k] = v
+            merged['lanes'] = merged_lanes
 
-            # station.yaml v2 points 포맷 지원 (points: {p00, p_x, p_y} 또는 board_frame: {p00, p_x, p_y})
+            # station.yaml v2(points: list) 및 legacy(points: dict / board_frame: dict) 포맷 모두 지원
             bf = merged.get('board_frame') or {}
-            pts = merged.get('points') or {}
+            pts = _extract_board_points(merged)
             p00 = pts.get('p00') or bf.get('p00') or tp.get('P3', [301.78, -179.51, 45.08])
             p_x = pts.get('p_x') or bf.get('p_x') or tp.get('P1', [652.73, -177.46, 46.81])
             p_y = pts.get('p_y') or bf.get('p_y') or tp.get('P4', [299.18, 171.55, 44.94])
@@ -211,6 +304,44 @@ class StationLoader:
                 p00, p_x, p_y, plate_top_z_mm=plate_top_z,
             )
             self._mtimes = self._current_mtimes()
+
+    def apply_station_override(
+        self,
+        parsed: Dict[str, Any],
+        *,
+        plate_top_z_mm: Optional[float] = None,
+    ) -> None:
+        """외부(/cell/station/config 토픽 등)에서 수신한 station 설정을 안전하게 병합·반영한다."""
+        if not isinstance(parsed, dict):
+            return
+        with self._lock:
+            prev_lanes = _extract_lanes_map(self.station)
+            merged = _deep_merge(self.station, parsed)
+            for k, v in _extract_lanes_map(parsed).items():
+                if k in prev_lanes and isinstance(prev_lanes[k], dict):
+                    prev_lanes[k] = _deep_merge(prev_lanes[k], v)
+                else:
+                    prev_lanes[k] = v
+            merged['lanes'] = prev_lanes
+            self.station = merged
+
+            bf = merged.get('board_frame') or {}
+            pts = _extract_board_points(merged)
+            p00 = pts.get('p00') or bf.get('p00')
+            p_x = pts.get('p_x') or bf.get('p_x')
+            p_y = pts.get('p_y') or bf.get('p_y')
+            if p00 and p_x and p_y:
+                plate_z = float(
+                    plate_top_z_mm
+                    if plate_top_z_mm is not None and plate_top_z_mm != 0.0
+                    else bf.get(
+                        'plate_top_z_mm',
+                        (merged.get('board') or {}).get('plate_top_z_mm', -9.95),
+                    )
+                )
+                self.board_transform = compute_board_transform(
+                    p00, p_x, p_y, plate_top_z_mm=plate_z
+                )
 
     # ---- 좌표 변환 헬퍼 -----------------------------------------------------
     @property
@@ -265,7 +396,7 @@ class StationLoader:
 
     def get_lane_pick_pose(self, block_type: str, color: str) -> Optional[List[float]]:
         self.reload_if_changed()
-        lanes = self.station.get('lanes') or {}
+        lanes = _extract_lanes_map(self.station)
         key = f'{block_type}/{color}'
         entry = lanes.get(key)
         if isinstance(entry, dict) and entry.get('pick'):
@@ -274,10 +405,7 @@ class StationLoader:
 
     def get_regrasp_pose(self) -> Optional[List[float]]:
         self.reload_if_changed()
-        rs = self.station.get('regrasp_station') or {}
-        if isinstance(rs, dict) and rs.get('pose'):
-            return normalize_zyz_pose(rs['pose'])
-        return None
+        return _extract_regrasp_pose(self.station)
 
     def map_correction_mm(self, bx: float, by: float) -> Tuple[float, float]:
         """9점 보정 지도(place_map) 쌍선형 보간 (dx, dy mm). 교시점 불일치·이상치(>5mm) 시 (0, 0)."""
@@ -325,7 +453,7 @@ class StationLoader:
 
     def lane_place_offset_mm(self, block_type: str, color: str, c_deg: float) -> Tuple[float, float]:
         """레인별 놓기 보정(place_off.tool)을 손목 C 각도에 맞춰 보드 XY(dx, dy mm)로 회전."""
-        lane = (self.station.get('lanes') or {}).get(f'{block_type}/{color}') or {}
+        lane = _extract_lanes_map(self.station).get(f'{block_type}/{color}') or {}
         off = lane.get('place_off') or {}
         tool = off.get('tool')
         if not isinstance(tool, (list, tuple)) or len(tool) < 2:

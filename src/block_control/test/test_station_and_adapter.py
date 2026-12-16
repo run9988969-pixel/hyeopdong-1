@@ -666,3 +666,108 @@ def test_cell_lifecycle_manager_order():
             n.destroy_node()
         rclpy.shutdown(context=ctx)
         spin_thread.join(timeout=2.0)
+
+
+def test_station_loader_v2_list_format_and_override(tmp_path):
+    """m0609_monitor station.yaml v2(points/lanes list) 포맷 로드 및 override 호환성 검증."""
+    import yaml
+
+    station_file = tmp_path / 'station.yaml'
+    v2_data = {
+        'version': 2,
+        'board_frame': {
+            'mode': 'software_mapper',
+            'plate_top_z_mm': -9.5,
+        },
+        'points': [
+            {'id': 'p00', 'group': 'board_ref', 'pose': [300.0, -180.0, 45.0, 0.0, 180.0, 0.0]},
+            {'id': 'p_x', 'group': 'board_ref', 'pose': [650.0, -180.0, 45.0, 0.0, 180.0, 0.0]},
+            {'id': 'p_y', 'group': 'board_ref', 'pose': [300.0, 170.0, 45.0, 0.0, 180.0, 0.0]},
+            {
+                'id': 'lane_1',
+                'group': 'feeder',
+                'pose': [380.0, -260.0, 46.0, 144.0, 177.0, 176.0],
+                'meta': {'block_type': '2x2', 'color': 'red', 'top_z_range': [5.0, 65.0]},
+            },
+            {
+                'id': 'regrasp_1',
+                'group': 'regrasp',
+                'pose': [459.0, 232.0, 47.0, 16.0, -178.0, 47.0],
+                'meta': {'for': ['3x2', 'slope']},
+            },
+        ],
+        'lanes': [
+            {
+                'id': 'lane_1',
+                'block_type': '2x2',
+                'color': 'red',
+                'pose': [380.0, -260.0, 46.0, 144.0, 177.0, 176.0],
+            },
+            {
+                'id': 'lane_2',
+                'block_type': '3x2',
+                'color': 'blue',
+                'pose': [420.0, -260.0, 46.0, 144.0, 177.0, 176.0],
+            },
+        ],
+    }
+    station_file.write_text(yaml.safe_dump(v2_data, sort_keys=False), encoding='utf-8')
+    rules_file = tmp_path / 'rules.json'
+    rules_file.write_text('{}', encoding='utf-8')
+    rcfg_file = tmp_path / 'rcfg.json'
+    rcfg_file.write_text(
+        json.dumps({
+            'lanes': {
+                '2x2/red': {
+                    'pick': [1.0, 2.0, 3.0, 0.0, 180.0, 0.0],
+                    'place_off': {'tool': [1.0, 0.0]},
+                }
+            }
+        }),
+        encoding='utf-8',
+    )
+
+    loader = StationLoader(
+        station_path=station_file,
+        rules_path=rules_file,
+        robot_config_path=rcfg_file,
+    )
+
+    # 1) board_ref points 추출 검증
+    bx0, by0, _ = loader.board_transform.board_to_base_mm(0.0, 0.0, 0.0)
+    assert bx0 == pytest.approx(300.0)
+    assert by0 == pytest.approx(-180.0)
+    assert loader.board_transform.plate_top_z_mm == pytest.approx(-9.5)
+
+    # 2) lanes list + feeder points 추출 및 robot_config place_off 병합 유지 검증
+    red_pick = loader.get_lane_pick_pose('2x2', 'red')
+    assert red_pick is not None
+    assert red_pick[0] == pytest.approx(380.0)
+    blue_pick = loader.get_lane_pick_pose('3x2', 'blue')
+    assert blue_pick is not None
+    assert blue_pick[0] == pytest.approx(420.0)
+    assert loader.lane_place_offset_mm('2x2', 'red', 0.0) == pytest.approx((-1.0, 0.0))
+
+    # 3) regrasp point 추출 검증
+    rg = loader.get_regrasp_pose()
+    assert rg is not None
+    assert rg[0] == pytest.approx(459.0)
+
+    # 4) apply_station_override로 v2 list 포맷 갱신 검증
+    loader.apply_station_override(
+        {
+            'points': [
+                {'id': 'p00', 'group': 'board_ref', 'pose': [310.0, -175.0, 45.0, 0.0, 180.0, 0.0]},
+                {'id': 'p_x', 'group': 'board_ref', 'pose': [660.0, -175.0, 45.0, 0.0, 180.0, 0.0]},
+                {'id': 'p_y', 'group': 'board_ref', 'pose': [310.0, 175.0, 45.0, 0.0, 180.0, 0.0]},
+            ],
+            'lanes': [
+                {'id': 'lane_1', 'block_type': '2x2', 'color': 'red', 'pose': [390.0, -255.0, 46.0, 144.0, 177.0, 176.0]},
+            ],
+        },
+        plate_top_z_mm=-8.0,
+    )
+    bx1, _, _ = loader.board_transform.board_to_base_mm(0.0, 0.0, 0.0)
+    assert bx1 == pytest.approx(310.0)
+    assert loader.board_transform.plate_top_z_mm == pytest.approx(-8.0)
+    assert loader.get_lane_pick_pose('2x2', 'red')[0] == pytest.approx(390.0)

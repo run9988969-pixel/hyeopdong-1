@@ -347,25 +347,10 @@ class BlockFsmLifecycleNode(LifecycleNode):
                 if msg.station_yaml_json:
                     parsed = json.loads(msg.station_yaml_json)
                     if isinstance(parsed, dict):
-                        with loader._lock:
-                            loader.station = _deep_merge(loader.station, parsed)
-                            bf = loader.station.get('board_frame') or {}
-                            pts = loader.station.get('points') or {}
-                            p00 = pts.get('p00') or bf.get('p00')
-                            p_x = pts.get('p_x') or bf.get('p_x')
-                            p_y = pts.get('p_y') or bf.get('p_y')
-                            if p00 and p_x and p_y:
-                                plate_z = float(
-                                    msg.plate_top_z_mm
-                                    if msg.plate_top_z_mm != 0.0
-                                    else bf.get(
-                                        'plate_top_z_mm',
-                                        (loader.station.get('board') or {}).get('plate_top_z_mm', -9.95),
-                                    )
-                                )
-                                loader.board_transform = compute_board_transform(
-                                    p00, p_x, p_y, plate_top_z_mm=plate_z
-                                )
+                        loader.apply_station_override(
+                            parsed,
+                            plate_top_z_mm=float(msg.plate_top_z_mm) if msg.plate_top_z_mm != 0.0 else None,
+                        )
             except Exception as exc:
                 self.get_logger().warning(f'Failed to apply StationConfig update: {exc}')
         self.publish_status()
