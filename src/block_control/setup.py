@@ -1,0 +1,25 @@
+from setuptools import find_packages, setup
+
+package_name = 'block_control'
+
+setup(
+    name=package_name,
+    version='0.2.0',
+    packages=find_packages(exclude=['test']),
+    data_files=[
+        ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
+        ('share/' + package_name, ['package.xml']),
+    ],
+    install_requires=['setuptools'],
+    zip_safe=False,
+    maintainer='hyeopdong-1',
+    maintainer_email='user@todo.todo',
+    description='Block assembly FSM, SQLite WAL state store, 2.5D transport planner, and GatewaySkills',
+    license='MIT',
+    entry_points={
+        'console_scripts': [
+            'block_fsm = block_control.fsm_server:main',
+            'skill_test = block_control.skill_test_cli:main',
+        ],
+    },
+)

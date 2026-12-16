@@ -56,6 +56,8 @@ class Snapshot:
     demo: bool = False
     system: object = None           # 'real' / 'virtual' / None(확인 안 됨)
     q: dict = field(default_factory=dict)       # 관절각 rad (그리퍼 포함)
+    gripper_rad: object = None      # RG2 rg2_finger_joint (rad) 또는 None
+    gripper_fresh: bool = False
     moving: bool = False
     fk: dict = field(default_factory=dict)      # 링크 → 4x4 (m)
     tcp: object = None              # 4x4 (m)
@@ -106,6 +108,7 @@ class Store:
         self.robot, self.cfg, self.demo = robot, cfg, demo
         self._lock = threading.RLock()
         self._q, self._t_joint = {}, 0.0
+        self._t_gripper = 0.0
         self._t_moved = 0.0
         self._state, self._t_state = None, 0.0
         self._force, self._t_force = None, 0.0
@@ -134,6 +137,8 @@ class Store:
             if any(n.startswith('rg2_') for n in new):
                 # joint_state_publisher의 재전송: 그리퍼 값만 쓴다 (팔 값은 늦은 복사본)
                 new = {n: p for n, p in new.items() if n.startswith('rg2_')}
+                if 'rg2_finger_joint' in new:
+                    self._t_gripper = now
                 arm = False
             if arm:
                 if any(abs(new[n] - self._q.get(n, new[n])) > MOVING_EPS / 10 for n in ARM):
@@ -258,6 +263,8 @@ class Store:
             s.state_age, s.force_age = now - self._t_state, now - self._t_force
             s.state_fresh = s.state is not None and s.state_age < cfg['stale_sec']
             s.force_fresh = s.force is not None and s.force_age < cfg['stale_sec']
+            s.gripper_rad = self._q.get('rg2_finger_joint')
+            s.gripper_fresh = self._t_gripper > 0 and (now - self._t_gripper) < 2.0
             s.ext_torque_age = now - self._t_ext
             s.programs = [n for n in s.nodes if not is_system(n, cfg.get('system_nodes', ()))]
             s.ext_torque_fresh = s.ext_torque is not None and s.ext_torque_age < cfg['stale_sec']

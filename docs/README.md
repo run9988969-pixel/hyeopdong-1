@@ -15,6 +15,8 @@
 | | [design/hardware_topology.md](./design/hardware_topology.md) | 물리 장비(M0609·DRCF·E-STOP·RG2 DO/Modbus), 네트워크 포트 맵, 작업장 TF/좌표계 트리 |
 | | [design/node_topology.md](./design/node_topology.md) | ROS 2 Underlay/Overlay 노드·프로세스 통신 관계도, `real` vs `virtual` 비교, DDS 격리 |
 | | [design/interface_spec.md](./design/interface_spec.md) | JSON/YAML 스키마 5종, HTTP/SSE REST API 및 상태코드, 두산 `dsr_msgs2` 서비스/토픽 일람 |
+| | [architecture_comparison/README.md](./architecture_comparison/README.md) | 현재 HTTP 4-프로세스 구조 vs ROS 2 네이티브 전환 구조 1:1 대칭 비교 설계 |
+| | [design/ros2_migration_plan.md](./design/ros2_migration_plan.md) | 경로 B 상세 구현 계획서 (Stage R1~R4 IDL·노드·Dual-Executor·Wave 2 UI 통합 로드맵) |
 | **③ 운영 · 테스트 · 개발 참고** | [unit_test_guide.md](./unit_test_guide.md) | 권장 L1~L4 테스트 피라미드, 로컬 SIL 격리, `SkillRunner` · `GatewayClient` 호환 가이드 |
 | | [dev_guide.md](./dev_guide.md) | 팀원·AI 에이전트용 개발·테스트·기록 참고 메모 |
 | | [../src/robot_gateway/README.md](../src/robot_gateway/README.md) | 상황별 웹 HMI 버튼 조작 흐름 및 PackML · DsrState 안전 상태 전이도 |
@@ -35,9 +37,14 @@ docs/
 │   └── 001-control-architecture-v2.md    # 아키텍처 의사결정 및 두산 드라이버 실측 근거
 ├── design/
 │   ├── v2_detailed_design.md             # Phase 1~5 모듈·클래스·시퀀스 상세 설계서
+│   ├── ros2_migration_plan.md            # 경로 B: ROS 2 네이티브 전환 + Wave 2 UI 상세 구현 계획서
 │   ├── hardware_topology.md              # 하드웨어·배선·네트워크·좌표계(TF) 관계도
 │   ├── node_topology.md                  # ROS 2 노드·프로세스·통신 관계도
 │   └── interface_spec.md                 # JSON 스키마 · HTTP/SSE API · dsr_msgs2 명세
+├── architecture_comparison/              # 현재 HTTP vs ROS 2 네이티브 1:1 대칭 아키텍처 비교
+│   ├── README.md
+│   ├── current_http/
+│   └── ros2_native/
 └── tests/
     ├── admin_hmi_unit_test.md            # 실기 단위 테스트 기록
     └── logs/                             # 측정 로그 보관

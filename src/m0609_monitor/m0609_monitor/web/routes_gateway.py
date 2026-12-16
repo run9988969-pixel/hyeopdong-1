@@ -28,6 +28,8 @@ def build_state_payload(hub, role='admin'):
         'moving': d['moving'],
         'speed': d['speed'],
         'q': d['q'],
+        'gripper_rad': d.get('gripper_rad'),
+        'gripper_fresh': d.get('gripper_fresh', False),
         'posx': d['posx'],
         'posx_fresh': d['posx_fresh'],
         'tcp_calibrated': d['tcp_calibrated'],

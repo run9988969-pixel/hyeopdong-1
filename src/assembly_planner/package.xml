@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>assembly_planner</name>
+  <version>0.1.0</version>
+  <description>Rule-based LEGO block assembly validator, order planner, and grip/regrasp planner</description>
+  <maintainer email="user@todo.todo">hyeopdong-1</maintainer>
+  <license>MIT</license>
+  <test_depend>python3-pytest</test_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>
