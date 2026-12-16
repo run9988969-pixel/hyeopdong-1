@@ -657,7 +657,18 @@ class ArbiterLifecycleNode(LifecycleNode):
             return resp
 
         if op == ManageLease.Request.OP_RELEASE:
+            cur_before = gw.leases.current
+            was_auto = (
+                cur_before is not None
+                and cur_before.token == req.token
+                and cur_before.role == 'AUTO'
+            )
             ok, msg, _seq = gw.leases.release(req.token)
+            if ok and was_auto:
+                with gw._state_lock:
+                    if gw.packml.state in (PackMLState.EXECUTE, PackMLState.HELD):
+                        gw.packml.state = PackMLState.IDLE
+                gw.release_force_if_active()
             self._fill_lease_resp(resp, None, ok, 200 if ok else 409, msg)
             self.publish_status_now()
             return resp
