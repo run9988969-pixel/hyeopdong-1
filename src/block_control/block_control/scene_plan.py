@@ -56,7 +56,13 @@ def block_size_cells(blk: Dict[str, Any], pitch_mm: float = GRID_MM) -> Tuple[fl
         return float(blk['w_mm']) / pitch_mm, float(blk['d_mm']) / pitch_mm
     btype = str(blk.get('type', '2x2'))
     default_w = 3.0 if btype == '3x2' else 2.0
-    return float(blk.get('w', default_w)), float(blk.get('d', 2.0))
+    default_d = 2.0
+    if 'w' in blk or 'd' in blk:
+        return float(blk.get('w', default_w)), float(blk.get('d', default_d))
+    rot = int(round(float(blk.get('rotation', 0)))) % 180
+    if rot == 90:
+        return default_d, default_w
+    return default_w, default_d
 
 
 def block_board_xy(blk: Dict[str, Any], station: Any = None, pitch_mm: float = GRID_MM) -> Tuple[float, float]:

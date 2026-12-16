@@ -480,8 +480,14 @@ class StationLoader:
             by = float(block['by_mm'])
         else:
             fp = spec.get('footprint_cells', [2, 2])
-            w = float(block.get('w', fp[0]))
-            d = float(block.get('d', fp[1]))
+            if 'w' in block or 'd' in block:
+                w = float(block.get('w', fp[0]))
+                d = float(block.get('d', fp[1]))
+            else:
+                w, d = float(fp[0]), float(fp[1])
+                rot = int(round(float(block.get('rotation', 0)))) % 180
+                if rot == 90:
+                    w, d = d, w
             bx, by = self.cell_to_board_mm(
                 float(block.get('x', 0.0)),
                 float(block.get('y', 0.0)),
@@ -489,7 +495,7 @@ class StationLoader:
                 d=d,
             )
 
-        axis = str(grasp_axis or block.get('grasp_axis', 'x')).lower()
+        axis = str(grasp_axis or block.get('grasp_axis') or block.get('grip') or 'x').lower()
         grip_c = (self.station.get('gripper') or {}).get('grip_c_deg') or {'x': 30.3, 'y': -59.7}
         c_deg = float(grip_c.get(axis, grip_c.get('x', 30.3)))
 

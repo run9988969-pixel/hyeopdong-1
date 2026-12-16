@@ -96,10 +96,19 @@ class SafeZTransport(TransportPlanner):
         if 'w_mm' in blk and 'd_mm' in blk:
             w_mm = float(blk['w_mm'])
             d_mm = float(blk['d_mm'])
+            w_cells = w_mm / pitch
+            d_cells = d_mm / pitch
         else:
             default_w = 3.0 if btype == '3x2' else 2.0
-            w_cells = float(blk.get('w', default_w))
-            d_cells = float(blk.get('d', 2.0))
+            default_d = 2.0
+            if 'w' in blk or 'd' in blk:
+                w_cells = float(blk.get('w', default_w))
+                d_cells = float(blk.get('d', default_d))
+            else:
+                w_cells, d_cells = default_w, default_d
+                rot = int(round(float(blk.get('rotation', 0)))) % 180
+                if rot == 90:
+                    w_cells, d_cells = d_cells, w_cells
             w_mm = w_cells * pitch
             d_mm = d_cells * pitch
 
@@ -107,12 +116,8 @@ class SafeZTransport(TransportPlanner):
             cx = float(blk['bx_mm'])
             cy = float(blk['by_mm'])
         elif station is not None:
-            w_cells = float(blk.get('w', w_mm / pitch))
-            d_cells = float(blk.get('d', d_mm / pitch))
             cx, cy = station.cell_to_board_mm(float(blk.get('x', 0.0)), float(blk.get('y', 0.0)), w_cells, d_cells)
         else:
-            w_cells = float(blk.get('w', w_mm / pitch))
-            d_cells = float(blk.get('d', d_mm / pitch))
             ocx, ocy = self.origin_cell
             cx = (float(blk.get('x', 0.0)) + w_cells / 2.0 - (ocx + 1.0)) * pitch
             cy_cell = float(blk.get('y', 0.0)) + d_cells / 2.0
@@ -149,7 +154,7 @@ class SafeZTransport(TransportPlanner):
         dg = self._block_geom_mm(dst_block, station=station)
         dst_id = dst_block.get('id')
         tx, ty = dg['cx'], dg['cy']
-        axis = str(dst_block.get('grasp_axis', 'x')).lower()
+        axis = str(dst_block.get('grasp_axis') or dst_block.get('grip') or 'x').lower()
 
         # Tier 1: 손가락 스트립 2개 AABB (11.5 x 22 mm)
         ft = self.finger_thickness_mm

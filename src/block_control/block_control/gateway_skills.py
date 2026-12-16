@@ -64,7 +64,7 @@ class GatewayAdapter:
         self.caller = str(caller)
         self._state_provider = state_provider
         self._is_http_client = hasattr(gateway, 'get_state') and not hasattr(gateway, 'status')
-        self._last_pose_base: List[float] = [367.3, 3.8, 214.1, 142.4, 180.0, 172.8]
+        self._last_pose_base: Optional[List[float]] = None
 
     def status(self) -> Dict[str, Any]:
         if self._is_http_client:
@@ -81,13 +81,14 @@ class GatewayAdapter:
                 return st
         return self.status()
 
-    def get_current_pose_base(self) -> List[float]:
+    def get_current_pose_base(self) -> Optional[List[float]]:
         st = self.get_state()
         for key in ('posx', 'tcp_base', 'pose_base', 'pose'):
             val = st.get(key)
             if isinstance(val, (list, tuple)) and len(val) >= 6:
                 vec = [float(v) for v in val[:6]]
                 if any(abs(v) > 1e-6 for v in vec):
+                    self._last_pose_base = vec
                     return vec
         backend = getattr(self.gw, 'backend', None)
         if backend is not None and hasattr(backend, 'pose'):
@@ -95,8 +96,11 @@ class GatewayAdapter:
             if isinstance(p, (list, tuple)) and len(p) >= 6:
                 vec = [float(v) for v in p[:6]]
                 if any(abs(v) > 1e-6 for v in vec):
+                    self._last_pose_base = vec
                     return vec
-        return list(self._last_pose_base)
+        if self._last_pose_base is not None:
+            return list(self._last_pose_base)
+        return None
 
     def acquire_auto_lease(self, owner: Optional[str] = None, ttl_sec: Optional[float] = None) -> CommandResult:
         who = owner or self.owner
@@ -403,7 +407,8 @@ class GatewaySkills(AssemblySkills):
         stiffness: Optional[Sequence[float]] = None,
     ) -> CommandResult:
         if self.dry_run:
-            cur = self._adapter().get_current_pose_base()
+            cur = self._adapter().get_current_pose_base() or [0.0, 0.0, 100.0, 0.0, 180.0, 0.0]
+            cur = list(cur)
             cur[2] = float(target_z_max_mm) - 0.5
             self._adapter()._last_pose_base = list(cur)
             return CommandResult(
@@ -521,11 +526,74 @@ class GatewaySkills(AssemblySkills):
             time.sleep(d)
 
     def _lane_entry_pose(self, pick_pose: Sequence[float], lift_z: float) -> List[float]:
-        """공급대 레인에서 보드 방향(+Y 60 mm)으로 당긴 수평 출입점 좌표를 만든다."""
+        """공급대 레인에서 보드 중심 쪽 축 방향(60 mm)으로 당긴 수평 출입점 좌표를 만든다.
+
+        - 레인 1~6(보드 -Y 쪽): 보드 +Y 60 mm
+        - 레인 7~9(보드 +X 쪽): 보드 -X 60 mm
+        """
+        px, py, pz = float(pick_pose[0]), float(pick_pose[1]), float(pick_pose[2])
+        bt = self.station.board_transform
+        bx, by, bz = bt.base_to_board_mm(px, py, pz)
+        half_span = 11.0 * self.station.pitch_mm
+        dx = half_span - bx
+        dy = half_span - by
+        if abs(dx) > abs(dy):
+            eb_x = bx + (60.0 if dx >= 0.0 else -60.0)
+            eb_y = by
+        else:
+            eb_x = bx
+            eb_y = by + (60.0 if dy >= 0.0 else -60.0)
+        ex, ey, _ = bt.board_to_base_mm(eb_x, eb_y, bz)
         p = list(pick_pose)
-        p[1] = float(p[1]) + 60.0
+        p[0] = float(ex)
+        p[1] = float(ey)
         p[2] = float(lift_z)
         return p
+
+    def _safe_transit_z_base(self, dst_z_base: float) -> float:
+        """현재까지 놓인 블록(self.last_placed) 최고 높이 + 안전 여유 기반 Base Z."""
+        mcfg = self._motion_cfg()
+        margin = float(mcfg.get('safe_z_margin_mm', 40.0))
+        layer_mm = float(self.station.station['board'].get('layer_mm', 19.0))
+        max_top_board = 0.0
+        for blk in self.last_placed:
+            btype = str(blk.get('type', '2x2'))
+            spec = self.station.block_spec(btype)
+            base_mm = float(blk.get('base_mm', float(blk.get('layer', 0)) * layer_mm))
+            stud_mm = float(blk.get('stud_total_mm', spec.get('stud_total_mm', 23.7)))
+            max_top_board = max(max_top_board, base_mm + stud_mm)
+        _, _, board_safe_z = self.station.board_transform.board_to_base_mm(
+            0.0, 0.0, max_top_board + margin
+        )
+        return min(420.0, max(float(dst_z_base), float(board_safe_z)))
+
+    def _move_via_safe_z(
+        self,
+        target_pose: Sequence[float],
+        *,
+        vel: float = 80.0,
+        acc: float = 100.0,
+    ) -> CommandResult:
+        """현재 위치에서 안전 높이로 먼저 수직 상승한 뒤 수평 이동해 목표점 위로 진입한다."""
+        cur = self._adapter().get_current_pose_base()
+        if cur is None:
+            if self.dry_run:
+                return self._exec_move(target_pose, vel=vel, acc=acc)
+            return CommandResult(False, '현재 로봇 TCP 좌표를 확인할 수 없습니다 (드라이버/상태 미수신)')
+        safe_z = max(self._safe_transit_z_base(float(target_pose[2])), float(cur[2]))
+        if float(cur[2]) < safe_z - 1.0:
+            up_cur = list(cur)
+            up_cur[2] = safe_z
+            r_up = self._exec_move(up_cur, vel=vel, acc=acc)
+            if not r_up.ok:
+                return r_up
+        if float(target_pose[2]) < safe_z - 1.0:
+            over_dst = list(target_pose)
+            over_dst[2] = safe_z
+            r_over = self._exec_move(over_dst, vel=vel, acc=acc)
+            if not r_over.ok:
+                return r_over
+        return self._exec_move(target_pose, vel=vel, acc=acc)
 
     # ---- 5단계 조립 스킬 ----------------------------------------------------
     def pick(self, task: Dict[str, Any]) -> SkillResult:
@@ -560,8 +628,10 @@ class GatewaySkills(AssemblySkills):
             pre_steps = [lambda: self._exec_gripper('close')]
             if self.use_lane_entry:
                 entry_pose = self._lane_entry_pose(pick_pose, lift_z)
-                pre_steps.append(lambda ep=entry_pose: self._exec_move(ep, vel=80.0, acc=100.0))
+                pre_steps.append(lambda ep=entry_pose: self._move_via_safe_z(ep, vel=80.0, acc=100.0))
                 pre_steps.append(lambda lp=lift_pose: self._exec_move(lp, vel=60.0, acc=80.0))
+            else:
+                pre_steps.append(lambda lp=lift_pose: self._move_via_safe_z(lp, vel=80.0, acc=100.0))
             pre_steps.append(lambda fsp=force_start_pose: self._exec_move(fsp, vel=25.0, acc=40.0))
             for fn in pre_steps:
                 res = fn()
@@ -617,8 +687,10 @@ class GatewaySkills(AssemblySkills):
             steps = [lambda: self._exec_gripper('open')]
             if self.use_lane_entry:
                 entry_pose = self._lane_entry_pose(pick_pose, lift_z)
-                steps.append(lambda ep=entry_pose: self._exec_move(ep, vel=80.0, acc=100.0))
+                steps.append(lambda ep=entry_pose: self._move_via_safe_z(ep, vel=80.0, acc=100.0))
                 steps.append(lambda lp=lift_pose: self._exec_move(lp, vel=60.0, acc=80.0))
+            else:
+                steps.append(lambda ap=above_pose: self._move_via_safe_z(ap, vel=60.0, acc=80.0))
             steps.extend([
                 lambda: self._exec_move(above_pose, vel=60.0, acc=80.0),
                 lambda: self._exec_move(pick_pose, vel=35.0, acc=50.0),
@@ -674,7 +746,7 @@ class GatewaySkills(AssemblySkills):
         rotated_above[2] += approach_dz
 
         for fn in (
-            lambda: self._exec_move(above, vel=80.0, acc=100.0),
+            lambda: self._move_via_safe_z(above, vel=80.0, acc=100.0),
             lambda: self._exec_move(rs_pose, vel=40.0, acc=60.0),
             lambda: self._exec_gripper('open'),
             lambda: self._exec_move(above, vel=60.0, acc=80.0),
@@ -692,6 +764,8 @@ class GatewaySkills(AssemblySkills):
     def transport(self, task: Dict[str, Any], placed: Sequence[Dict[str, Any]]) -> SkillResult:
         self.last_placed = list(placed)
         cur_pose = self._adapter().get_current_pose_base()
+        if cur_pose is None:
+            return SkillResult.fail(ABORT, '현재 로봇 TCP 좌표를 확인할 수 없습니다 (드라이버/상태 미수신)')
         dst_pose = self.station.block_target_base_pose(task, ref_pose=cur_pose)
         if self.plate_z_offset_mm != 0.0:
             dst_pose = list(dst_pose)
@@ -1021,7 +1095,7 @@ class GatewaySkills(AssemblySkills):
                     ):
                         meas_z = float(st['posx'][2])
                         diff_z = meas_z - float(p_pose[2])
-                        if abs(diff_z) > self.verify_z_tol_mm:
+                        if diff_z > TOL_UP_MM or diff_z < -self.verify_z_tol_mm:
                             z_err_fail = (idx + 1, meas_z, float(p_pose[2]), diff_z)
                 finally:
                     self._exec_force(False)

@@ -115,3 +115,67 @@ def test_press_and_verify_retry_and_verify_fail():
     backend.force_down_z_override = exp_z + 3.5
     r_fail = skills.press_and_verify(t)
     assert r_fail.ok is False and r_fail.kind == VERIFY_FAIL
+
+
+def test_grip_key_and_rotation_footprint_alignment():
+    """#1 grip 키 반영(손목 C 90° 회전) 및 #2 rotation 90/270 3x2 크기 스왑 검증."""
+    import pytest
+    from block_control.scene_plan import block_size_cells
+    from block_control.transport import SafeZTransport
+
+    station = StationLoader()
+    # 1) grip='y' vs grip='x' 손목 C 차이 90°
+    blk_x = {'id': 1, 'type': '2x2', 'color': 'red', 'x': 4, 'y': 10, 'layer': 0, 'rotation': 0, 'grip': 'x'}
+    blk_y = {'id': 2, 'type': '2x2', 'color': 'red', 'x': 4, 'y': 10, 'layer': 0, 'rotation': 0, 'grip': 'y'}
+    px = station.block_target_base_pose(blk_x)
+    py = station.block_target_base_pose(blk_y)
+    diff_c = abs(((py[5] - px[5] + 180.0) % 360.0) - 180.0)
+    assert diff_c == pytest.approx(90.0, abs=0.5)
+
+    # 2) rotation=90 3x2 -> (2, 3) 크기 반영 확인 (station_loader, transport, scene_plan 모두 일치)
+    blk_rot0 = {'id': 3, 'type': '3x2', 'color': 'red', 'x': 10, 'y': 10, 'layer': 0, 'rotation': 0, 'grip': 'x'}
+    blk_rot90 = {'id': 4, 'type': '3x2', 'color': 'red', 'x': 10, 'y': 10, 'layer': 0, 'rotation': 90, 'grip': 'x'}
+    assert block_size_cells(blk_rot0) == (3.0, 2.0)
+    assert block_size_cells(blk_rot90) == (2.0, 3.0)
+
+    tr = SafeZTransport()
+    g0 = tr._block_geom_mm(blk_rot0, station=station)
+    g90 = tr._block_geom_mm(blk_rot90, station=station)
+    assert g90['cx'] - g0['cx'] == pytest.approx(-0.5 * station.pitch_mm, abs=0.1)
+    assert g90['cy'] - g0['cy'] == pytest.approx(-0.5 * station.pitch_mm, abs=0.1)
+
+
+def test_lane_entry_direction_and_unknown_pose_abort():
+    """#6 레인 위치별 보드 방향 출입점(+Y vs -X) 및 #7 현재 위치 미수신 시 ABORT 검증."""
+    import pytest
+    station = StationLoader()
+    gw = RobotGateway(FaultInjectableMockBackend())
+    gw.acquire_auto_lease(owner='test')
+    gw.transition(owner='test', command='START_AUTO')
+    sk = GatewaySkills(station)
+    sk.begin(GatewayAdapter(gw, owner='test'), 'test')
+
+    # 레인 1(-Y 쪽): 보드 +Y 방향으로 60 mm 당겨져야 함
+    bt = station.board_transform
+    lane_south = list(bt.board_to_base_mm(100.0, -80.0, 45.0)) + [0.0, 180.0, 0.0]
+    e_south = sk._lane_entry_pose(lane_south, 120.0)
+    ebx_s, eby_s, _ = bt.base_to_board_mm(e_south[0], e_south[1], e_south[2])
+    assert ebx_s == pytest.approx(100.0, abs=0.5)
+    assert eby_s == pytest.approx(-20.0, abs=0.5)
+
+    # 레인 7~9(+X 쪽): 보드 -X 방향으로 60 mm 당겨져야 함
+    lane_east = list(bt.board_to_base_mm(450.0, 120.0, 45.0)) + [0.0, 180.0, 0.0]
+    e_east = sk._lane_entry_pose(lane_east, 120.0)
+    ebx_e, eby_e, _ = bt.base_to_board_mm(e_east[0], e_east[1], e_east[2])
+    assert ebx_e == pytest.approx(390.0, abs=0.5)
+    assert eby_e == pytest.approx(120.0, abs=0.5)
+
+    # #7 현재 위치 미수신(all-zero) 시 transport는 고정 좌표 폴백 없이 ABORT
+    class _NoPoseGateway:
+        def status(self):
+            return {'posx': [0.0] * 6}
+
+    sk_no_pose = GatewaySkills(station)
+    sk_no_pose.begin(GatewayAdapter(_NoPoseGateway(), owner='test'), 'test')
+    r = sk_no_pose.transport({'order': 1, 'id': 1, 'type': '2x2', 'color': 'red', 'x': 2, 'y': 2, 'layer': 0}, [])
+    assert r.ok is False and r.kind == ABORT
