@@ -185,7 +185,12 @@ class Ros2LeaseProxy:
         req.owner_id = str(owner_id or 'operator')
         req.role = str(role or 'HMI_MANUAL')
         req.auth_role = str(auth_role or 'operator')
-        req.ttl_sec = float(ttl_sec) if ttl_sec is not None else 0.0
+        if ttl_sec is None:
+            req.ttl_sec = 0.0
+        elif float(ttl_sec) <= 0.0 and req.role.upper() == 'HMI_MANUAL':
+            req.ttl_sec = -1.0
+        else:
+            req.ttl_sec = float(ttl_sec)
         req.preempt = bool(preempt)
         resp = self._gw._call_service(self._gw._lease_cli, req, timeout=self._gw.ctrl_timeout)
         if resp is None:
@@ -226,7 +231,12 @@ class Ros2LeaseProxy:
         req = ManageLease.Request()
         req.op = ManageLease.Request.OP_RENEW
         req.token = str(token or '')
-        req.ttl_sec = float(ttl_sec) if ttl_sec is not None else 0.0
+        if ttl_sec is None:
+            req.ttl_sec = 0.0
+        elif float(ttl_sec) <= 0.0:
+            req.ttl_sec = -1.0
+        else:
+            req.ttl_sec = float(ttl_sec)
         resp = self._gw._call_service(self._gw._lease_cli, req, timeout=self._gw.ctrl_timeout)
         return resp is not None and bool(resp.ok)
 

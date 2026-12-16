@@ -497,7 +497,8 @@ export function initSafety(control, { onNote, onRender }) {
     const prev = [connected, demo, lastState, robotMode, moving, estopLatched, estopReason, driverUnresponsive, opMode, packmlState, safeHomeOk].join('|');
     connected = nextConnected;
     demo = nextDemo;
-    lastState = s.state;
+    const opDsr = s.operation && s.operation.dsr_state !== undefined ? s.operation.dsr_state : undefined;
+    lastState = opDsr !== undefined ? opDsr : s.state;
     robotMode = s.info?.mode ?? null;
     moving = Boolean(s.moving);
     estopLatched = nextLatched;

@@ -628,7 +628,12 @@ class ArbiterLifecycleNode(LifecycleNode):
 
         gw = self.gateway
         op = int(req.op)
-        ttl = float(req.ttl_sec) if req.ttl_sec > 0.0 else None
+        if req.ttl_sec < 0.0:
+            ttl = 0.0  # 명시적 무제한 요청 (HMI_MANUAL 전용; LeaseManager가 역할 검증)
+        elif req.ttl_sec > 0.0:
+            ttl = float(req.ttl_sec)
+        else:
+            ttl = None
 
         if op == ManageLease.Request.OP_ACQUIRE:
             code, ok, rec, msg = gw.leases.acquire(

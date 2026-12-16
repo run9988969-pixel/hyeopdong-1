@@ -77,7 +77,12 @@ ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=f
 | `enable_client_web` | `true` | `false`면 고객 웹(`:8610`)을 띄우지 않음 |
 | `hmi_host` | `0.0.0.0` | 운영자 HMI(`:8609`) 바인딩 주소 (`127.0.0.1`로 로컬 제한 가능) |
 | `hmi_port` | `8609` | 운영자 HMI 포트 |
+| `client_host` | `0.0.0.0` | 고객 웹(`:8610`) 바인딩 주소 |
 | `client_port` | `8610` | 고객 웹 포트 |
+| `pin` | `""` | 고정 작업자 PIN (미지정 시 4자리 자동 생성) |
+| `admin_pin` | `""` | 고정 관리자(비상 회수) PIN (미지정 시 `9+<pin>`) |
+| `dev_pin` | `""` | 원격 단위테스트용 `DEV` PIN (미지정 시 작업자 PIN 공용) |
+| `control_timeout` | `300.0` | HMI 브라우저 단절 후 제어권 유휴 반납 시간(초). **`0`이면 무제한(명시적 반납 · 관리자 회수 전용)** |
 
 #### 네트워크 격리 · 멀티 PC 주의사항
 - **로컬 격리(실운영 권장)**: `cell_bringup.launch.py`는 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 자동 설정해 LAN 멀티캐스트 탐색을 차단합니다. 메인 PC 1대에서 `dsr_bringup2`와 `cell_bringup.launch.py`를 함께 띄울 때 `ROS_DISCOVERY_SERVER`를 설정하지 않으면(Discovery Server 미사용) 외부 PC의 `/dsr01/*` 직접 접근이 완전히 차단되고 `:8609`/`:8610` 웹 관문만 열립니다.

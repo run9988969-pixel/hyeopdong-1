@@ -201,10 +201,12 @@ function refreshSafety(s) {
   text('mini-state', `${ICON[s.grade]} ${name}`);
   $('mini-state').style.color = C[s.grade];
 
+  const opDsr = s.operation && s.operation.dsr_state !== undefined ? s.operation.dsr_state : undefined;
+  const authDsrState = opDsr !== undefined ? opDsr : s.state;
   const stModel = deriveStatusModel({
     connected: Boolean(s.connected),
     demo: Boolean(s.demo),
-    dsrState: s.state,
+    dsrState: authDsrState,
     robotMode: s.info?.mode ?? null,
     estopLatched: Boolean(s.operation?.estop_latched),
     estopReason: String(s.operation?.estop_reason || ''),

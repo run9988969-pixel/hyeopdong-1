@@ -139,7 +139,7 @@ class ControlGate:
 
         op = (str(client_id).strip() or req_auth)[:32]
         eff_ttl = ttl_sec
-        if eff_ttl is None and req_lease == 'HMI_MANUAL' and self.idle_timeout_sec > 0.0:
+        if eff_ttl is None and req_lease == 'HMI_MANUAL':
             eff_ttl = self.idle_timeout_sec
         code, ok, rec, msg = self.leases.acquire(
             owner_id=op,
@@ -158,7 +158,7 @@ class ControlGate:
         if not self.enabled or not token:
             return False
         eff_ttl = ttl_sec
-        if eff_ttl is None and self.idle_timeout_sec > 0.0:
+        if eff_ttl is None:
             cur = self.leases.current
             if cur is not None and cur.role == 'HMI_MANUAL':
                 eff_ttl = self.idle_timeout_sec

@@ -32,6 +32,39 @@ def _build_arbiter_node(context):
     ]
 
 
+def _build_monitor_node(context):
+    args = [
+        '--web',
+        '--enable-control',
+        '--use-ros2-arbiter',
+        '--host',
+        LaunchConfiguration('hmi_host').perform(context).strip(),
+        '--port',
+        LaunchConfiguration('hmi_port').perform(context).strip(),
+        '--ns',
+        LaunchConfiguration('ns').perform(context).strip(),
+        '--control-timeout',
+        LaunchConfiguration('control_timeout').perform(context).strip(),
+    ]
+    for opt, arg_name in (
+        ('--pin', 'pin'),
+        ('--admin-pin', 'admin_pin'),
+        ('--dev-pin', 'dev_pin'),
+    ):
+        val = LaunchConfiguration(arg_name).perform(context).strip()
+        if val:
+            args.extend([opt, val])
+    return [
+        Node(
+            package='m0609_monitor',
+            executable='monitor',
+            name='m0609_monitor',
+            output='screen',
+            arguments=args,
+        )
+    ]
+
+
 def generate_launch_description() -> LaunchDescription:
     mock_arg = DeclareLaunchArgument(
         'mock',
@@ -58,10 +91,35 @@ def generate_launch_description() -> LaunchDescription:
         default_value='8609',
         description='Bind port for m0609_monitor web HMI',
     )
+    client_host_arg = DeclareLaunchArgument(
+        'client_host',
+        default_value='0.0.0.0',
+        description='Bind host for client_web_node',
+    )
     client_port_arg = DeclareLaunchArgument(
         'client_port',
         default_value='8610',
         description='Bind port for client_web_node',
+    )
+    pin_arg = DeclareLaunchArgument(
+        'pin',
+        default_value='',
+        description='Fixed operator PIN for web HMI (empty = auto-generate 4-digit PIN)',
+    )
+    admin_pin_arg = DeclareLaunchArgument(
+        'admin_pin',
+        default_value='',
+        description='Fixed admin emergency-preempt PIN (empty = 9 + operator PIN)',
+    )
+    dev_pin_arg = DeclareLaunchArgument(
+        'dev_pin',
+        default_value='',
+        description='Fixed DEV lease PIN for remote skill testing (empty = share operator PIN)',
+    )
+    control_timeout_arg = DeclareLaunchArgument(
+        'control_timeout',
+        default_value='300.0',
+        description='HMI_MANUAL idle timeout in seconds after disconnect (0 = unlimited, explicit release/admin preempt only)',
     )
 
     enforce_localhost = SetEnvironmentVariable(
@@ -91,24 +149,6 @@ def generate_launch_description() -> LaunchDescription:
         output='screen',
     )
 
-    m0609_monitor = Node(
-        package='m0609_monitor',
-        executable='monitor',
-        name='m0609_monitor',
-        output='screen',
-        arguments=[
-            '--web',
-            '--enable-control',
-            '--use-ros2-arbiter',
-            '--host',
-            LaunchConfiguration('hmi_host'),
-            '--port',
-            LaunchConfiguration('hmi_port'),
-            '--ns',
-            LaunchConfiguration('ns'),
-        ],
-    )
-
     client_web_node = Node(
         package='client_web',
         executable='client_web_node',
@@ -116,6 +156,8 @@ def generate_launch_description() -> LaunchDescription:
         output='screen',
         condition=IfCondition(LaunchConfiguration('enable_client_web')),
         arguments=[
+            '--host',
+            LaunchConfiguration('client_host'),
             '--port',
             LaunchConfiguration('client_port'),
         ],
@@ -127,12 +169,17 @@ def generate_launch_description() -> LaunchDescription:
         enable_client_web_arg,
         hmi_host_arg,
         hmi_port_arg,
+        client_host_arg,
         client_port_arg,
+        pin_arg,
+        admin_pin_arg,
+        dev_pin_arg,
+        control_timeout_arg,
         enforce_localhost,
         OpaqueFunction(function=_build_arbiter_node),
         station_tf_node,
         block_fsm_node,
         cell_lifecycle_manager,
-        m0609_monitor,
+        OpaqueFunction(function=_build_monitor_node),
         client_web_node,
     ])
