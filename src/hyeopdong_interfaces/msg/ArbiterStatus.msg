@@ -25,6 +25,7 @@ bool lease_dev_enabled
 float32 lease_ttl_remaining
 float64[6] joint_deg
 float64[6] tcp_pose_mm_deg
+bool tcp_pose_valid
 float64[3] force_xyz_n
 float64 force_mag_n
 float64[6] ext_torque_nm
