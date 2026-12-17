@@ -225,11 +225,11 @@ def test_ros2_bridge_least_privilege_orders_and_sanitization():
     http_thread.start()
 
     try:
-        # 1. Least-privilege check: ONLY /cell/fsm/submit_order client & 2 status subs
-        client_names = [c.srv_name for c in bridge.clients]
+        # 1. Least-privilege check: 주문 제출 1개 + 읽기 전용 단계 조회 client, 상태 구독 3개만
+        client_names = sorted(c.srv_name for c in bridge.clients)
         sub_names = sorted(s.topic_name for s in bridge.subscriptions)
-        assert client_names == ['/cell/fsm/submit_order']
-        assert sub_names == ['/cell/arbiter/status', '/cell/fsm/status']
+        assert client_names == ['/cell/fsm/get_order_steps', '/cell/fsm/submit_order']
+        assert sub_names == ['/cell/arbiter/status', '/cell/fsm/status', '/cell/station/config']
 
         # Wait for service discovery
         deadline = time.monotonic() + 5.0

@@ -17,6 +17,10 @@ import uuid
 
 from assembly_planner.planner import AssemblyPlanner
 
+from .robot_model import RobotModelProvider
+from .scene_geometry import SceneGeometry
+from .scene_tracker import SceneTracker
+
 MAX_BODY_BYTES = 256 * 1024  # 256 KB strict limit
 DEFAULT_HOST = '0.0.0.0'
 DEFAULT_PORT = 8610
@@ -146,16 +150,38 @@ class _PublicStateCache:
         self._placed_count = 0
         self._queued_count = 0
         self._orders: list[dict[str, Any]] = []
+        self._gripper_rad = 0.0
+        # 3D 관전용 블록 목록: 관절 각도처럼 자주 바뀌지 않으므로 scene_seq 가 바뀔 때만 따로 보낸다.
+        self._scene: dict[str, Any] = {'order_id': '', 'source': 'none', 'board_version': 0, 'steps': []}
+        self._scene_seq = 0
 
-    def update_arbiter(self, packml_state: str, joint_deg: list[float]) -> None:
+    def update_arbiter(
+        self, packml_state: str, joint_deg: list[float], gripper_rad: float | None = None
+    ) -> None:
         cleaned_joints = [round(float(v), 3) for v in list(joint_deg)[:6]]
         while len(cleaned_joints) < 6:
             cleaned_joints.append(0.0)
         with self._cond:
             self._packml_state = str(packml_state or 'UNKNOWN')
             self._joint_deg = cleaned_joints
+            if gripper_rad is not None:
+                try:
+                    self._gripper_rad = round(float(gripper_rad), 4)
+                except (TypeError, ValueError):
+                    pass
             self._seq += 1
             self._cond.notify_all()
+
+    def set_scene(self, scene: dict[str, Any]) -> None:
+        with self._cond:
+            self._scene = dict(scene)
+            self._scene_seq += 1
+            self._seq += 1
+            self._cond.notify_all()
+
+    def scene(self) -> tuple[int, dict[str, Any]]:
+        with self._cond:
+            return self._scene_seq, dict(self._scene)
 
     def update_fsm(
         self,
@@ -206,7 +232,9 @@ class _PublicStateCache:
                 'placed_count': self._placed_count,
                 'queued_count': self._queued_count,
                 'joint_deg': list(self._joint_deg),
+                'gripper_rad': self._gripper_rad,
                 'orders': [dict(o) for o in self._orders],
+                'scene_seq': self._scene_seq,
                 'seq': self._seq,
                 'timestamp': round(time.time(), 3),
             }
@@ -270,12 +298,31 @@ class StandaloneBridge:
     def __init__(
         self,
         submit_fn: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+        *,
+        geometry: SceneGeometry | None = None,
+        demo: bool = False,
+        demo_planner: Any = None,
+        demo_speed: float = 1.0,
     ) -> None:
         self._cache = _PublicStateCache()
         self._submit_fn = submit_fn
         self._orders: list[dict[str, Any]] = []
         self._lock = threading.Lock()
-        self._cache.update_arbiter('IDLE', [0.0, 0.0, 90.0, 0.0, 90.0, 0.0])
+        self.geometry = geometry or SceneGeometry()
+        self.tracker = SceneTracker(self.geometry)
+        self._demo = None
+        if demo:
+            from .demo import DemoAssembler
+
+            self._demo = DemoAssembler(
+                planner=demo_planner or AssemblyPlanner(),
+                geometry=self.geometry,
+                update_arbiter=lambda st, q, g: self._cache.update_arbiter(st, q, g),
+                update_fsm=self._demo_update_fsm,
+                set_steps=self._demo_set_steps,
+                speed=demo_speed,
+            )
+        self._cache.update_arbiter('IDLE', [0.0, 0.0, 90.0, 0.0, 90.0, 0.0], 0.6)
         self._cache.update_fsm(
             fsm_state='IDLE',
             active_order_id='',
@@ -328,13 +375,42 @@ class StandaloneBridge:
             queued_count=len(orders_copy),
             orders=orders_copy,
         )
+        if self._demo is not None:
+            self._demo.enqueue(order_id, design)
         return {
             'ok': True,
             'http_equiv_code': 201,
             'order_id': order_id,
             'total_blocks': len(blocks),
-            'message': 'Order accepted (standalone mode)',
+            'message': 'Order accepted (standalone demo)' if self._demo else 'Order accepted (standalone mode)',
         }
+
+    # ---- --demo 가짜 조립 콜백 -------------------------------------------
+    def _demo_set_steps(self, order_id: str, steps: list[dict[str, Any]]) -> None:
+        self.tracker.set_from_service(order_id, steps)
+        self._cache.set_scene(self.tracker.scene())
+
+    def _demo_update_fsm(self, *, holding_block: Any = None, **kw: Any) -> None:
+        del holding_block
+        oid = kw['active_order_id']
+        with self._lock:
+            for o in self._orders:
+                if o['order_id'] == oid:
+                    o['completed_blocks'] = int(kw['completed_blocks'])
+                    o['status'] = 'DONE' if kw['fsm_state'] == 'WAITING_PICKUP' else 'RUNNING'
+            if kw['fsm_state'] == 'WAITING_PICKUP':
+                self._orders = [o for o in self._orders if o['order_id'] != oid]
+            for i, o in enumerate(self._orders):
+                o['queue_position'] = i
+            orders_copy = [dict(o) for o in self._orders]
+        self._cache.update_fsm(queued_count=len(orders_copy), orders=orders_copy, **kw)
+
+    def get_scene(self) -> tuple[int, dict[str, Any]]:
+        return self._cache.scene()
+
+    def stop(self) -> None:
+        if self._demo is not None:
+            self._demo.stop()
 
     def get_public_snapshot(self) -> dict[str, Any]:
         return self._cache.snapshot(fsm_connected=self.fsm_connected)
@@ -359,8 +435,13 @@ try:
     from rclpy.executors import SingleThreadedExecutor
     from rclpy.node import Node
     from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-    from hyeopdong_interfaces.msg import ArbiterStatus, FsmStatus
+    from hyeopdong_interfaces.msg import ArbiterStatus, FsmStatus, StationConfig
     from hyeopdong_interfaces.srv import SubmitOrder
+
+    try:  # 새 읽기 전용 서비스: 예전 빌드(인터페이스에 없음)에서도 client_web 은 계속 동작해야 한다.
+        from hyeopdong_interfaces.srv import GetOrderSteps
+    except ImportError:  # pragma: no cover - 오래된 hyeopdong_interfaces 빌드
+        GetOrderSteps = None  # type: ignore[assignment,misc]
 
     _ROS_AVAILABLE = True
 except ImportError:  # pragma: no cover - only when ROS 2 environment is absent
@@ -374,8 +455,10 @@ class ClientRosBridge(Node):  # type: ignore[misc]
 
     Creates ONLY:
       - ServiceClient `/cell/fsm/submit_order` (SubmitOrder)
+      - ServiceClient `/cell/fsm/get_order_steps` (GetOrderSteps, 읽기 전용 — 관전 3D 블록)
       - Subscription `/cell/fsm/status` (FsmStatus, RELIABLE + TRANSIENT_LOCAL)
       - Subscription `/cell/arbiter/status` (ArbiterStatus, RELIABLE + TRANSIENT_LOCAL)
+      - Subscription `/cell/station/config` (StationConfig, 읽기 전용 — 판 위치)
 
     Zero motion, transition, estop, or lease clients are created or imported.
     """
@@ -386,12 +469,20 @@ class ClientRosBridge(Node):  # type: ignore[misc]
         node_name: str = 'client_web_bridge',
         context: Context | None = None,
         submit_fn: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
+        geometry: SceneGeometry | None = None,
     ) -> None:
         if not _ROS_AVAILABLE:
             raise RuntimeError('ROS 2 (rclpy / hyeopdong_interfaces) is not available')
         super().__init__(node_name, context=context)
         self._cache = _PublicStateCache()
         self._submit_fn = submit_fn
+        self.geometry = geometry or SceneGeometry()
+        self.tracker = SceneTracker(self.geometry)
+        self._steps_lock = threading.Lock()
+        self._steps_key: tuple[Any, ...] | None = None
+        self._steps_pending = False
+        self._steps_dirty = False
+        self._last_fsm: dict[str, Any] = {}
 
         status_qos = QoSProfile(
             reliability=ReliabilityPolicy.RELIABLE,
@@ -400,22 +491,92 @@ class ClientRosBridge(Node):  # type: ignore[misc]
             depth=1,
         )
 
-        # Strictly ONLY these three ROS 2 interfaces:
+        # Strictly ONLY these ROS 2 interfaces (주문 제출 1개 + 나머지는 전부 읽기 전용):
         self._submit_client = self.create_client(SubmitOrder, '/cell/fsm/submit_order')
+        self._steps_client = (
+            self.create_client(GetOrderSteps, '/cell/fsm/get_order_steps')
+            if GetOrderSteps is not None
+            else None
+        )
         self._fsm_sub = self.create_subscription(
             FsmStatus, '/cell/fsm/status', self._on_fsm_status, status_qos
         )
         self._arbiter_sub = self.create_subscription(
             ArbiterStatus, '/cell/arbiter/status', self._on_arbiter_status, status_qos
         )
+        self._station_sub = self.create_subscription(
+            StationConfig, '/cell/station/config', self._on_station_config, status_qos
+        )
 
     def _on_arbiter_status(self, msg: ArbiterStatus) -> None:
-        # Read-only spectator fields ONLY: joint_deg[6] and packml_state.
+        # Read-only spectator fields ONLY: joint_deg[6], gripper_rad and packml_state.
         # Explicitly discard all lease tokens, owners, roles, pins, estop reasons, etc.
         self._cache.update_arbiter(
             packml_state=str(msg.packml_state),
             joint_deg=list(msg.joint_deg)[:6],
+            gripper_rad=float(msg.gripper_rad),
         )
+
+    def _on_station_config(self, msg: StationConfig) -> None:
+        # 판 위치만 쓴다 (실제 셀 기준점과 화면을 맞춤). 다른 값은 화면에 내보내지 않는다.
+        if self.geometry.apply_station_json(str(msg.station_yaml_json), float(msg.plate_top_z_mm)):
+            self._steps_key = None
+            self._refresh_scene()
+
+    # ---- 3D 블록 목록 ---------------------------------------------------
+    def _refresh_scene(self) -> None:
+        f = self._last_fsm
+        if not f:
+            return
+        key = (
+            f['order_id'], f['completed_blocks'], f['current_step_order'],
+            f['fsm_state'], f['substep'], self.geometry.version,
+        )
+        if key == self._steps_key:
+            return
+        self._steps_key = key
+        cli = self._steps_client
+        if cli is not None and cli.service_is_ready():
+            with self._steps_lock:
+                if self._steps_pending:
+                    self._steps_dirty = True
+                    return
+                self._steps_pending = True
+            req = GetOrderSteps.Request()
+            req.order_id = str(f['order_id'])
+            fut = cli.call_async(req)
+            fut.add_done_callback(self._on_steps_done)
+            return
+        # 서비스가 없으면(메인 PC 가 아직 새 빌드 전) 진행 기록으로 대신 쌓는다.
+        self.tracker.on_fsm_fallback(
+            order_id=str(f['order_id']),
+            completed_blocks=int(f['completed_blocks']),
+            holding_block_json=str(f['holding_block_json']),
+        )
+        self._cache.set_scene(self.tracker.scene())
+
+    def _on_steps_done(self, fut: Any) -> None:
+        try:
+            resp = fut.result()
+        except Exception:
+            resp = None
+        if resp is not None and bool(resp.ok):
+            self.tracker.set_from_steps_json(str(resp.order_id), str(resp.steps_json))
+        elif resp is not None and not str(self._last_fsm.get('order_id', '')):
+            self.tracker.clear()
+        self._cache.set_scene(self.tracker.scene())
+        with self._steps_lock:
+            self._steps_pending = False
+            again, self._steps_dirty = self._steps_dirty, False
+        if again:
+            self._steps_key = None
+            self._refresh_scene()
+
+    def get_scene(self) -> tuple[int, dict[str, Any]]:
+        return self._cache.scene()
+
+    def stop(self) -> None:
+        return
 
     def _on_fsm_status(self, msg: FsmStatus) -> None:
         sanitized_orders = _parse_sanitized_orders(str(msg.orders_summary_json))
@@ -431,6 +592,15 @@ class ClientRosBridge(Node):  # type: ignore[misc]
             queued_count=int(msg.queued_count),
             orders=sanitized_orders,
         )
+        self._last_fsm = {
+            'order_id': str(msg.active_order_id),
+            'completed_blocks': int(msg.completed_blocks),
+            'current_step_order': int(msg.current_step_order),
+            'fsm_state': str(msg.fsm_state),
+            'substep': str(msg.substep),
+            'holding_block_json': str(msg.holding_block_json),
+        }
+        self._refresh_scene()
 
     @property
     def fsm_connected(self) -> bool:
@@ -517,6 +687,7 @@ class ClientWebHTTPServer(ThreadingHTTPServer):
         repo_root: Path | None = None,
         static_dir: Path | None = None,
         sse_heartbeat_sec: float = 5.0,
+        robot_model: RobotModelProvider | None = None,
     ) -> None:
         self.bridge = bridge
         self.planner = planner or AssemblyPlanner()
@@ -524,11 +695,15 @@ class ClientWebHTTPServer(ThreadingHTTPServer):
         self.static_dir = static_dir or STATIC_DIR
         self.sse_heartbeat_sec = float(sse_heartbeat_sec)
         self.shutdown_event = threading.Event()
+        self.robot_model = robot_model or RobotModelProvider()
         super().__init__(server_address, ClientWebRequestHandler)
 
     def shutdown(self) -> None:
         self.shutdown_event.set()
         self.bridge.wake_all()
+        stop = getattr(self.bridge, 'stop', None)
+        if callable(stop):
+            stop()
         super().shutdown()
 
 
@@ -637,6 +812,45 @@ class ClientWebRequestHandler(BaseHTTPRequestHandler):
             self._serve_static('watch.js', 'application/javascript; charset=utf-8')
             return
 
+        if path == '/watch3d.js':
+            self._serve_static('watch3d.js', 'application/javascript; charset=utf-8')
+            return
+
+        if path in ('/vendor/three.module.min.js', '/vendor/OrbitControls.js'):
+            self._serve_static(path.lstrip('/'), 'application/javascript; charset=utf-8')
+            return
+
+        # ---- 3D 관전용 (읽기 전용) ----
+        if path == '/api/watch/robot':
+            self._send_json(HTTPStatus.OK, {'ok': True, **self.server.robot_model.model()})
+            return
+
+        if path.startswith('/api/watch/mesh/'):
+            try:
+                idx = int(path[len('/api/watch/mesh/'):])
+            except ValueError:
+                idx = -1
+            if 'gzip' in (self.headers.get('Accept-Encoding') or ''):
+                data = self.server.robot_model.mesh_gzip(idx)
+                extra = {'Content-Encoding': 'gzip'}
+            else:
+                data = self.server.robot_model.mesh(idx)
+                extra = None
+            if data is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': 'Mesh not found'})
+                return
+            self._send_bytes(HTTPStatus.OK, data, 'application/octet-stream', extra)
+            return
+
+        if path == '/api/watch/board':
+            self._send_json(HTTPStatus.OK, {'ok': True, **self.server.bridge.geometry.board()})
+            return
+
+        if path == '/api/watch/scene':
+            scene_seq, scene = self.server.bridge.get_scene()
+            self._send_json(HTTPStatus.OK, {'ok': True, 'scene_seq': scene_seq, **scene})
+            return
+
         if path == '/health':
             self._send_json(
                 HTTPStatus.OK,
@@ -678,11 +892,24 @@ class ClientWebRequestHandler(BaseHTTPRequestHandler):
         self.send_header('X-Accel-Buffering', 'no')
         self.end_headers()
 
+        last_scene_seq = -1
+
+        def _send_scene_if_changed() -> None:
+            # 블록 목록은 바뀔 때만 'scene' 이벤트로 보낸다 (관절 각도 갱신마다 보내지 않음).
+            nonlocal last_scene_seq
+            scene_seq, scene = self.server.bridge.get_scene()
+            if scene_seq == last_scene_seq:
+                return
+            last_scene_seq = scene_seq
+            body = json.dumps({'scene_seq': scene_seq, **scene}, ensure_ascii=False)
+            self.wfile.write(f"event: scene\ndata: {body}\n\n".encode('utf-8'))
+
         try:
             snap = self.server.bridge.get_public_snapshot()
             last_seq = int(snap.get('seq', 0))
             payload = f"event: snapshot\ndata: {json.dumps(snap, ensure_ascii=False)}\n\n"
             self.wfile.write(payload.encode('utf-8'))
+            _send_scene_if_changed()
             self.wfile.flush()
 
             last_heartbeat = time.monotonic()
@@ -696,6 +923,8 @@ class ClientWebRequestHandler(BaseHTTPRequestHandler):
                     last_seq = new_seq
                     msg = f"event: snapshot\ndata: {json.dumps(updated, ensure_ascii=False)}\n\n"
                     self.wfile.write(msg.encode('utf-8'))
+                    if int(updated.get('scene_seq', -1)) != last_scene_seq:
+                        _send_scene_if_changed()
                     self.wfile.flush()
                     last_heartbeat = time.monotonic()
                 elif time.monotonic() - last_heartbeat >= self.server.sse_heartbeat_sec:
@@ -819,6 +1048,7 @@ def create_server(
     repo_root: Path | None = None,
     sse_heartbeat_sec: float = 5.0,
     planner: Any = None,
+    robot_model: RobotModelProvider | None = None,
 ) -> ClientWebHTTPServer:
     """Create a configured ClientWebHTTPServer instance."""
     if bridge is None:
@@ -832,6 +1062,7 @@ def create_server(
         planner=planner,
         repo_root=repo_root,
         sse_heartbeat_sec=sse_heartbeat_sec,
+        robot_model=robot_model,
     )
 
 
@@ -854,6 +1085,12 @@ def main(argv: list[str] | None = None) -> int:
         default='team',
         help='team: assembly_planner (기본) / script: block_world_game 규칙·드라이런 (block_fsm_node --skills script 와 같이)',
     )
+    parser.add_argument(
+        '--demo',
+        action='store_true',
+        help='--standalone 과 함께: 주문하면 가짜 로봇이 블록을 쌓는 모습을 /watch 3D 로 보여 줌 (로봇 통신 없음)',
+    )
+    parser.add_argument('--demo-speed', type=float, default=1.0, help='--demo 진행 속도 배율 (기본 1.0)')
     args, _unknown = parser.parse_known_args(argv)
     planner = None
     if args.planner == 'script':
@@ -865,8 +1102,10 @@ def main(argv: list[str] | None = None) -> int:
     ros_ctx = None
     bridge: ClientRosBridge | StandaloneBridge
 
+    if args.demo and not args.standalone:
+        parser.error('--demo 는 --standalone 과 함께만 쓸 수 있어요 (실제 셀에 가짜 값을 섞지 않음)')
     if args.standalone:
-        bridge = StandaloneBridge()
+        bridge = StandaloneBridge(demo=args.demo, demo_planner=planner, demo_speed=args.demo_speed)
     else:
         if not _ROS_AVAILABLE:
             raise RuntimeError('ROS 2 packages unavailable; pass --standalone to run without ROS 2')
@@ -897,7 +1136,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(
             f'[client_web] Serving on http://{args.host}:{args.port} '
-            f'(mode={"standalone" if args.standalone else "ros2"})',
+            f'(mode={("standalone+demo" if args.demo else "standalone") if args.standalone else "ros2"})',
             flush=True,
         )
         while not stop_ev.is_set():

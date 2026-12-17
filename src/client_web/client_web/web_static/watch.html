@@ -26,7 +26,7 @@
     padding: 20px;
   }
   .wrap {
-    max-width: 960px;
+    max-width: 1180px;
     margin: 0 auto;
     display: grid;
     gap: 16px;
@@ -143,6 +143,64 @@
   th { color: var(--muted); font-weight: 700; }
   tr.highlight { background: rgba(56, 189, 248, 0.14); }
   .empty { color: var(--muted); text-align: center; padding: 16px; }
+  .view3d-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .view3d-head h2 { margin: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+  .toolbar button {
+    border: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.6);
+    color: var(--ink);
+    border-radius: 8px;
+    padding: 4px 10px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .toolbar button[aria-pressed="true"] { border-color: var(--accent); color: #bae6fd; }
+  #view3d {
+    position: relative;
+    height: min(62vh, 560px);
+    min-height: 320px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #0b1220;
+  }
+  #view3d canvas { display: block; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .legend i {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    margin-right: 6px;
+    vertical-align: -1px;
+  }
+  .legend .solid { background: #e5484d; }
+  .legend .target { background: rgba(229, 72, 77, 0.45); outline: 1px solid #fff; }
+  .legend .ghost { background: rgba(229, 72, 77, 0.16); }
+  #view3d-note {
+    position: absolute;
+    left: 10px;
+    bottom: 8px;
+    color: var(--muted);
+    font-size: 11px;
+    pointer-events: none;
+  }
 </style>
 </head>
 <body>
@@ -157,6 +215,24 @@
         <span id="fsm-badge" class="badge warn">셀 상태 대기</span>
       </div>
     </header>
+
+    <section class="card">
+      <div class="view3d-head">
+        <h2>실시간 3D 조립 모습</h2>
+        <div class="toolbar" id="view3d-views"></div>
+        <div class="toolbar">
+          <button id="toggle-ghost" type="button" aria-pressed="true">도면 미리보기</button>
+          <button id="toggle-robot" type="button" aria-pressed="true">로봇</button>
+        </div>
+      </div>
+      <div id="view3d"><div id="view3d-note">3D 불러오는 중...</div></div>
+      <div class="legend">
+        <span><i class="solid"></i>놓인 블록</span>
+        <span><i class="target"></i>지금 놓을 자리</span>
+        <span><i class="ghost"></i>앞으로 놓을 블록</span>
+        <span id="scene-source">블록 정보: -</span>
+      </div>
+    </section>
 
     <div class="grid">
       <section class="card">

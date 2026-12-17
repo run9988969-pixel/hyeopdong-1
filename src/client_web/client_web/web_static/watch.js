@@ -1,4 +1,5 @@
 // Read-only spectator dashboard script subscribing to /api/watch/stream (SSE).
+import {createWatch3D} from '/watch3d.js';
 
 const params = new URLSearchParams(window.location.search);
 const trackedOrderId = (params.get('order') || '').trim();
@@ -89,6 +90,55 @@ function renderSnapshot(snap) {
   }
 }
 
+// ---- 3D 화면 ----
+const SOURCE_TEXT = {
+  service: '블록 정보: FSM 에서 받음 (전체)',
+  fallback: '블록 정보: 진행 기록으로 표시 (이 페이지 서버가 켜진 뒤 블록만)',
+  none: '블록 정보: 진행 중인 주문 없음',
+};
+const sceneSourceEl = document.getElementById('scene-source');
+const noteEl = document.getElementById('view3d-note');
+let w3d = null;
+let pendingScene = null;
+let pendingSnap = null;
+
+createWatch3D(document.getElementById('view3d'), {
+  onInfo: (info) => {
+    noteEl.textContent = info.mesh ? '' : '간단한 로봇 모양으로 표시 중 (로봇 메쉬 없음)';
+  },
+}).then((api) => {
+  w3d = api;
+  if (params.get('debug') === '1') window.__w3d = api;
+  const viewsEl = document.getElementById('view3d-views');
+  for (const n of api.views) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = n;
+    b.onclick = () => api.view(n);
+    viewsEl.append(b);
+  }
+  const toggle = (id, fn) => {
+    const b = document.getElementById(id);
+    b.onclick = () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', String(on));
+      fn(on);
+    };
+  };
+  toggle('toggle-ghost', (on) => api.setGhost(on));
+  toggle('toggle-robot', (on) => api.setRobotVisible(on));
+  if (pendingScene) api.setScene(pendingScene);
+  if (pendingSnap) api.setSnapshot(pendingSnap);
+}).catch((err) => {
+  noteEl.textContent = `3D 화면을 열 수 없어요: ${err?.message || err}`;
+});
+
+function renderScene(sc) {
+  sceneSourceEl.textContent = SOURCE_TEXT[sc?.source] || SOURCE_TEXT.none;
+  if (w3d) w3d.setScene(sc);
+  else pendingScene = sc;
+}
+
 function connectStream() {
   const es = new EventSource('/api/watch/stream');
   es.addEventListener('open', () => {
@@ -99,6 +149,15 @@ function connectStream() {
     try {
       const data = JSON.parse(ev.data);
       renderSnapshot(data);
+      if (w3d) w3d.setSnapshot(data);
+      else pendingSnap = data;
+    } catch {
+      // Ignore malformed frames
+    }
+  });
+  es.addEventListener('scene', (ev) => {
+    try {
+      renderScene(JSON.parse(ev.data));
     } catch {
       // Ignore malformed frames
     }
