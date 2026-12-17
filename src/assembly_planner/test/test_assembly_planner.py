@@ -279,3 +279,84 @@ def test_exports_and_dataclasses() -> None:
         board={'cols': 24}, blocks=[pb],
     )
     assert ap.to_dict()['blocks'][0]['regrasp'] is False
+
+
+# ---- 12/17 층 안 순서: 블록 사이 끼워 넣기 최소 + 좌→우 ---------------------------------
+def _b(i, t, x, y, layer=1, rot=0, base=None):
+    return {'id': i, 'type': t, 'color': 'red', 'x': x, 'y': y, 'layer': layer,
+            'base_mm': (layer - 1) * 19.0 if base is None else base, 'rotation': rot}
+
+
+def _between_count(plan_blocks):
+    from assembly_planner.geometry import GridState
+    from assembly_planner.rules.layer_order import count_between
+    planner = AssemblyPlanner()
+    recs = {r.id: r for r in planner._from_blocks(plan_blocks, planner.load_config())}
+    return count_between(GridState(), [recs[b['id']] for b in sorted(plan_blocks, key=lambda b: b['order'])])
+
+
+def test_ring_wall_minimizes_between_insertions() -> None:
+    """2x2 8개 고리(가운데 빈 칸): 모서리부터 놓던 예전 순서는 4번 끼웠음 → 고리를 닫는 1번만."""
+    ring = [(0, 0), (4, 0), (0, 4), (4, 4), (2, 0), (0, 2), (4, 2), (2, 4)]   # 사람이 모서리 먼저 놓은 순서
+    design = {'blocks': [_b(i + 1, '2x2', 10 + x, 10 + y) for i, (x, y) in enumerate(ring)]}
+    plan = plan_design(design)
+    assert plan['robot_ready'] is True
+    assert all(b['grip'] for b in plan['blocks'])
+    assert _between_count(plan['blocks']) == 1
+
+
+def test_row_is_built_left_to_right() -> None:
+    """떨어진 블록 한 줄은 x 가 작은 쪽부터 (사람이 놓은 순서와 상관없이)."""
+    xs = [12, 4, 20, 8, 16]
+    design = {'blocks': [_b(i + 1, '2x2', x, 6) for i, x in enumerate(xs)]}
+    plan = plan_design(design)
+    assert [b['x'] for b in plan['blocks']] == sorted(xs)
+
+
+def test_layers_finish_before_next_layer() -> None:
+    """한 층을 다 놓은 뒤 위층 (1층 → 2층)."""
+    design = {'blocks': [
+        _b(1, '2x2', 4, 4), _b(2, '2x2', 4, 4, layer=2), _b(3, '2x2', 8, 4), _b(4, '2x2', 8, 4, layer=2),
+    ]}
+    plan = plan_design(design)
+    layers = [b['layer'] for b in plan['blocks']]
+    assert layers == sorted(layers)
+
+
+def test_greedy_matches_feasibility_on_big_layer() -> None:
+    """DP 범위를 넘는 큰 층(탐욕): 모든 블록이 놓는 순간 잡을 수 있음 + 끼움이 예전보다 적음."""
+    from assembly_planner.geometry import GridState
+    from assembly_planner.rules.grip_and_order import solve_slot
+    from assembly_planner.rules.layer_order import count_between, order_layer
+    planner = AssemblyPlanner()
+    cells = [(x, y) for y in range(0, 12, 2) for x in range(0, 12, 2) if (x in (0, 10) or y in (0, 10))]
+    raw = [_b(i + 1, '2x2', 4 + x, 4 + y) for i, (x, y) in enumerate(cells)]   # 6x6 칸 고리 20개
+    grid = GridState()
+    recs = planner._from_blocks(raw, planner.load_config())
+    for r in recs:
+        grid.add(r)
+    res = order_layer(grid, recs, lambda o: False, dp_max=0)
+    assert res is not None
+    order, grips = res
+    assert len(order) == len(recs) and all(grips[b.id] for b in order)
+    old = solve_slot(grid, recs)
+    assert old.ok
+    # 고리는 닫는 마지막 1개만 끼울 수밖에 없음
+    assert count_between(GridState(), order) == 1
+    assert count_between(GridState(), order) <= count_between(GridState(), old.order)
+
+
+def test_layer_order_dp_speed() -> None:
+    """DP 최대(14개) 층도 금방 (주문 접수 때 계산)."""
+    import time
+    from assembly_planner.geometry import GridState
+    from assembly_planner.rules.layer_order import DP_MAX, order_layer
+    planner = AssemblyPlanner()
+    raw = [_b(i + 1, '2x2', 2 + (i % 7) * 3, 2 + (i // 7) * 6) for i in range(DP_MAX)]
+    grid = GridState()
+    recs = planner._from_blocks(raw, planner.load_config())
+    for r in recs:
+        grid.add(r)
+    t = time.monotonic()
+    assert order_layer(grid, recs, lambda o: False) is not None
+    assert time.monotonic() - t < 3.0

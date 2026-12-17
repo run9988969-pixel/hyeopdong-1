@@ -323,8 +323,79 @@ function solveSlotLong(list,extra){
   if(ORDER_MODE==='mrv')return m;
   return m.tight<base.tight?m:base;
 }
+// ── 12/17 층 안 순서: 블록 사이 끼워 넣기 최소 + 좌→우 ──
+// 로봇 팔로 이미 놓인 두 블록 사이(틈 0.3 mm)에 내려 끼우는 것은 위험 → 층마다(한 층을 다 놓고 위층) 순서를 다시 정함.
+//  조건: 놓는 순간 손가락이 들어갈 것 (gripAxes 와 같은 손가락 띠 검사)
+//  비용: ① 지붕을 먼저 놓은 뒤 일반 블록 (지붕이 높아 옆 블록 놓을 때 RG2 몸체가 닿을 수 있음 → 지붕은 층 맨 뒤)
+//        ② 끼움 = 놓을 때 이미 놓인 블록이 양쪽(좌우 또는 앞뒤)에 바로 붙음
+//        ③ 3×2 짧은 면으로만 잡힘 (방향 바꾸기 자리 다시 잡기)
+//        ④ 좌→우(칸 x 작은 쪽, 같으면 y 작은 쪽)에서 벗어난 정도
+//  블록 ≤ LAYER_DP_MAX 인 층은 모든 순서 중 최소(부분집합 DP), 큰 층은 앞에서부터 고름
+//  (지금 잡을 수 있고 나머지도 끝까지 놓을 수 있는 블록 중 일반·끼움 아님을 좌→우로 먼저).
+//  로봇 쪽 src/assembly_planner/.../rules/layer_order.py 와 같은 규칙·동점 처리 → 같은 순서.
+let GAP_ORDER=true;
+const LAYER_DP_MAX=14;
+function layerOrder(list){
+  const B=[...list].sort((a,b)=>a.x-b.x||a.y-b.y||a.id-b.id),n=B.length,idx=new Map(B.map((b,i)=>[b.id,i]));
+  const zov=(a,b)=>a.z<b.z+b.h&&b.z<a.z+a.h;
+  const near=(b,cl,keep)=>{const js=new Set();let low=false;
+    for(const[x,y]of cl)for(const o of at(x,y)){if(o.id===b.id||!keep(o))continue;const j=idx.get(o.id);if(j!=null)js.add(j);else if(o.s<b.s)low=true}
+    return {js:[...js],low}};
+  const AX=B.map(b=>gripCands(b).map(ax=>({ax,short:isShortGrip(b,ax),...near(b,strip(b,ax),o=>o.z+o.h>b.z)})));
+  const SD=B.map(b=>{const x0=b.x,y0=b.y,x1=b.x+b.w-1,y1=b.y+b.d-1,R=[[],[],[],[]];
+    for(let y=y0;y<=y1;y++){R[0].push([x0-1,y]);R[1].push([x1+1,y])}
+    for(let x=x0;x<=x1;x++){R[2].push([x,y0-1]);R[3].push([x,y1+1])}
+    return R.map(r=>near(b,r,o=>zov(o,b)))});
+  const roof=B.map(b=>!!TYPES[b.type].roof);
+  const has=(P,js)=>js.some(j=>P[j]);
+  const open=(i,P)=>AX[i].filter(a=>!a.low&&!has(P,a.js));
+  const between=(i,P)=>{const s=SD[i].map(r=>r.low||has(P,r.js));return (s[0]&&s[1])||(s[2]&&s[3])};
+  const done=seq=>{const P=new Uint8Array(n),grip=new Map();for(const i of seq){grip.set(B[i].id,open(i,P).map(a=>a.ax));P[i]=1}return {order:seq.map(i=>B[i]),grip}};
+  if(n<=LAYER_DP_MAX){
+    const bits=js=>js.reduce((m,j)=>m|1<<j,0);
+    const AM=AX.map(a=>a.map(o=>({low:o.low,short:o.short,m:bits(o.js)}))),SM=SD.map(r=>r.map(o=>({low:o.low,m:bits(o.js)})));
+    const rm=roof.reduce((m,r,i)=>r?m|1<<i:m,0),full=(1<<n)-1;
+    const cost=new Float64Array(1<<n).fill(Infinity),ch=new Int8Array(1<<n).fill(-1);cost[full]=0;
+    const pc=m=>{let c=0;for(;m;m&=m-1)c++;return c};
+    for(let m=full-1;m>=0;m--){
+      const k=pc(m);let best=Infinity,bi=-1;
+      for(let i=0;i<n;i++){
+        const bit=1<<i;if(m&bit||cost[m|bit]===Infinity)continue;
+        const op=AM[i].filter(a=>!a.low&&!(a.m&m));if(!op.length)continue;
+        const s=SM[i].map(r=>r.low||!!(r.m&m)),bt=(s[0]&&s[1])||(s[2]&&s[3]);
+        const c=(!roof[i]&&(m&rm)?2**40:0)+(bt?2**20:0)+(op.every(a=>a.short)?2**10:0)+Math.abs(i-k)+cost[m|bit];
+        if(c<best){best=c;bi=i}
+      }
+      cost[m]=best;ch[m]=bi;
+    }
+    if(cost[0]===Infinity)return null;
+    const seq=[];for(let m=0;m!==full;m|=1<<ch[m])seq.push(ch[m]);
+    return done(seq);
+  }
+  // 큰 층: 앞에서부터
+  const solvable=(rem,P0)=>{const P=Uint8Array.from(P0),R=[...rem];for(const i of R)P[i]=1;
+    while(R.length){const k=R.findIndex(i=>{P[i]=0;const ok=open(i,P).length>0;P[i]=1;return ok});if(k<0)return false;P[R[k]]=0;R.splice(k,1)}
+    return true};
+  const P=new Uint8Array(n),seq=[];
+  if(!solvable([...Array(n).keys()],P))return null;
+  while(seq.length<n){
+    let pick=-1;
+    for(const[roofOk,gapOk]of[[false,false],[false,true],[true,false],[true,true]]){
+      for(let i=0;i<n&&pick<0;i++){
+        if(P[i]||roof[i]!==roofOk||!open(i,P).length||(!gapOk&&between(i,P)))continue;
+        P[i]=1;const ok=solvable([...Array(n).keys()].filter(j=>!P[j]),P);P[i]=0;
+        if(ok)pick=i;
+      }
+      if(pick>=0)break;
+    }
+    if(pick<0)return null;
+    seq.push(pick);P[pick]=1;
+  }
+  return done(seq);
+}
 // extra: 아직 놓지 않은 후보 블록. slots: 다시 풀 층 목록(없으면 전부)
-function solve(extra,slots){
+// optimize: 최종 순서용 (reorder). 설치 판정(solveFor)은 빠른 벗겨내기만
+function solve(extra,slots,optimize){
   const by=new Map();
   for(const b of blocks.values())if(!slots||slots.has(b.s))(by.get(b.s)||by.set(b.s,[]).get(b.s)).push(b);
   if(extra)(by.get(extra.s)||by.set(extra.s,[]).get(extra.s)).push(extra);
@@ -332,13 +403,20 @@ function solve(extra,slots){
   for(const[sl,list]of[...by].sort((a,b)=>a[0]-b[0])){
     const r=solveSlot(list,extra);
     if(!r.ok)fail.push(sl);
-    r.order.forEach((b,i)=>ord.set(b.id,i));
-    for(const[k,v]of r.grip)grip.set(k,v);
+    let order=r.order,gr=r.grip;
+    if(optimize&&GAP_ORDER&&r.ok&&!extra){
+      // 긴 면만으로 안 되는 층만 3×2 짧은 면 허용 (solveSlot 과 같음)
+      const short=list.some(b=>b.type==='3x2')&&!solveSlotLong(list).ok;
+      const o=short?withShort(()=>layerOrder(list)):layerOrder(list);
+      if(o){order=o.order;gr=o.grip}
+    }
+    order.forEach((b,i)=>ord.set(b.id,i));
+    for(const[k,v]of gr)grip.set(k,v);
   }
   return {ord,grip,fail};
 }
 let ORD=new Map(),GRIP=new Map();
-function reorder(){const r=solve();ORD=r.ord;GRIP=r.grip;BAD=audit()}
+function reorder(){const r=solve(null,null,true);ORD=r.ord;GRIP=r.grip;BAD=audit()}
 // 지붕 위에 놓을 때는 그 지붕의 돌기 2칸을 모두 덮어야 함 (고정 규칙)
 function roofCheck(c){
   if(c.z<=0)return null;

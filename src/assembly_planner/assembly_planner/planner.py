@@ -128,7 +128,7 @@ class AssemblyPlanner:
         self, grid: GridState, rules_cfg: dict[str, Any]
     ) -> AssemblyPlan:
         ctx = RuleContext.from_rules_cfg(grid, rules_cfg)
-        sol = solve(grid, clear=ctx.clear)
+        sol = solve(grid, clear=ctx.clear, optimize=True)
         bad = self._audit(grid, sol.ord, rules_cfg)
 
         ungrippable = sorted(

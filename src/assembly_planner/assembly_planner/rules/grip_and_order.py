@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from ..geometry import CLEAR, GridState, grip_axes, near_blocks
 from ..models import BlockRecord
 from .base import Rule, RuleContext
+from .layer_order import order_layer
 
 
 @dataclass
@@ -68,8 +69,13 @@ def solve(
     extra: BlockRecord | None = None,
     slots: set[int] | None = None,
     clear: int = CLEAR,
+    optimize: bool = False,
 ) -> SolveResult:
-    """Solve assembly order and available grip axes across layer slots."""
+    """Solve assembly order and available grip axes across layer slots.
+
+    optimize=True (최종 계획용): 층마다 '블록 사이 끼워 넣기 최소 + 좌→우' 순서로 바꾼다
+    (rules/layer_order.py). 가능/불가능 판정은 벗겨내기와 같다. 규칙 검사(solve_for)는 빠른 벗겨내기만 쓴다.
+    """
     by_slot: dict[int, list[BlockRecord]] = {}
     for b in grid.blocks.values():
         if slots is None or b.s in slots:
@@ -85,9 +91,14 @@ def solve(
         res = solve_slot(grid, by_slot[sl], extra=extra, clear=clear)
         if not res.ok:
             fail.append(sl)
-        for idx, b in enumerate(res.order):
+        order, grips = res.order, res.grip
+        if optimize and res.ok and extra is None:
+            better = order_layer(grid, by_slot[sl], lambda o, _s=sl: o.s < _s, clear=clear)
+            if better is not None:
+                order, grips = better
+        for idx, b in enumerate(order):
             ord_map[b.id] = idx
-        for bid, axes in res.grip.items():
+        for bid, axes in grips.items():
             grip_map[bid] = axes
 
     return SolveResult(ord=ord_map, grip=grip_map, fail=fail)
