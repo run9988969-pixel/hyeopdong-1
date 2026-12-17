@@ -35,6 +35,7 @@
     <code id="comm-mini">–</code>
   </div>
   <span class="tabs-spacer"></span>
+  <span id="toast-note"></span>
   <span id="rec-note"></span>
 </nav>
 
@@ -63,6 +64,12 @@
     <section class="panel live-log-panel" id="live-log-panel">
       <div class="log-head">
         <h2>실시간 통합 로그 <small id="live-log-count">0건</small></h2>
+        <div class="log-filters" role="group" aria-label="로그 채널 필터">
+          <button type="button" data-log-ch="all" aria-pressed="true">전체</button>
+          <button type="button" data-log-ch="robot" aria-pressed="false">로봇·안전</button>
+          <button type="button" data-log-ch="cmd" aria-pressed="false">명령</button>
+          <button type="button" data-log-ch="proc" aria-pressed="false">공정·스킬</button>
+        </div>
         <div class="log-filters" role="group" aria-label="로그 레벨 필터">
           <button type="button" data-log-filter="all" aria-pressed="true">전체</button>
           <button type="button" data-log-filter="info" aria-pressed="false">INFO</button>

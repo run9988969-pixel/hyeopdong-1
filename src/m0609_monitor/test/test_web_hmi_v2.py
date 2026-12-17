@@ -99,7 +99,7 @@ def test_rbac_read_filtering_on_state_and_stream_and_http11(tmp_path, robot):
         assert sse_viewer['audit'] == []
         assert sse_viewer['programs'] == []
         assert sse_viewer['node_events'] == []
-        assert sse_viewer['rec'] is None
+        assert sse_viewer['rec'] is not None
 
         # 3) operator 토큰: 전체 텔레메트리 + rec 유지, 관리자 전용 audit/programs 비노출
         st, raw, _ = _req(

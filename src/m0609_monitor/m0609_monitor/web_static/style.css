@@ -328,7 +328,9 @@ input,select{font:inherit;color:var(--text);background:var(--bg);border:1px soli
 .proc-st-pill.running{background:#182430;color:var(--info)}
 .proc-st-pill.queued{background:#25292c;color:var(--text)}
 .proc-st-pill.paused{background:#2f2614;color:var(--warn)}
-.proc-st-pill.completed{background:#19281d;color:var(--ok)}
+#toast-note{font-size:12px;color:var(--info);margin-right:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px}
+#toast-note.err{color:var(--stop)}
+.proc-st-pill.completed,.proc-st-pill.done{background:#19281d;color:var(--ok)}
 .proc-st-pill.cancelled,.proc-st-pill.aborted{background:#33191a;color:var(--stop)}
 .proc-textarea{width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:8px;font-family:monospace;font-size:12px;resize:vertical}
 .proc-file-btn{display:inline-flex;align-items:center;padding:4px 10px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:12px;cursor:pointer}

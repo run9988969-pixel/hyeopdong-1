@@ -263,8 +263,8 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
       const tr = document.createElement('tr');
       const oid = String(o.order_id || o.id || '');
       const status = String(o.status || '').toUpperCase();
-      const comp = Number(o.completed_blocks ?? o.placed_count ?? 0);
-      const tot = Number(o.total_blocks ?? 0);
+      const comp = Number(o.completed_blocks ?? o.completed_count ?? o.placed_count ?? 0);
+      const tot = Number(o.total_blocks ?? o.total_steps ?? 0);
 
       const tdId = document.createElement('td');
       tdId.append(el('code', oid));

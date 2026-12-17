@@ -149,7 +149,29 @@ function drawChart(now, limit) {
 let model = null, scene = null, last = null, lastAt = 0, recOn = false;
 let manualPanel = null;
 let liveLogFilter = 'all';
-const showNote = (msg, isErr) => { text('rec-note', msg); $('rec-note').className = isErr ? 'err' : ''; };
+let liveLogChannel = 'all';
+const fsmLogHistory = [];
+let lastFsmLogSig = '';
+let toastTimer = null;
+const showNote = (msg, isErr) => {
+  const elNote = $('toast-note') || $('rec-note');
+  if (!elNote) return;
+  elNote.textContent = msg || '';
+  elNote.className = isErr ? 'err' : '';
+  if (toastTimer) clearTimeout(toastTimer);
+  if (msg && elNote.id === 'toast-note') {
+    toastTimer = setTimeout(() => { elNote.textContent = ''; elNote.className = ''; }, 6000);
+  }
+};
+
+const logChBtns = Array.from(document.querySelectorAll('[data-log-ch]'));
+for (const b of logChBtns) {
+  b.onclick = () => {
+    liveLogChannel = b.dataset.logCh || 'all';
+    for (const x of logChBtns) x.setAttribute('aria-pressed', String(x === b));
+    if (last) refreshLiveLog(last, true);
+  };
+}
 
 const logFilterBtns = Array.from(document.querySelectorAll('[data-log-filter]'));
 for (const b of logFilterBtns) {
@@ -383,26 +405,82 @@ function refreshRec(r) {
   }
 }
 
+function _clockNow() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 function refreshLiveLog(s, force = false) {
   const list = $('live-log');
   if (!list) return;
+
+  // FSM 상태·알림 변화만 경량 히스토리에 적재 (중복 방지)
+  const proc = s.process || null;
+  if (proc && proc.connected) {
+    const fState = String(proc.fsm_state || '');
+    const fSub = String(proc.substep || '');
+    const fAlert = String(proc.alert || '');
+    const fOrd = String(proc.active_order_id || '');
+    const sig = `${fState}|${fSub}|${fAlert}|${fOrd}`;
+    if (sig !== lastFsmLogSig) {
+      lastFsmLogSig = sig;
+      const lvl = fState === 'ABORTED' ? 'err' : (fState.startsWith('PAUSED') || fAlert ? 'warn' : 'info');
+      const parts = [fState];
+      if (fSub) parts.push(fSub);
+      if (fOrd) parts.push(fOrd);
+      if (fAlert) parts.push(`— ${fAlert}`);
+      fsmLogHistory.unshift({ clock: _clockNow(), level: lvl, ch: 'proc', tag: 'FSM', text: parts.join(' ') });
+      if (fsmLogHistory.length > 40) fsmLogHistory.length = 40;
+    }
+  }
+
+  const evs = s.events || [];
+  const nevs = s.node_events || [];
+  const cmds = (s.operation && Array.isArray(s.operation.recent_cmds)) ? s.operation.recent_cmds : [];
+
+  // 10Hz 전체 JSON.stringify 대신 경량 시그니처로 변경 여부 판별
+  const fastSig = [
+    liveLogChannel,
+    liveLogFilter,
+    evs.length, evs[0]?.clock || '', evs[0]?.text || '',
+    nevs.length, nevs[0]?.clock || '', nevs[0]?.text || '',
+    cmds.length, cmds[0]?.finished_at || cmds[0]?.started_at || '', cmds[0]?.action || '',
+    fsmLogHistory.length, fsmLogHistory[0]?.clock || '', fsmLogHistory[0]?.text || '',
+  ].join('\x1f');
+  if (!force && refreshLiveLog.key === fastSig) return;
+  refreshLiveLog.key = fastSig;
+
   const rows = [];
-  for (const e of (s.events || [])) {
-    rows.push({ clock: e.clock, level: e.level || 'info', tag: 'SYS', text: e.text });
+  if (liveLogChannel === 'all' || liveLogChannel === 'robot') {
+    for (const e of evs) {
+      rows.push({ clock: e.clock || '', level: e.level || 'info', ch: 'robot', tag: 'SYS', text: e.text || '' });
+    }
+    for (const n of nevs) {
+      rows.push({ clock: n.clock || '', level: 'info', ch: 'robot', tag: 'NODE', text: n.text || '' });
+    }
   }
-  for (const n of (s.node_events || [])) {
-    rows.push({ clock: n.clock, level: 'info', tag: 'NODE', text: n.text });
+  if (liveLogChannel === 'all' || liveLogChannel === 'cmd') {
+    for (const c of cmds) {
+      const ok = c.ok !== false;
+      const clk = String(c.finished_at || c.started_at || '').slice(-8);
+      const dur = c.duration_s != null ? ` (${Number(c.duration_s).toFixed(2)}s)` : '';
+      const txt = `${c.action || 'cmd'}${c.summary ? ' ' + c.summary : ''}${dur}${!ok && c.message ? ' — ' + c.message : ''}`;
+      rows.push({ clock: clk, level: ok ? 'info' : 'err', ch: 'cmd', tag: 'CMD', text: txt });
+    }
   }
+  if (liveLogChannel === 'all' || liveLogChannel === 'proc') {
+    for (const f of fsmLogHistory) rows.push(f);
+  }
+
+  rows.sort((a, b) => String(b.clock).localeCompare(String(a.clock)));
   const filtered = liveLogFilter === 'all' ? rows : rows.filter(r => r.level === liveLogFilter);
-  const key = JSON.stringify([liveLogFilter, filtered]);
-  if (!force && refreshLiveLog.key === key) return;
-  refreshLiveLog.key = key;
   text('live-log-count', `${filtered.length}건`);
   if (!filtered.length) {
     list.innerHTML = '<li class="audit-empty">표시할 로그가 없습니다.</li>';
     return;
   }
-  list.replaceChildren(...filtered.slice(0, 30).map(r => {
+  list.replaceChildren(...filtered.slice(0, 40).map(r => {
     const li = el('li');
     const [sym, col] = LOG[r.level] || LOG.info;
     const badge = el('span', sym);

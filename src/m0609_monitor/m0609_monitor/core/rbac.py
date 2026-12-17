@@ -46,12 +46,5 @@ class RbacPolicy:
             if key in out:
                 out[key] = empty
 
-        if r in ('operator', 'dev'):
-            # operator / DEV / AUTO: 로봇 전체 텔레메트리 + 기록 상태(rec) 허용
-            return out
-
-        # viewer (미인증): 로봇 전체 텔레메트리(force/ext_torque/reach/comm/events/last_alarm/last_stop) 개방,
-        # 기록 상태(rec)만 비노출
-        if 'rec' in out:
-            out['rec'] = None
+        # viewer / operator / dev: 로봇 전체 텔레메트리 + 기록 상태(rec) 개방
         return out

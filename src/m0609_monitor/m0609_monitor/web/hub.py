@@ -111,6 +111,7 @@ class Hub:
         self.lock = threading.Lock()
         self.seq, self.data, self.last_dict, self.streams = 0, b'{}', {}, 0
         self.closed, self.last = False, None
+        self._last_busy = False
         self.files = {}
         self._static_paths = {}
         for base, _, names in os.walk(STATIC):
@@ -154,6 +155,16 @@ class Hub:
                 'packml_state': 'IDLE', 'safe_home_ok': True,
             }
         )
+        op_busy = bool(d['operation'].get('busy', False))
+        if op_busy != self._last_busy:
+            self._last_busy = op_busy
+            src = getattr(self.cmd, 'source', None) if self.cmd is not None else None
+            fn = getattr(src, 'set_poll_throttle', None)
+            if callable(fn):
+                try:
+                    fn(op_busy)
+                except Exception:
+                    pass
         d['process'] = (
             self.fsm_bridge.process_status()
             if self.fsm_bridge is not None
