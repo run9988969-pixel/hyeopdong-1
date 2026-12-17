@@ -75,6 +75,7 @@ TOUCH_PUSH, TOUCH_TH = 15.0, 10.0      # 판 높이 측정
 PRESS_STEPS = [20.0, 25.0, 30.0, 35.0] # 끼우기 (pick_place 와 같음)
 PRESS_HOLD = 1.0
 HOLD_PRESS_STEPS = [25.0, 30.0, 35.0]   # 12/16: 걸친 블록·지붕은 놓기 전에 잡은 채로 이 힘으로 눌러 끼움 (가정)
+HOLD_ALL_STEPS = [20.0, 25.0, 30.0]     # 12/16: 다 받쳐진 3×2·2×2 잡은 채 누르기 (35 N 에서 힘 초과 안전 정지 → 낮춤, 가정)
 HOLD_TOL = 1.0                          # 블록 바닥이 끝까지 끼운 높이에서 이 안이면 끼운 것 (TCP 높이로 판단, 가정)
 WEAK_AMP = [0.5, 0.5, 0.0, 0.0, 0.0, 0.0]   # 12/16: 받침 약한 블록(걸침·지붕 위)은 판 X·Y ±0.5 mm, 회전 없이 흔듦 (가정)
 HOLD_SLIP = 3.0                         # 끝까지 끼운 높이보다 이만큼 더 내려가면 손가락이 미끄러진 것 → 그만 누름 (가정)
@@ -834,11 +835,12 @@ class Builder:
                f"{rest:+.2f} mm" + (' (블록이 손가락에서 이웃 쪽으로 치우쳐 잡혔을 가능성)' if hit and rest > 0.5 else ''))
         return x, y
 
-    def hold_press(self, t, z_full, label='', amp=None):
+    def hold_press(self, t, z_full, label='', amp=None, steps=None):
         """12/16 놓기 전에 잡은 채로 아래로 눌러 끼움 (손을 놓는 순간 걸친 블록·지붕이 넘어지는 문제).
         z_full = 끝까지 끼웠을 때 TCP 높이. 그 + HOLD_TOL 안에 들어오면 멈춤. 반환: 끼웠으면 True"""
         rb = self.rb
-        for f in HOLD_PRESS_STEPS:
+        steps = steps or HOLD_PRESS_STEPS
+        for f in steps:
             if amp is not None:     # 12/16 누르면서 앞뒤·양옆 살짝 흔들기 (판 X·Y)
                 rb.wiggle_place(z_full + HOLD_TOL, push=f, amp=amp, ref='user')
                 z = rb.cur_z('user')
@@ -852,7 +854,7 @@ class Builder:
                 return False
             if z <= z_full + HOLD_TOL:
                 return True
-        rb.log(f'⚠ {label}잡은 채로 {HOLD_PRESS_STEPS[-1]:g} N 에도 끝까지 안 들어감 → 놓고 받쳐진 칸 누르기로 넘어감')
+        rb.log(f'⚠ {label}잡은 채로 {steps[-1]:g} N 에도 끝까지 안 들어감 → 놓고 받쳐진 칸 누르기로 넘어감')
         return False
 
     def seat_search(self, t, x0, y0, z_full, z_ok, C, amp, push=20.0):
@@ -1076,7 +1078,7 @@ class Builder:
                                                   0.0, 0.0, 0.0, 0.0]
             if not any(hamp):
                 hamp = None                     # 흔들 축이 없으면 수직으로만 누름
-            ok = self.hold_press(t, Z, amp=hamp)
+            ok = self.hold_press(t, Z, amp=hamp, steps=HOLD_ALL_STEPS)
             if ok is False:
                 rb.log('⚠ 잡은 채로 끝까지 못 넣음 → 놓고 가운데·귀퉁이 누르기로 끼움')
         if t['type'] == 'slope' and self.roof_press > 0 and full:

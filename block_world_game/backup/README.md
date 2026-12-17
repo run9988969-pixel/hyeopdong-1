@@ -113,3 +113,4 @@
 | build_run.pre_holdall.py | 모든 3×2·2×2 놓기 전에 잡은 채로 흔들며 끝까지 누르기 넣기 전 |
 | robot_config.pre_r32xm1b.json | 3x2 빨강 긴 면 레인 보정 x −1 전 (5.24 → 4.24) |
 | index.pre_roofside.html | 지붕 잡기 후보를 [양옆, 앞뒤] 순서로 바꾸기 전 (전엔 항상 ['y','x']) |
+| build_run.pre_holdlow.py | 일반 3×2·2×2 잡은 채 누르기 힘 25→30→35 를 20→25→30 으로 낮추기 전 (12/16 4번째 블록 힘 초과 안전 정지) |
