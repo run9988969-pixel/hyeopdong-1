@@ -76,10 +76,10 @@ def _start_server(tmp_path, robot, stub):
     return server, hub, stub, store, f'http://127.0.0.1:{port}', port
 
 
-def _acquire_hmi_manual(hub, base, client_id, pin='1234'):
+def _acquire_hmi_manual(hub, base, client_id, pin='1234', auth_role='operator'):
     st, res = _req(
         f'{base}/api/lease/acquire', method='POST',
-        body={'pin': pin, 'client_id': client_id, 'auth_role': 'operator', 'lease_role': 'HMI_MANUAL'},
+        body={'pin': pin, 'client_id': client_id, 'auth_role': auth_role, 'lease_role': 'HMI_MANUAL'},
         headers={'X-Monitor': '1'},
     )
     assert st == 200, res
@@ -142,12 +142,45 @@ def test_toctou_restore_success_after_start_failure(tmp_path, robot):
         assert res.get('lease_restored') is True, res
         assert res.get('token'), res
         assert res.get('owner') == 'op_self'
-        assert res.get('role') == 'HMI_MANUAL'
+        # v3 결함수정(결함 4): role은 auth 역할(operator), lease 역할은 lease_role로 분리.
+        # (기존 버그: role=lease 역할 'HMI_MANUAL' → 관리자가 복구 후 '작업자'로 표시)
+        assert res.get('role') == 'operator', res
+        assert res.get('lease_role') == 'HMI_MANUAL', res
         assert isinstance(res.get('seq'), int) and res['seq'] > old_seq
         # 서버 lease가 복구됨 (새 토큰으로 유효)
         cur = hub.gate.leases.current
         assert cur is not None and cur.role == 'HMI_MANUAL' and cur.owner_id == 'op_self'
         assert cur.token == res['token']
+    finally:
+        hub.close()
+        server.shutdown()
+        server.server_close()
+
+
+def test_toctou_restore_admin_role_not_demoted(tmp_path, robot):
+    """v3 결함수정(결함 4): 관리자 TOCTOU 복구 후 role이 'admin' 유지(작업자로 강등 아님).
+
+    회귀 테스트: 복구 응답 role에 lease 역할('HMI_MANUAL')을 담아 control.js가
+    관리자를 '작업자'로 표시하던 버그 — role은 auth 역할로 전달되어야 한다.
+    """
+    stub = FailStartStub()
+    server, hub, _stub, _store, base, _port = _start_server(tmp_path, robot, stub)
+    try:
+        oid = _submit_order(base)
+        tok = _acquire_hmi_manual(hub, base, 'admin_self', pin='9999', auth_role='admin')
+        st, res = _req(
+            f'{base}/api/process/start', method='POST',
+            body={'order_id': oid},
+            headers={'X-Monitor': '1', 'X-Control-Token': tok},
+        )
+        assert st == 500, res
+        assert res.get('lease_restored') is True, res
+        # role은 auth 역할 'admin' — lease 역할이나 operator로 강등되면 안 됨
+        assert res.get('role') == 'admin', res
+        assert res.get('lease_role') == 'HMI_MANUAL', res
+        # 서버 lease의 auth_role도 admin 보존
+        cur = hub.gate.leases.current
+        assert cur is not None and cur.auth_role == 'admin' and cur.role == 'HMI_MANUAL'
     finally:
         hub.close()
         server.shutdown()

@@ -101,7 +101,12 @@ export function initSafety(control, { onNote, onRender }) {
   }
 
   function isMotionReady() {
-    const blocked = estopLatched || opMode === 'auto';
+    // v3 결함수정(결함 7): 옛 로컬 식(estopLatched) 대신 서버 권위 인터락 mm.allowed를 사용.
+    // renderButtons의 active/motionOk 기준과 통일 — 키보드·버튼 조그 가드를 서버 인터락과 동기화.
+    // (mm.allowed는 stopped_or_latched·dsr_not_ready까지 커버해 estopLatched보다 권위적)
+    const cs = getCellState(latestSnap);
+    const mm = cs.gates.manual_motion;
+    const blocked = !mm.allowed || opMode === 'auto';
     return writable && armed && !busy && !blocked && robotMode !== 0;
   }
 

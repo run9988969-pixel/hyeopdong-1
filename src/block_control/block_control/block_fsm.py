@@ -419,7 +419,7 @@ class BlockFSM:
 
         return True, 200, {'ok': True, 'order_id': oid, 'fsm_state': self.state}
 
-    def pause_order(self, *, cooperative: bool = True) -> Tuple[bool, int, Dict[str, Any]]:
+    def pause_order(self, *, cooperative: bool = True, cancel_motion=None) -> Tuple[bool, int, Dict[str, Any]]:
         with self._lock:
             if self.state not in ACTIVE_STATES:
                 return False, 409, {'ok': False, 'error': f'실행 중인 공정이 없습니다 (현재: {self.state})'}
@@ -441,6 +441,17 @@ class BlockFSM:
             step = self.active_step
             pause_state = self.state
             self._stop_worker.set()
+
+        # v3 B7 결함수정(결함 2-b): 즉시 경로에서 join 전에 모션을 먼저 취소한다.
+        # 워커는 모션 phase 중 _stop_worker를 검사하지 않고(루프 상단만 검사) 취소하지 않으면
+        # join이 모션 길이만큼(최대 2초) 블로킹된다. 협조 경로는 위에서 조기 return하므로
+        # 여기는 즉시 경로에서만 도달한다. cancel_motion은 선택 인자(lifecycle halt 등
+        # cooperative=False 호출부는 None — 기존 동작 불변).
+        if cancel_motion is not None:
+            try:
+                cancel_motion()
+            except Exception:
+                pass
 
         if self._worker_thread is not None and self._worker_thread.is_alive():
             self._worker_thread.join(timeout=2.0)

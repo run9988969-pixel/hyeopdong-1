@@ -454,9 +454,13 @@ function refreshLiveLog(s, force = false) {
   if (liveLogChannel === 'all' || liveLogChannel === 'cmd') {
     for (const c of cmds) {
       const ok = c.ok !== false;
-      const clk = String(c.finished_at || c.started_at || '').slice(-8);
+      // v3 결함수정(결함 6): gateway recent_cmds 키 스키마(cmd/ended_at/target/vel) 정합.
+      // 기존 c.action/c.finished_at/c.summary는 gateway가 제공하지 않는 키 → 이름이 항상
+      // 'cmd'로 폴백되고 시각이 started_at으로 폴백되던 불일치 수정.
+      const clk = String(c.ended_at || c.started_at || '').slice(-8);
       const dur = c.duration_s != null ? ` (${Number(c.duration_s).toFixed(2)}s)` : '';
-      const txt = `${c.action || 'cmd'}${c.summary ? ' ' + c.summary : ''}${dur}${!ok && c.message ? ' — ' + c.message : ''}`;
+      const tgt = Array.isArray(c.target) ? ` ${c.target.map(x => Number(x).toFixed(1)).join(',')}` : '';
+      const txt = `${c.cmd || 'cmd'}${tgt}${dur}${!ok && c.message ? ' — ' + c.message : ''}`;
       rows.push({ clock: clk, level: ok ? 'info' : 'err', ch: 'cmd', tag: 'CMD', text: txt });
     }
   }

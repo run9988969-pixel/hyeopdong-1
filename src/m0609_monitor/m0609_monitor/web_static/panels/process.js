@@ -247,7 +247,7 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
     };
   }
 
-  function renderOrders(proc) {
+  function renderOrders(proc, pg) {
     if (!ordersTbody) return;
     const orders = Array.isArray(proc?.orders) ? proc.orders : [];
     const fsmState = proc?.fsm_state || 'OFFLINE';
@@ -255,7 +255,9 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
     const connected = Boolean(proc?.connected);
     if (queueCount) queueCount.textContent = `${orders.length}건`;
 
-    const key = JSON.stringify([connected, fsmState, orders]);
+    // v3 결함수정(결함 7): dedup 키에 gates.process 포함 — canStart가 pg에 의존하므로
+    // pg 변화(can_start_new/can_resume_paused)가 리렌더에 반영되도록 한다.
+    const key = JSON.stringify([connected, fsmState, orders, pg?.can_start_new, pg?.can_resume_paused]);
     if (key === lastOrdersKey) return;
     lastOrdersKey = key;
 
@@ -279,7 +281,14 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
       const tdAct = document.createElement('td');
       tdAct.className = 'proc-row-actions';
 
-      const canStart = connected && !waitingPickup && (status === 'QUEUED' || status === 'PAUSED');
+      // v3 결함수정(결함 7): canStart를 서버 gates.process로 게이팅 — 구 로직(connected &&
+      // !waitingPickup && status)은 다른 주문 실행 중(PICKING/PLACING)·ABORTED에도 시작 버튼을
+      // 활성화했다. QUEUED(신규)→can_start_new, PAUSED(이어하기)→can_resume_paused.
+      // 게이트는 자문(advisory) — 서버 preflight 권위 불변, UI 일관성 목적.
+      const canStart = connected && !waitingPickup && (
+        (status === 'QUEUED' && Boolean(pg?.can_start_new)) ||
+        (status === 'PAUSED' && Boolean(pg?.can_resume_paused))
+      );
       const startBtn = el('button', status === 'PAUSED' ? '▶ 이어하기' : '▶ 시작', 'proc-act-btn primary');
       startBtn.type = 'button';
       startBtn.disabled = !canStart;
@@ -443,7 +452,7 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
     }
 
     renderInterrupted(proc, s);
-    renderOrders(proc);
+    renderOrders(proc, pg);
   }
 
   return { update };

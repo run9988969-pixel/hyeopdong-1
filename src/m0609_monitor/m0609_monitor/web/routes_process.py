@@ -172,7 +172,13 @@ def handle_process_post(handler, path: str, token: Optional[str], is_local: bool
                 payload['lease_restored'] = True
                 payload['seq'] = re_rec.seq
                 payload['owner'] = re_rec.owner_id
-                payload['role'] = re_rec.role
+                # v3 결함수정(결함 4): role은 auth 역할(admin/operator)로 전달한다.
+                # 기존 re_rec.role은 lease 역할('HMI_MANUAL')이라 control.js setToken이
+                # me.role로 저장 → 관리자가 복구 후 '작업자'로 표시되는 버그.
+                # /api/control/acquire의 role 규약(=auth 역할)과 일치시키고,
+                # lease 역할은 lease_role 필드로 분리해 /api/lease/acquire 계약과 통일.
+                payload['role'] = re_rec.auth_role
+                payload['lease_role'] = re_rec.role
                 payload['message'] = (
                     (payload.get('message') or payload.get('error') or '')
                     + f' — 시작 실패로 제어권을 복구했습니다 ({re_msg})'

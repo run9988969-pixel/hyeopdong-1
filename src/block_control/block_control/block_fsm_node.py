@@ -721,10 +721,15 @@ class BlockFsmLifecycleNode(LifecycleNode):
                     cancel_pending = True
                     # v3 B7: pause_order가 협조/즉시를 판정 — 협조면 모션을 취소하지 않고
                     # 폴링 루프에서 블록 경계 일시정지 완료 대기 후 finalize (goal은 그까지 CANCELING).
-                    _ok_p, _code_p, payload_p = self.fsm.pause_order()
+                    # v3 B7 결함수정(결함 2-b): 취소 콜백을 pause_order에 전달 — 즉시 경로에서
+                    # join 전에 모션을 먼저 취소한다(기존 pause_order→join(2s)→cancel 순서는
+                    # 모션 취소까지 최대 ~2초 지연을 초래했음). 콜백은 즉시 경로에서만 호출됨.
+                    _cancel_fn = (
+                        (lambda: self.adapter.cancel_active_motion(timeout_sec=1.0))
+                        if self.adapter is not None else None
+                    )
+                    _ok_p, _code_p, payload_p = self.fsm.pause_order(cancel_motion=_cancel_fn)
                     if not payload_p.get('cooperative'):
-                        if self.adapter is not None:
-                            self.adapter.cancel_active_motion(timeout_sec=1.0)
                         _finalize_canceled('Order canceled by client')
                         return res
                     # 협조: 폴링으로 fall-through — 블록 경계 대기 (아래 cancel_pending 분기)
