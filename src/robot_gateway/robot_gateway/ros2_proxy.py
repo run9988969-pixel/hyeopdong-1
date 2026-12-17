@@ -652,7 +652,10 @@ class Ros2GatewayProxy:
         return CommandResult(True, f'자동 공정 권한 획득 ({owner})')
 
     def release_auto_lease(self, owner='fsm', token=None, keep_manual=False) -> CommandResult:
-        if self.packml_state in ('EXECUTE', 'HELD'):
+        # v3 B6-1 (레거시 gateway.py 계약 일치): EXECUTE만 STOP_AUTO로 IDLE 전이, HELD는 보존.
+        # STOP_AUTO는 HELD에서도 IDLE로 전이하므로 HELD에서 호출하면 safe_home 면제가
+        # 무력화되어 재개가 차단된다 — HELD 일시정지 후 lease 반납 시 HELD를 유지해야 한다.
+        if self.packml_state == 'EXECUTE':
             self.transition(owner=owner, command='STOP_AUTO')
         tok = token or self.leases._last_token
         if keep_manual and tok:

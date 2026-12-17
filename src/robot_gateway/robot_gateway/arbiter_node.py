@@ -768,7 +768,10 @@ class ArbiterLifecycleNode(LifecycleNode):
             ok, msg, _seq = gw.leases.release(req.token)
             if ok and was_auto:
                 with gw._state_lock:
-                    if gw.packml.state in (PackMLState.EXECUTE, PackMLState.HELD):
+                    # v3 B6-1 (레거시 gateway.py 계약 일치): EXECUTE만 IDLE로 전이하고 HELD는 보존.
+                    # HELD를 IDLE로 리셋하면 preflight safe_home 면제(packml=='HELD' 조건)가
+                    # 무력화되어 ROS 2 네이티브 경로에서 PAUSED 주문 재개가 차단된다.
+                    if gw.packml.state == PackMLState.EXECUTE:
                         gw.packml.state = PackMLState.IDLE
                 gw.release_force_if_active()
             self._fill_lease_resp(resp, None, ok, 200 if ok else 409, msg)

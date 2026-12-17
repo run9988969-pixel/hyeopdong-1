@@ -439,6 +439,7 @@ class BlockFSM:
                 }
             oid = self.active_order_id
             step = self.active_step
+            pause_state = self.state
             self._stop_worker.set()
 
         if self._worker_thread is not None and self._worker_thread.is_alive():
@@ -450,7 +451,13 @@ class BlockFSM:
 
         if oid is not None:
             if step is not None:
-                self.state_db.reset_step_for_pause(oid, int(step['step_order']), substep='IDLE', reason='operator_pause')
+                # v3 B7 결함수정(결함 2-a): VERIFYING 중에는 블록이 이미 배치되어 있으므로
+                # substep을 IDLE로 리셋하면 재개 시 pick→transport→place가 재실행되어
+                # 이미 놓인 블록 위에 재배치(2중 배치) 위험이 있다. VERIFYING substep을
+                # 유지해 resume_verify_only 설계와 정합화(재개 시 verify만 재실행).
+                # PLANNING 등 미배치 상태는 기존대로 IDLE.
+                pause_substep = 'VERIFYING' if pause_state == VERIFYING else 'IDLE'
+                self.state_db.reset_step_for_pause(oid, int(step['step_order']), substep=pause_substep, reason='operator_pause')
             else:
                 self.state_db.set_order_status(oid, 'PAUSED', last_error='operator_pause')
 
