@@ -117,13 +117,15 @@ flowchart TB
 | `HMI_MANUAL` | `CLEARING` · `MANUAL_RECOVERY` · `IDLE` | 30 s *(조그 중 250 ms Watchdog 별도)* | 조그 즉시 정지 + 권한 반납 | 운영자·관리자 수동 복구·조그·티칭 |
 
 - 일반 사용자/개발자 간 강제 인수는 `409 Conflict`로 차단하며, 오직 **안전 정지 감지(`ABORTING`)** 또는 **관리자(`admin`) 명시적 비상 회수(`preempt=True`)**만 기존 Lease를 선점할 수 있습니다.
+- **Lease 회수 범위 (v3)**: 비상정지·장애 발생 시(`estop` · `servo_off` · 안전 정지 감지 · 드라이버 연결 끊김 · 안전 알람) `revoke_execution_leases()`는 **실행 계열(`AUTO`/`DEV`) Lease만 즉시 회수**하고, `HMI_MANUAL` 세션은 복구 조작(수동 조그·복구)을 위해 **유지**합니다.
+- **Lease 일관성 보호 (v3 S3)**: `release_auto_lease`는 `HELD` 상태를 해제하지 않으며, `/api/lease/release`는 `EXECUTE`에서만 `STOP_AUTO`를 허용하고, `CLEAR_FAULT`/`EXIT_RECOVERY`는 호출자의 `HMI_MANUAL` Lease를 보존합니다(유효 Lease 위 새 토큰 덮어쓰기 금지).
 
 ---
 
 ## 4. 비상 정지 · PackML 수동 복구 · 두산 드라이버 실측 제약 대응
 
 ### 4.1 안전 기본 원칙
-- **물리 E-STOP 우선 (ISO 10218 / IEC 60947-5-5)**: 웹 HMI의 빨간 `■ E-STOP` 버튼은 통신 지연·브라우저 프리징 한계가 있는 **소프트웨어 제어 정지 + 서버 래치(Controlled Stop / Latch)**이며, 인명·장비 보호용 비상 정지는 반드시 로봇 컨트롤러/티치펜던트의 물리 E-STOP(Safety I/O 직결)에 의존합니다.
+- **물리 E-STOP 우선 (ISO 10218 / IEC 60947-5-5)**: 웹 HMI의 빨간 `■ E-STOP` 버튼은 통신 지연·브라우저 프리징 한계가 있는 **소프트웨어 제어 정지 + 서버 래치(Controlled Stop / Latch)**이며, 인명·장비 보호용 비상 정지는 반드시 로봇 컨트롤러/티치펜던트의 물리 E-STOP(Safety I/O 직결)에 의존합니다. 웹 E-STOP(`/api/estop`)은 **제어권(Lease)과 무관하게 허용**됩니다(v3 S1 — `--enable-control` 활성화 전제, 읽기 전용 모드에선 403); 감사 로그는 호출자 실체(`local/remote:<ip>`)를 기록해 스푸핑을 방지합니다(§3.2 Lease 회수 범위 참조).
 - **그리퍼 파지 유지(Fail-Hold)**: E-STOP 또는 안전 정지 시 RG2 DO 1/2를 변경하지 않아 파지 중인 블록이 낙하하지 않게 유지합니다. 블록 제거는 `MANUAL_RECOVERY` 진입 후 운영자가 수동으로 수행합니다.
 - **자동 재기동 원천 차단(No Auto-Restart)**: 안전 정지 리셋이나 수동 복구 완료만으로 자동 조립이 즉시 재개되지 않으며, 반드시 `IDLE` 대기를 거쳐 운영자의 명시적 `START` 입력으로만 `EXECUTE`에 진입합니다.
 
@@ -239,6 +241,7 @@ stateDiagram-v2
   3. **`AssemblyProgress` & `AssemblyStateDB`**: 공정 상태·원자성 관리 (`ABORTED` 시 `UNKNOWN_INTERRUPTED` 마킹 → `RETRY`/`SKIP` 확정 + `PlanningScene` 재동기화).
   4. **`config/station.yaml` v2**: 적응형 보드 좌표계(`software_mapper` | `controller_user`, `flip_y`, `plate_top_z_mm`) + 단일 `points` 배열(`board_ref` · `feeder` · `regrasp` · `safe` · `custom`).
   5. **Arbiter 게이트웨이 API**: 단일 `X-Control-Token` 기반 `GET /api/state`, `POST /api/lease/*`, `POST /api/transition`, `POST /api/gateway/{move_line,move_joint,move_joint_path,force,gripper}`, `POST /api/manual/*`.
+- **HMI 단일 상태 해석기 (`cell_state`, v3 S4)**: 상태 해석과 버튼·API 허용 판정(Permissives)을 `m0609_monitor/core/cell_state.py`(순수·무상태) 한 곳에 집중합니다. 출력 스키마는 ① 14단계 우선순위 분류 `status`(key/level/icon/title/subtitle/banner/pill·배너 점프 여부), ② 복구 카드 `recovery`(kind/heading/need_hazard_ack/steps/buttons/primary_btn), ③ 인터락 허용 `gates`(estop·manual_motion·process), ④ FSM UI 힌트 `fsm`(badge_class/show_home_warn/show_pickup_card/intervention)이며, 주문 시작 판정 `check_start_preflight()`는 **시작 버튼 UI 활성화 조건과 서버 `/api/process/start` 409 거절 조건이 동일 판정을 공유하는 단일 진실 공급원(SSOT)**입니다. `Hub.tick()`이 SSE 페이로드에 `d['cell_state']`를 탑재하고, 프론트(`status_model.js` 어댑터 `getCellState(s)`)는 이를 소비하는 **얇은 렌더러**로 전환됩니다 — 인터락 판정은 서버가 권위이며, 브라우저 로컬 상태(제어권·arm·명령 진행·모드)는 UI 조합용으로만 병행 유지합니다.
 
 ---
 
