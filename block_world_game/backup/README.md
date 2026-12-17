@@ -148,3 +148,12 @@
 - `robot_config.pre_r32xp1.json` — 12/17 빨강 3x2 기본(C −59.7) 로봇 X +1 (4.24 → 5.24), C 30.3 은 by_c 로 고정 전
 - `robot_config.pre_r32xm2.json` — 12/17 빨강 3x2 기본(C −59.7) 로봇 X −2 (5.24 → 3.24) 전
 - `robot_config.pre_r32xm05.json` — 12/17 빨강 3x2 기본(C −59.7) 로봇 X −0.5 (3.24 → 2.74) 전
+- `robot_config.pre_r32c30.json` — 12/17 빨강 3x2 90° 돌려 넣기(C 30.3, 22·23번) X −1, Y +1 (2.98,−4.24 → 1.98,−3.24) 전
+- `build_run.pre_gapclear5.py` — 12/17 틈 밖 내려가는 여유 GAP_CLEAR 2 → 5 mm 전
+- `block_world_local_1214/` — 12/17 pull 전 로컬 루트 block_world/ (git 미추적, 12/14 복사본) 옮겨 둠. GitHub 에 팀원 block_world/ 가 생겨서
+- `robot_config.pre_r32c30yp3.json` — 12/17 빨강 3x2 90° 돌려 넣기(C 30.3) 로봇 Y +3 (−3.24 → −0.24) 전
+- `robot_config.pre_r22c30yp05.json` — 12/17 빨강 2x2 90° 돌려 넣기(C 30.3) by_c 새로 (돌린 값 + 로봇 Y +0.5) 전
+- `robot_config.pre_r22c30yp1.json` — 12/17 빨강 2x2 90° 돌려 넣기(C 30.3) 로봇 Y +1 (−1.53 → −0.53) 전
+- `build_run.pre_gapnoforce.py` — 12/17 틈으로 밀 때 0 N 힘 제어 → 힘 제어 없이 위아래 단단히(STX_GAP_SLIDE), 밀고 난 뒤 X·Y ±0.5 흔들기, 높이 로그 전 (순서 24 3.6 mm 떠오름)
+- `robot_config.pre_y32c30xm1.json` — 12/17 노랑 3x2 90° 돌려 넣기(C 30.3) 로봇 X −1 (3.50 → 2.50) 전
+- `robot_config.pre_y32c30xm1b.json` — 12/17 노랑 3x2 90° 돌려 넣기(C 30.3) 로봇 X −1 더 (2.50 → 1.50) 전

@@ -117,7 +117,7 @@ SLIDE_TIMEOUT = 8.0
 GAP_ABOVE = 2.0                        # 12/17 양옆이 다 막힌 틈: 블록 바닥이 옆 블록 윗면 + 이만큼일 때까지만 위치 제어로 내려감
 GAP_AMP = 0.5                          # 12/17 양옆 막힌 틈: 막힌 축으로만 이만큼 흔들어 양쪽 벽 사이 가운데로 (회전 없음, 가정)
 GAP_TIMEOUT = 15.0                     # 그 아래는 순응 제어로 흔들며 내려감 (틈 깊이 ~20 mm, 가정)
-GAP_CLEAR = 2.0                        # 12/17 양옆 막힌 틈: 열린 축으로 옆 블록 끝보다 이만큼 더 비켜(틈 밖) 내려감
+GAP_CLEAR = 5.0                        # 12/17 양옆 막힌 틈: 열린 축으로 옆 블록 끝보다 이만큼 더 비켜(틈 밖) 내려감 (2 → 5)
 GAP_SLIDE_LIFT = 1.5                   # 그 자리에서 블록 바닥 = 아래 돌기 윗면 + 이만큼 (밀 때 돌기에 안 걸리게 아래로 안 누름)
 GAP_SLIDE_MAX = 40.0                   # 비키는 거리가 이보다 길면 옆에서 밀어 넣기 안 함 (위에서 흔들며 내려가기)
 GAP_HIT_REST = 1.0                     # 밀다가 닿아 멈췄을 때 자리까지 이만큼 넘게 남으면 옆 블록 끝에 걸린 것
@@ -129,6 +129,8 @@ SEARCH_STEPS = [1.0, -1.0, 2.0, -2.0]  # 밀어 넣고도 못 내려가면 이�
 SEARCH_LIFT = 2.0                      # 옮기기 전에 들어 올리는 높이
 SEARCH_TIMEOUT = 3.0
 STX_SLIDE = [3000.0, 3000.0, 300.0, 200.0, 200.0, 200.0]   # 옆은 단단히(위치 제어), 위아래만 부드럽게
+STX_GAP_SLIDE = [3000.0, 3000.0, 3000.0, 200.0, 200.0, 200.0]   # 12/17 틈으로 밀기: 위아래도 단단히, 힘 제어 없음
+#   (0 N 힘 제어로 밀었더니 힘 센서 치우침을 없애려고 3.6 mm 떠올라 순서 24 못 내려감)
 SETTLE_TIME = 0.5
 STX_HARD = [3000.0, 3000.0, 500.0, 300.0, 300.0, 300.0]
 STX_SOFT = [1000.0, 1000.0, 500.0, 200.0, 200.0, 200.0]
@@ -370,8 +372,9 @@ class DryRobot:
         self.log(f'흔들며 내려놓기 {push:g} N, {ref} 기준 X ±{a[0]:g} Y ±{a[1]:g} mm ±{a[5]:g}° (사용자 z ≤ {z_ok:.2f} 이면 맞물림)')
         return True
 
-    def slide_to(self, p, v, f_lim, push, label='', timeout=None):
-        self.log(f"옆으로 밀기 → user [{p[0]:.2f}, {p[1]:.2f}] v={v} 아래 {push:g} N, 옆 힘 {f_lim:g} N 늘면 멈춤 {label}")
+    def slide_to(self, p, v, f_lim, push, label='', timeout=None, stx=None):
+        self.log(f"옆으로 밀기 → user [{p[0]:.2f}, {p[1]:.2f}] v={v} " +
+                 (f'아래 {push:g} N' if push else '위아래 힘 제어 없음(높이 고정)') + f", 옆 힘 {f_lim:g} N 늘면 멈춤 {label}")
         return p[0], p[1], False
 
     def cur_z(self, frame):
@@ -616,14 +619,15 @@ class DsrRobot:
         f = self.D.get_tool_force(ref=self.D.DR_BASE)
         return float(f[0]), float(f[1])
 
-    def slide_to(self, p, v, f_lim, push, label='', timeout=None):
+    def slide_to(self, p, v, f_lim, push, label='', timeout=None, stx=None):
         """위아래는 push N 으로 누르며 user p(x, y, z) 쪽으로 천천히 옆 이동. 옆 힘이 f_lim 늘면 멈춤.
-        (멈춘 x, y, 닿아서 멈췄는지) 반환"""
+        push 가 0 이면 힘 제어를 켜지 않음 (순응 제어 stx 만, 12/17 틈으로 밀기). (멈춘 x, y, 닿아서 멈췄는지) 반환"""
         D = self.D
         fx0, fy0 = self.tool_fxy()
-        D.task_compliance_ctrl(STX_SLIDE)
+        D.task_compliance_ctrl(stx or STX_SLIDE)
         D.wait(0.5)
-        D.set_desired_force([0.0, 0.0, -push, 0.0, 0.0, 0.0], dir=F_DIR_Z)
+        if push:
+            D.set_desired_force([0.0, 0.0, -push, 0.0, 0.0, 0.0], dir=F_DIR_Z)
         self.log(f'옆으로 밀기 시작 {label}: 목표 user ({p[0]:.2f}, {p[1]:.2f}), 시작 옆 힘 ({fx0:.1f}, {fy0:.1f}) N')
         D.amovel(self.posx(*p), v=v, a=v * 2, ref=self.USER)
         t0, hit = time.time(), False
@@ -912,10 +916,12 @@ class Builder:
         rem = s                                       # 지금 자리에서 밀 거리 (제한 시간용)
         for k, off in enumerate(offs):
             tx, ty = (X, Y + off) if ax == 0 else (X + off, Y)   # 막힌 축으로 옮긴 자리
-            x, y, hit = rb.slide_to([tx, ty, Zs, 0, 180, C], SLIDE_V, SLIDE_FLIM, 0.0,
+            x, y, hit = rb.slide_to([tx, ty, Zs, 0, 180, C], SLIDE_V, SLIDE_FLIM, 0.0, stx=STX_GAP_SLIDE,
                                     timeout=rem / SLIDE_V + 4.0, label=f"순서 {t['order']} 틈으로" + (f" (막힌 축 {'YX'[ax]} {off:+.2f})" if k else ''))
             rest = (x - tx) * e[0] + (y - ty) * e[1]  # 자리까지 남은 거리 (틈 밖 쪽 +)
-            rb.log(f"틈으로 밀기: {'닿아서 멈춤' if hit else '끝까지 감'} user ({x:.2f}, {y:.2f}), 자리까지 {rest:+.2f} mm")
+            zn = rb.cur_z('user')
+            rb.log(f"틈으로 밀기: {'닿아서 멈춤' if hit else '끝까지 감'} user ({x:.2f}, {y:.2f}), 자리까지 {rest:+.2f} mm" +
+                   (f", 높이 z={zn:.2f} (밀기 높이 {Zs:.2f}에서 {zn - Zs:+.2f})" if zn is not None else ''))
             if rest <= GAP_HIT_REST:
                 return x, y
             # 옆 블록 끝(또는 돌기)에 걸림 (또는 제한 시간) → 뒤로 물러나 막힌 축으로 다음 위치만큼 옮겨 다시
@@ -1204,8 +1210,15 @@ class Builder:
                 rb.move([X + gx, Y + gy, approach, 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
                 raise Abort(f"순서 {t['order']}: 막힌 축으로 ±{max(GAP_STEPS):g} mm 옮겨 가며 밀어도 틈에 못 들어감 "
                             f"→ 보정값 확인. 블록은 그리퍼에 잡혀 있음. 손으로 빼고 --start {t['order']}")
-            if not rb.wiggle_place(Z + ENGAGE_MARGIN, amp=amp, timeout=GAP_TIMEOUT, ref='user'):
-                zc = rb.cur_z('user')
+            # 12/17 밀고 온 축(열린 축)은 옆 블록이 없어 흔들어도 안 걸림 → X·Y 둘 다 (밀며 0.86 mm 더 가서 못 맞물린 적 있음)
+            amp = [GAP_AMP, GAP_AMP, 0.0, 0.0, 0.0, 0.0]
+            rb.log(f'자리에서 판 X·Y ±{GAP_AMP:g} mm 흔들며 내려감 (회전 없음)')
+            seated = rb.wiggle_place(Z + ENGAGE_MARGIN, amp=amp, timeout=GAP_TIMEOUT, ref='user')
+            zw = rb.cur_z('user')
+            if zw is not None:
+                rb.log(f"흔들며 내려간 뒤 z={zw:.2f} (끝까지 끼운 높이 {Z:.2f}, 맞물림 ≤ {Z + ENGAGE_MARGIN:.2f}, 밀기 높이 {Zs:.2f})")
+            if not seated:
+                zc = zw
                 if zc is not None and zc <= Z + STUD_H + PRESS_ANYWAY:
                     rb.log(f'⚠ 못 맞물림 (z={zc:.2f}, 끝까지 끼운 높이 {Z:.2f}, 돌기 위 {zc - Z - STUD_H:+.2f}) '
                            f'→ 그 자리에서 놓고 가운데 누르기로 끼움')
