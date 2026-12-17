@@ -117,6 +117,27 @@ def test_tracker_fallback_script_mode_burst_keyed_by_step():
         (1, '1', 'COMPLETED'), (3, '3', 'IN_PROGRESS')]
 
 
+def test_tracker_fallback_survives_restart(tmp_path):
+    """서버를 다시 켜도 그 전에 기록한 블록을 이어서 보여 준다. 다른 주문이면 새로 시작."""
+    store = tmp_path / 'watch.json'
+    t = SceneTracker(SceneGeometry(use_station_loader=False), store_path=store)
+    t.on_fsm_fallback(order_id='o1', completed_blocks=0, holding_block_json=json.dumps(B1), step_order=1)
+    t.on_fsm_fallback(order_id='o1', completed_blocks=1, holding_block_json=json.dumps(B2), step_order=2)
+    t2 = SceneTracker(SceneGeometry(use_station_loader=False), store_path=store)
+    t2.on_fsm_fallback(order_id='o1', completed_blocks=2, holding_block_json='', substep='VERIFYING', step_order=3)
+    assert [(s['block']['id'], s['status']) for s in t2.scene()['steps']] == [('1', 'COMPLETED'), ('2', 'COMPLETED')]
+    t3 = SceneTracker(SceneGeometry(use_station_loader=False), store_path=store)
+    t3.on_fsm_fallback(order_id='o2', completed_blocks=0, holding_block_json='', step_order=1)
+    assert t3.scene()['steps'] == []
+    # 주문이 없을 때(IDLE) 기록을 지우지 않음
+    t4 = SceneTracker(SceneGeometry(use_station_loader=False), store_path=tmp_path / 'w2.json')
+    t4.on_fsm_fallback(order_id='o5', completed_blocks=0, holding_block_json=json.dumps(B1), step_order=1)
+    t4.on_fsm_fallback(order_id='', completed_blocks=0, holding_block_json='')
+    t5 = SceneTracker(SceneGeometry(use_station_loader=False), store_path=tmp_path / 'w2.json')
+    t5.on_fsm_fallback(order_id='o5', completed_blocks=1, holding_block_json='', step_order=2)
+    assert [s['status'] for s in t5.scene()['steps']] == ['COMPLETED']
+
+
 def test_tracker_fallback_keeps_block_while_verifying():
     """FSM 은 VERIFYING 에서 holding_block_json 을 비운다: 완료 전까지 그 블록이 사라지면 안 된다."""
     t = SceneTracker(SceneGeometry(use_station_loader=False))

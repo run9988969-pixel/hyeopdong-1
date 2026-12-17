@@ -470,6 +470,7 @@ class ClientRosBridge(Node):  # type: ignore[misc]
         context: Context | None = None,
         submit_fn: Callable[[dict[str, Any], str], dict[str, Any]] | None = None,
         geometry: SceneGeometry | None = None,
+        watch_store: str | Path | None = None,
     ) -> None:
         if not _ROS_AVAILABLE:
             raise RuntimeError('ROS 2 (rclpy / hyeopdong_interfaces) is not available')
@@ -477,7 +478,7 @@ class ClientRosBridge(Node):  # type: ignore[misc]
         self._cache = _PublicStateCache()
         self._submit_fn = submit_fn
         self.geometry = geometry or SceneGeometry()
-        self.tracker = SceneTracker(self.geometry)
+        self.tracker = SceneTracker(self.geometry, store_path=watch_store)
         self._steps_lock = threading.Lock()
         self._steps_key: tuple[Any, ...] | None = None
         self._steps_pending = False
@@ -1190,7 +1191,11 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError('ROS 2 packages unavailable; pass --standalone to run without ROS 2')
         ros_ctx = Context()
         rclpy.init(args=argv, context=ros_ctx)
-        bridge = ClientRosBridge(context=ros_ctx)
+        bridge = ClientRosBridge(
+            context=ros_ctx,
+            # 서버를 다시 켜도 그 전에 본 블록을 이어서 보여 주는 기록 (포트마다 따로)
+            watch_store=Path.home() / '.local' / 'share' / 'hyeopdong1' / f'client_web_watch_{args.port}.json',
+        )
         ros_executor = SingleThreadedExecutor(context=ros_ctx)
         ros_executor.add_node(bridge)
         ros_thread = threading.Thread(

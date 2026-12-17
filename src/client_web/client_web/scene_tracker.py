@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
 import threading
 from typing import Any
 
@@ -29,8 +31,10 @@ def _block_key(block: dict[str, Any]) -> str:
 class SceneTracker:
     """주문 단계 → 화면용 블록 상자 목록. 스레드 안전."""
 
-    def __init__(self, geometry: SceneGeometry) -> None:
+    def __init__(self, geometry: SceneGeometry, store_path: str | Path | None = None) -> None:
         self.geometry = geometry
+        # 대신 기록을 파일에 남겨, 서버를 다시 켜도 그 전에 본 블록을 이어서 보여 준다 (주문 1건만 보관).
+        self._store = Path(store_path) if store_path else None
         self._lock = threading.Lock()
         self._order_id = ''
         self._source = 'none'
@@ -39,6 +43,32 @@ class SceneTracker:
         self._fb_order = ''
         self._fb_blocks: dict[int, dict[str, Any]] = {}
         self._fb_keys: set[str] = set()
+        self._load()
+
+    # ---- 대신 기록 저장 ------------------------------------------------------
+    def _load(self) -> None:
+        if self._store is None:
+            return
+        try:
+            data = json.loads(self._store.read_text(encoding='utf-8'))
+            blocks = {int(k): v for k, v in (data.get('blocks') or {}).items() if isinstance(v, dict)}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return
+        self._fb_order = str(data.get('order_id') or '')
+        self._fb_blocks = dict(list(sorted(blocks.items()))[:MAX_STEPS])
+        self._fb_keys = {_block_key(b) for b in self._fb_blocks.values()}
+
+    def _save(self, order_id: str, blocks: dict[int, dict[str, Any]]) -> None:
+        if self._store is None:
+            return
+        try:
+            self._store.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._store.with_suffix('.tmp')
+            tmp.write_text(json.dumps({'order_id': order_id, 'blocks': {str(k): v for k, v in blocks.items()}},
+                                      ensure_ascii=False), encoding='utf-8')
+            os.replace(tmp, self._store)
+        except OSError:
+            pass
 
     # ---- 1) 서비스 결과 -----------------------------------------------------
     def set_from_service(self, order_id: str, steps: list[dict[str, Any]]) -> None:
@@ -79,17 +109,23 @@ class SceneTracker:
         done_n = max(0, int(completed_blocks))
         # 단계 번호: FsmStatus.current_step_order (없으면 '완료 수 + 1' 로 짐작)
         step = int(step_order) if int(step_order or 0) > 0 else done_n + 1
+        changed = False
         with self._lock:
-            if order_id != self._fb_order:
+            if order_id and order_id != self._fb_order:
                 self._fb_order = order_id
                 self._fb_blocks, self._fb_keys = {}, set()
+                changed = True
             # 블록이 실려 온 단계는 단계 번호로 기록 (같은 블록을 두 단계에 넣지 않음)
             if holding is not None and step not in self._fb_blocks and len(self._fb_blocks) < MAX_STEPS:
                 key = _block_key(holding)
                 if key not in self._fb_keys:
                     self._fb_keys.add(key)
                     self._fb_blocks[step] = holding
-            recorded = sorted(self._fb_blocks.items())
+                    changed = True
+            recorded = sorted(self._fb_blocks.items()) if order_id == self._fb_order else []
+            snapshot = dict(self._fb_blocks)
+        if changed:
+            self._save(order_id, snapshot)
         if not apply:
             return
         # 단계는 순서대로 끝나므로 '단계 번호 ≤ 완료 수' 면 완료. 그 다음 단계 하나만 진행 중으로 보여 준다
