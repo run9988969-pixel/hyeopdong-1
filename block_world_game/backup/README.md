@@ -157,3 +157,7 @@
 - `build_run.pre_gapnoforce.py` — 12/17 틈으로 밀 때 0 N 힘 제어 → 힘 제어 없이 위아래 단단히(STX_GAP_SLIDE), 밀고 난 뒤 X·Y ±0.5 흔들기, 높이 로그 전 (순서 24 3.6 mm 떠오름)
 - `robot_config.pre_y32c30xm1.json` — 12/17 노랑 3x2 90° 돌려 넣기(C 30.3) 로봇 X −1 (3.50 → 2.50) 전
 - `robot_config.pre_y32c30xm1b.json` — 12/17 노랑 3x2 90° 돌려 넣기(C 30.3) 로봇 X −1 더 (2.50 → 1.50) 전
+- `robot_config.pre_slopeblue_rg149xp1.json` — 12/17 파랑 지붕 앞뒤 다시 잡기 보정에 C −149.7 전용(by_c) 값 (−3.00, −2.00) 추가 전 (순서 13, 로봇 X +1)
+- `build_run.pre_gapsteps15.py` — 12/17 틈으로 다시 밀기 막힌 축 범위 ±1.0 → ±1.5 mm (0.25 mm씩) 늘리기 전
+- `robot_config.pre_y32basexm1.json` — 12/17 노랑 3x2 기본(C −59.7) 로봇 X −1 (2.04 → 1.04, 15번) 전
+- `build_run.pre_gapinside.py` — 12/17 틈 밀기 판정 3가지(기준 힘을 순응 제어 뒤에 재기, 틈 안에서 멈추면 열린 축으로만 다시, 막힌 축은 틈 밖에서만 옮기기) 고치기 전 (16번)

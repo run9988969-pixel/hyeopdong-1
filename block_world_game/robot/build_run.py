@@ -122,7 +122,8 @@ GAP_SLIDE_LIFT = 1.5                   # 그 자리에서 블록 바닥 = 아래
 GAP_SLIDE_MAX = 40.0                   # 비키는 거리가 이보다 길면 옆에서 밀어 넣기 안 함 (위에서 흔들며 내려가기)
 GAP_HIT_REST = 1.0                     # 밀다가 닿아 멈췄을 때 자리까지 이만큼 넘게 남으면 옆 블록 끝에 걸린 것
 GAP_BACK = 1.5                         # 걸리면 이만큼 뒤로 물러난 뒤 막힌 축으로 조금 옮겨 다시 밂
-GAP_STEPS = [0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0]   # 다시 밀 때 막힌 축 위치 (자리 기준 mm, 가정)
+GAP_STEPS = [0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0, 1.25, -1.25, 1.5, -1.5]   # 다시 밀 때 막힌 축 위치 (자리 기준 mm, 가정) · 12/17 ±1.0 → ±1.5
+GAP_INSIDE_RETRY = 3                   # 12/17 틈 안에 들어간 뒤 멈추면 막힌 축은 그대로 열린 축으로만 다시 미는 횟수 (가정)
 SIDE_WIGGLE = 1.5                     # 이웃이 있을 때 이웃 없는 축으로만 흔드는 크기 mm (판 좌표)
 SEARCH_ON = False                      # 12/15: 옮겨 가며 흔들기 끔 → 못 맞물리면 그 자리에서 놓고 바로 누르기. True 면 다시 켬
 SEARCH_STEPS = [1.0, -1.0, 2.0, -2.0]  # 밀어 넣고도 못 내려가면 이웃 없는 축으로 이만큼 옮겨 다시 (12/15 -Y 어긋남)
@@ -623,11 +624,14 @@ class DsrRobot:
         """위아래는 push N 으로 누르며 user p(x, y, z) 쪽으로 천천히 옆 이동. 옆 힘이 f_lim 늘면 멈춤.
         push 가 0 이면 힘 제어를 켜지 않음 (순응 제어 stx 만, 12/17 틈으로 밀기). (멈춘 x, y, 닿아서 멈췄는지) 반환"""
         D = self.D
-        fx0, fy0 = self.tool_fxy()
         D.task_compliance_ctrl(stx or STX_SLIDE)
         D.wait(0.5)
         if push:
             D.set_desired_force([0.0, 0.0, -push, 0.0, 0.0, 0.0], dir=F_DIR_Z)
+            D.wait(0.3)
+        # 12/17 기준 옆 힘은 순응·힘 제어를 켠 뒤에 잼. 켜기 전에 재면 블록이 옆 벽을 누르던 힘(16번 Y 24.6 N)이
+        # 순응 제어로 풀리면서 5 N 넘게 변해, 움직이자마자 '닿음'으로 멈췄음
+        fx0, fy0 = self.tool_fxy()
         self.log(f'옆으로 밀기 시작 {label}: 목표 user ({p[0]:.2f}, {p[1]:.2f}), 시작 옆 힘 ({fx0:.1f}, {fy0:.1f}) N')
         D.amovel(self.posx(*p), v=v, a=v * 2, ref=self.USER)
         t0, hit = time.time(), False
@@ -908,32 +912,57 @@ class Builder:
 
     def gap_slide_in(self, t, X, Y, Zs, C, sx, sy, ax):
         """틈 밖 (X+sx, Y+sy, Zs) 에서 자리 (X, Y) 로 밂 (열린 축 ax). 옆 블록 끝에 걸리면 GAP_BACK 물러나
-        막힌 축으로 GAP_STEPS 위치로 조금씩 옮겨 다시 밂. (들어간 x, y) 또는 None(전부 걸림)"""
+        막힌 축으로 GAP_STEPS 위치로 조금씩 옮겨 다시 밂. (들어간 x, y) 또는 None(전부 걸림)
+        12/17 (16번): 블록 앞이 이미 옆 블록 사이에 들어간 뒤 멈추면(틈 안 마찰 추정) 막힌 축은 옮기지 않고
+        (옮기면 양옆 벽만 누름) 열린 축으로만 GAP_INSIDE_RETRY 번 다시 밂. 그래도 안 되면 틈 밖으로 빼낸 뒤에
+        막힌 축을 옮김"""
         rb = self.rb
         s = abs(sx + sy)
         e = (sx / s, sy / s)                          # 틈 밖 쪽 단위 방향
+        entry = s - GAP_CLEAR                         # 자리까지 이보다 덜 남으면 블록 앞이 옆 블록 사이에 들어간 것
         offs = [0.0] + GAP_STEPS
         rem = s                                       # 지금 자리에서 밀 거리 (제한 시간용)
-        for k, off in enumerate(offs):
+        k, tries = 0, 0
+        while True:
+            off = offs[k]
             tx, ty = (X, Y + off) if ax == 0 else (X + off, Y)   # 막힌 축으로 옮긴 자리
             x, y, hit = rb.slide_to([tx, ty, Zs, 0, 180, C], SLIDE_V, SLIDE_FLIM, 0.0, stx=STX_GAP_SLIDE,
-                                    timeout=rem / SLIDE_V + 4.0, label=f"순서 {t['order']} 틈으로" + (f" (막힌 축 {'YX'[ax]} {off:+.2f})" if k else ''))
+                                    timeout=rem / SLIDE_V + 4.0,
+                                    label=f"순서 {t['order']} 틈으로" + (f" (막힌 축 {'YX'[ax]} {off:+.2f})" if k else '') +
+                                          (f" (틈 안 다시 {tries}/{GAP_INSIDE_RETRY})" if tries else ''))
             rest = (x - tx) * e[0] + (y - ty) * e[1]  # 자리까지 남은 거리 (틈 밖 쪽 +)
             zn = rb.cur_z('user')
             rb.log(f"틈으로 밀기: {'닿아서 멈춤' if hit else '끝까지 감'} user ({x:.2f}, {y:.2f}), 자리까지 {rest:+.2f} mm" +
                    (f", 높이 z={zn:.2f} (밀기 높이 {Zs:.2f}에서 {zn - Zs:+.2f})" if zn is not None else ''))
             if rest <= GAP_HIT_REST:
                 return x, y
-            # 옆 블록 끝(또는 돌기)에 걸림 (또는 제한 시간) → 뒤로 물러나 막힌 축으로 다음 위치만큼 옮겨 다시
-            bx, by = x + e[0] * GAP_BACK, y + e[1] * GAP_BACK
-            rem = rest + GAP_BACK
-            rb.move([bx, by, Zs, 0, 180, C], 'user', V_CREEP, '걸림 → 뒤로 물러남')
-            if k + 1 < len(offs):
-                n = offs[k + 1]
-                rb.log(f"다시 밀기 {k + 1}/{len(GAP_STEPS)}: 막힌 축 {'YX'[ax]} {n:+.2f} mm 로 옮김")
-                rb.move([bx, Y + n, Zs, 0, 180, C] if ax == 0 else [X + n, by, Zs, 0, 180, C],
-                        'user', V_CREEP, '막힌 축으로 조금 옮김')
-        return None
+            inside = rest < entry - 0.5
+            if inside and tries < GAP_INSIDE_RETRY:
+                # 틈 안에서 멈춤 → 막힌 축은 그대로, 조금 물러나 열린 축으로만 다시
+                tries += 1
+                rb.log(f"틈 안으로 {entry - rest:.1f} mm 들어간 뒤 멈춤 (옆 블록 사이 마찰 추정) → 막힌 축 {'YX'[ax]} {off:+.2f} 그대로, "
+                       f"{GAP_BACK:g} mm 물러나 열린 축으로만 다시 밂 {tries}/{GAP_INSIDE_RETRY}")
+                rb.move([x + e[0] * GAP_BACK, y + e[1] * GAP_BACK, Zs, 0, 180, C], 'user', V_CREEP, '걸림 → 뒤로 물러남')
+                rem = rest + GAP_BACK
+                continue
+            k += 1
+            if k >= len(offs):
+                return None
+            tries = 0
+            n = offs[k]
+            if inside:
+                # 막힌 축은 틈 밖에서만 옮김 (틈 안에서 옮기면 양옆 벽을 누름)
+                bx, by = tx + e[0] * s, ty + e[1] * s
+                rb.move([bx, by, Zs, 0, 180, C], 'user', V_CREEP, '틈 밖으로 빼냄 (막힌 축 옮기기 전)')
+                rem = s
+            else:
+                # 옆 블록 끝(입구)에 걸림 (또는 제한 시간) → 뒤로 물러나 막힌 축으로 다음 위치만큼 옮겨 다시
+                bx, by = x + e[0] * GAP_BACK, y + e[1] * GAP_BACK
+                rb.move([bx, by, Zs, 0, 180, C], 'user', V_CREEP, '걸림 → 뒤로 물러남')
+                rem = rest + GAP_BACK
+            rb.log(f"다시 밀기 {k}/{len(GAP_STEPS)}: 막힌 축 {'YX'[ax]} {n:+.2f} mm 로 옮김")
+            rb.move([bx, Y + n, Zs, 0, 180, C] if ax == 0 else [X + n, by, Zs, 0, 180, C],
+                    'user', V_CREEP, '막힌 축으로 조금 옮김')
 
     def slide_in(self, t, X, Y, Zs, C, sx, sy):
         """(X+sx, Y+sy, Zs) 에서 이웃 쪽으로 밀어 원래 자리 (X, Y) (+SLIDE_OVER) 까지. 멈춘 (x, y) 반환"""
