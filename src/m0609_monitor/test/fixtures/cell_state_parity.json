@@ -1,0 +1,136 @@
+{
+  "_comment": "v3 §3 Stage 2 parity 픽스처. invariant=구(status_model.js)·신(cell_state.py) 1:1 동등(정규화 후). intentional=의도적 변경 6건(신 스펙 검증, 옛 출력과 1:1 비교 아님). writable은 신 분류기 입력이 아님(불변 티어는 false 고정).",
+  "invariant": [
+    {
+      "id": "disconnected",
+      "inputs": {"connected": false, "demo": false, "dsrState": null, "robotMode": null, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "demo_connected_idle",
+      "inputs": {"connected": false, "demo": true, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "hw_estop",
+      "inputs": {"connected": true, "demo": false, "dsrState": 6, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "limit_stop_9",
+      "inputs": {"connected": true, "demo": false, "dsrState": 9, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "limit_stop_10",
+      "inputs": {"connected": true, "demo": false, "dsrState": 10, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "servo_off",
+      "inputs": {"connected": true, "demo": false, "dsrState": 3, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "safe_stop",
+      "inputs": {"connected": true, "demo": false, "dsrState": 5, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "clearing",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "CLEARING", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "sw_estop_latched_dsr1",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": true, "estopReason": "운영자 정지", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "sw_estop_aborted_dsr1",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "ABORTED", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "driver_waiting_dsr_null",
+      "inputs": {"connected": true, "demo": false, "dsrState": null, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "dsr_recovery",
+      "inputs": {"connected": true, "demo": false, "dsrState": 8, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "manual_recovery_home_ok",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "MANUAL_RECOVERY", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "manual_recovery_home_ng",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "MANUAL_RECOVERY", "safeHomeOk": false, "moving": false, "writable": false}
+    },
+    {
+      "id": "execute",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "EXECUTE", "safeHomeOk": true, "moving": true, "writable": false}
+    },
+    {
+      "id": "direct_teach",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 0, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "idle_not_home",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": false, "moving": false, "writable": false}
+    },
+    {
+      "id": "idle_not_home_moving",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": false, "moving": true, "writable": false}
+    },
+    {
+      "id": "idle_ready",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false}
+    },
+    {
+      "id": "idle_ready_moving",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": true, "writable": false}
+    }
+  ],
+  "intentional": [
+    {
+      "id": "chg1_alarm_unresponsive_buttons",
+      "_comment": "의도적 변경 1: alarm_unresponsive buttons ['reset'] → ['grip_open','reset'] (v3 스펙, 구현 시 확인 항목)",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": true, "estopReason": "과전류", "driverUnresponsive": true, "opMode": "manual", "packmlState": "ABORTED", "safeHomeOk": true, "moving": false, "writable": false},
+      "old_key": "alarm_unresponsive",
+      "expect": {"key": "alarm_unresponsive", "level": "stop", "recovery": {"kind": "alarm_unresponsive", "buttons": ["grip_open", "reset"], "primary_btn": "reset", "need_hazard_ack": true}}
+    },
+    {
+      "id": "chg2_dsr_recovery_latched",
+      "_comment": "의도적 변경 2: dsr=8 && estopLatched → sw_estop(옛 우선) 대신 dsr_recovery_latched (wip/v3 확정)",
+      "inputs": {"connected": true, "demo": false, "dsrState": 8, "robotMode": 2, "estopLatched": true, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "ABORTED", "safeHomeOk": true, "moving": false, "writable": false},
+      "old_key": "sw_estop",
+      "expect": {"key": "dsr_recovery_latched", "level": "stop", "recovery": {"kind": "dsr_recovery_latched", "buttons": ["grip_open", "clear_estop"], "primary_btn": "clear_estop"}}
+    },
+    {
+      "id": "chg3_driver_waiting_unresponsive",
+      "_comment": "의도적 변경 3: driverUnresponsive && dsr=1 → 옛 idle_ready, 신 driver_waiting (v3 스펙, 구현 시 확인 항목)",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": true, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false},
+      "old_key": "idle_ready",
+      "expect": {"key": "driver_waiting", "level": "warn", "recovery": null}
+    },
+    {
+      "id": "chg4_dsr_not_ready_0",
+      "_comment": "의도적 변경 4: dsr=0 → 옛 idle_ready fallback, 신 dsr_not_ready (v3 스펙, 구현 시 확인 항목)",
+      "inputs": {"connected": true, "demo": false, "dsrState": 0, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false},
+      "old_key": "idle_ready",
+      "expect": {"key": "dsr_not_ready", "level": "warn", "recovery": null}
+    },
+    {
+      "id": "chg4_dsr_not_ready_15",
+      "_comment": "의도적 변경 4 변형: dsr=15",
+      "inputs": {"connected": true, "demo": false, "dsrState": 15, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "manual", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false},
+      "old_key": "idle_ready",
+      "expect": {"key": "dsr_not_ready", "level": "warn", "recovery": null}
+    },
+    {
+      "id": "chg5_held_buttons",
+      "_comment": "의도적 변경 5: HELD buttons [] → ['enter_manual','stop_auto'] (HELD 탈출 수단, wip/v3 확정)",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "auto", "packmlState": "HELD", "safeHomeOk": true, "moving": false, "writable": false},
+      "old_key": "held",
+      "expect": {"key": "held", "level": "warn", "recovery": {"kind": "held", "buttons": ["enter_manual", "stop_auto"], "primary_btn": null}}
+    },
+    {
+      "id": "chg6_opmode_auto_not_execute",
+      "_comment": "의도적 변경 6: opMode=auto && packml≠EXECUTE → 옛 execute, 신 비-execute (wip/v3 확정)",
+      "inputs": {"connected": true, "demo": false, "dsrState": 1, "robotMode": 2, "estopLatched": false, "estopReason": "", "driverUnresponsive": false, "opMode": "auto", "packmlState": "IDLE", "safeHomeOk": true, "moving": false, "writable": false},
+      "old_key": "execute",
+      "expect": {"key": "idle_ready", "level": "ok", "recovery": null}
+    }
+  ]
+}

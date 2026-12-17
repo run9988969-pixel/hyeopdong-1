@@ -8,6 +8,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from m0609_monitor.core import config
+from m0609_monitor.core.cell_state import derive_cell_state
 from m0609_monitor.core.command_client import CommandClient
 from m0609_monitor.core.control_gate import ControlGate
 from m0609_monitor.core.demo_source import DemoSource
@@ -168,6 +169,37 @@ def test_estop_readonly_mode_returns_403(tmp_path, robot):
         hub.close()
         server.shutdown()
         server.server_close()
+
+
+def test_hub_projects_cell_state(tmp_path, robot):
+    """v3 §3: Hub.tick(send=True)가 d['cell_state']를 탑재 — 단일 해석기 projection 배선 검증.
+    cell_state가 (snap_d, operation, process, control) 4개 입력에서 정확히 재계산되는지 확인."""
+    st_path = tmp_path / 'station.yaml'
+    cfg = {**config.DEFAULTS, 'station_config': str(st_path), 'log_dir': str(tmp_path / 'logs')}
+    store = Store(robot, cfg, demo=True)
+    src = DemoSource(store, cfg)
+    cmd = CommandClient(src, cfg)
+    gate = ControlGate(enabled=True, pin='4321', admin_pin='94321', allow_local_auto=False)
+    hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
+    src.start()
+    try:
+        time.sleep(0.05)
+        hub.tick(send=True)
+        d = json.loads(hub.data)
+        assert 'cell_state' in d
+        cs = d['cell_state']
+        assert set(cs.keys()) == {'status', 'recovery', 'gates', 'fsm'}
+        # projection이 동일한 4개 입력에서 재계산과 일치 (배선 정확성)
+        assert cs == derive_cell_state(d, d['operation'], d['process'], d['control'])
+        # status.key는 유효한 14단계 분류 키
+        assert cs['status']['key'] in {
+            'disconnected', 'hw_estop', 'limit_stop', 'servo_off', 'safe_stop', 'clearing',
+            'alarm_unresponsive', 'dsr_recovery_latched', 'sw_estop', 'driver_waiting',
+            'dsr_not_ready', 'dsr_recovery', 'manual_recovery', 'held', 'execute',
+            'direct_teach', 'idle_not_home', 'idle_ready'}
+    finally:
+        hub.close()
+        src.stop()
 
 
 def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):

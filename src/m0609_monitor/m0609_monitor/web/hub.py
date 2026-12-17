@@ -9,6 +9,7 @@ import time
 
 import numpy as np
 
+from ..core.cell_state import derive_cell_state
 from ..core.control_gate import ControlGate
 from ..core.recorder import Recorder, stamp
 from ..core.robot import ARM
@@ -170,6 +171,8 @@ class Hub:
             if self.fsm_bridge is not None
             else offline_process_status()
         )
+        # v3 §3: 단일 상태 해석기 projection — 프론트는 이 출력만 소비한다 (구 status_model.js 대체).
+        d['cell_state'] = derive_cell_state(d, d['operation'], d['process'], d['control'])
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
             self.seq, self.data, self.last_dict = self.seq + 1, data, d
