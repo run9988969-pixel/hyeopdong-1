@@ -16,3 +16,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 *.egg-info/
+
+# 로컬 임시/검토 번들 및 Node 의존성
+merged.txt
+src/merged.txt
+review_bundles/
+merging.py
+node_modules/
+package-lock.json
