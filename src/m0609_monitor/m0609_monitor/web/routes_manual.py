@@ -6,11 +6,20 @@ def handle_manual_post(handler, path, token, is_local):
     hub = handler.hub
 
     if path == '/api/estop':
-        ok, reason = hub.gate.verify(token, is_local=is_local, allow_local_estop=True)
-        if not ok or hub.cmd is None:
-            handler._reply_json(403, {'ok': False, 'error': reason})
+        # 읽기 전용 모드 가드: --enable-control 비활성(!gate.enabled) 또는 명령 클라이언트 없음(hub.cmd is None)이면 403.
+        # (프론트 버튼도 !me.control_enabled로 비활성 — v3 S1 읽기 전용 가드, 백엔드 403 유지)
+        if not hub.gate.enabled or hub.cmd is None:
+            handler._reply_json(403, {'ok': False, 'error': '제어 기능이 비활성 상태입니다 (읽기 전용 모드)'})
             return True
-        who = hub.gate.owner or ('local' if is_local else 'hmi')
+        # ISO 13850 "정지는 상시 가능": E-STOP은 제어권(lease)과 무관하게 항상 허용.
+        # X-Monitor:1 검증은 web_server.do_POST 업스트림에서 이미 수행 (CSRF 방어 유지).
+        # 신원 위조 방지: 헤더 토큰이 유효할 때만 rec.owner_id, 무인증/무효 토큰이면 local:<ip>/remote:<ip>로 감사 기록.
+        ok_tok, rec_tok, _ = hub.gate.leases.validate(token, touch=False)
+        if ok_tok and rec_tok is not None:
+            who = rec_tok.owner_id
+        else:
+            ip = handler.client_address[0] if handler.client_address else 'unknown'
+            who = ('local:' if is_local else 'remote:') + str(ip)
         cmd_ok, msg = hub.cmd.estop(owner=who)
         hub.tick(send=True)
         handler._reply_json(200 if cmd_ok else 503, {'ok': cmd_ok, 'message': msg})

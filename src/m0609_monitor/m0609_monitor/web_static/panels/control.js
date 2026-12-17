@@ -72,9 +72,10 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
       lockBtn.title = 'PIN과 역할을 선택해 제어권을 획득합니다';
     }
 
-    const canEstop = me.has_control || me.is_local;
-    estopBtn.disabled = !canEstop;
-    estopBtn.title = canEstop ? '클릭 즉시 급정지 (DR_QSTOP, 연타해도 정지만 수행)' : '제어권 획득 후 E-STOP 가능';
+    // v3 S1 (ISO 13850): E-STOP은 제어권(lease)과 무관하게 상시 가능 — 읽기 전용 모드(!control_enabled)에서만 비활성.
+    estopBtn.disabled = !me.control_enabled;
+    estopBtn.title = me.control_enabled ? '클릭 즉시 급정지 (DR_QSTOP, 연타해도 정지만 수행)' : '제어 기능 활성화 후 E-STOP 가능';
+    const canEstop = me.has_control || me.is_local;  // resumeBtn(demo)은 기존 lease/local 게이팅 유지
     resumeBtn.hidden = !(me.demo && canEstop);
     onStatusChange?.(hasControl());
   }

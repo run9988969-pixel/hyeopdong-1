@@ -110,6 +110,66 @@ def _http(url, method='GET', body=None, headers=None):
         return e.code, e.read()
 
 
+def test_estop_without_token_allowed_and_audit_local_ip(tmp_path, robot):
+    """v3 S1 (ISO 13850): /api/estop은 제어권 토큰 없이도 항상 허용되고,
+    감사 로그에 호출자 실체(local:<ip>)를 기록한다 (스푸핑 방지).
+    수동 제어 /api/manual/*는 여전히 lease 필요(403) — E-STOP과 lease 분리."""
+    st_path = tmp_path / 'station.yaml'
+    cfg = {**config.DEFAULTS, 'station_config': str(st_path), 'log_dir': str(tmp_path / 'logs')}
+    store = Store(robot, cfg, demo=True)
+    src = DemoSource(store, cfg)
+    cmd = CommandClient(src, cfg)
+    gate = ControlGate(enabled=True, pin='4321', admin_pin='94321', allow_local_auto=False)
+    hub = Hub(cfg, robot, store, cmd=cmd, gate=gate)
+    Handler.hub = hub
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    port = server.server_address[1]
+    base = f'http://127.0.0.1:{port}'
+    src.start()
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        time.sleep(0.05)
+        hub.tick(send=True)
+        # E-STOP: X-Monitor만 (토큰 없음) → 200 (lease 무관), 감사 owner=local:<ip>
+        st, raw = _http(f'{base}/api/estop', method='POST', headers={'X-Monitor': '1'})
+        assert st == 200, raw
+        audits = hub.cmd.gateway.audit_log(limit=10)
+        estop_entry = next(a for a in audits if a.get('action') == 'estop')
+        assert estop_entry['owner'].startswith('local:')
+        # 수동 제어: X-Monitor만 (토큰 없음) → 403 (여전히 lease 필요)
+        st, _ = _http(f'{base}/api/manual/step_jog', method='POST', body={'dx': 5.0}, headers={'X-Monitor': '1'})
+        assert st == 403
+    finally:
+        hub.close()
+        server.shutdown()
+        server.server_close()
+        src.stop()
+
+
+def test_estop_readonly_mode_returns_403(tmp_path, robot):
+    """v3 S1 읽기 전용 가드: --enable-control 비활성(!gate.enabled, cmd=None)이면 /api/estop도 403."""
+    st_path = tmp_path / 'station.yaml'
+    cfg = {**config.DEFAULTS, 'station_config': str(st_path), 'log_dir': str(tmp_path / 'logs')}
+    store = Store(robot, cfg, demo=True)
+    gate = ControlGate(enabled=False)  # 읽기 전용 모드
+    hub = Hub(cfg, robot, store, cmd=None, gate=gate)
+    Handler.hub = hub
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    port = server.server_address[1]
+    base = f'http://127.0.0.1:{port}'
+    t = threading.Thread(target=server.serve_forever, daemon=True)
+    t.start()
+    try:
+        st, raw = _http(f'{base}/api/estop', method='POST', headers={'X-Monitor': '1'})
+        assert st == 403
+        assert '비활성' in json.loads(raw)['error']
+    finally:
+        hub.close()
+        server.shutdown()
+        server.server_close()
+
+
 def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
     st_path = tmp_path / 'station.yaml'
     cfg = {**config.DEFAULTS, 'station_config': str(st_path), 'log_dir': str(tmp_path / 'logs')}
