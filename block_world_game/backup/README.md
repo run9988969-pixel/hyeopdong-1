@@ -161,3 +161,4 @@
 - `build_run.pre_gapsteps15.py` — 12/17 틈으로 다시 밀기 막힌 축 범위 ±1.0 → ±1.5 mm (0.25 mm씩) 늘리기 전
 - `robot_config.pre_y32basexm1.json` — 12/17 노랑 3x2 기본(C −59.7) 로봇 X −1 (2.04 → 1.04, 15번) 전
 - `build_run.pre_gapinside.py` — 12/17 틈 밀기 판정 3가지(기준 힘을 순응 제어 뒤에 재기, 틈 안에서 멈추면 열린 축으로만 다시, 막힌 축은 틈 밖에서만 옮기기) 고치기 전 (16번)
+- `robot_config.pre_y22basexp1.json` — 12/17 노랑 2x2 기본(C −59.7) 로봇 X +1 (0.0 → 1.0, 21번) 전
