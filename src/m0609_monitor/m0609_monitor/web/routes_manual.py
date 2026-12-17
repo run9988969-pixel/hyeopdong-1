@@ -1,4 +1,4 @@
-"""비상정지 · 서보 차단 · 수동 제어 REST API 라우터."""
+"""비상정지 · 서보 차단 · 수동 제어(스텝/Hold-to-Run 조그) REST API 라우터."""
 
 
 def handle_manual_post(handler, path, token, is_local):
@@ -22,9 +22,10 @@ def handle_manual_post(handler, path, token, is_local):
             handler._reply_json(403, {'ok': False, 'error': reason})
             return True
         who = hub.gate.owner or 'hmi'
-        cmd_ok, msg = hub.cmd.clear_estop(owner=who)
+        res = hub.cmd.gateway.clear_estop(owner=who)
         hub.tick(send=True)
-        handler._reply_json(200 if cmd_ok else 400, {'ok': cmd_ok, 'message': msg})
+        code = 200 if res.ok else (409 if res.data.get('conflict') else 400)
+        handler._reply_json(code, {'ok': res.ok, 'message': res.message, 'data': res.data})
         return True
 
     if path == '/api/manual/servo_off':
@@ -65,17 +66,33 @@ def handle_manual_post(handler, path, token, is_local):
     who = hub.gate.owner or 'hmi'
     action = path[len('/api/manual/'):]
     data = {}
+    skip_broadcast = False
+
     if action == 'reset_safety':
         cur_state = hub.last.state if hub.last is not None else None
-        cmd_ok, msg = hub.cmd.reset_safety(owner=who, robot_state=cur_state)
+        res = hub.cmd.gateway.reset_safety(owner=who, robot_state=cur_state)
+        cmd_ok, msg, data = res.ok, res.message, res.data
     elif action == 'step_jog':
         cmd_ok, msg, data = hub.cmd.step_jog(
             owner=who,
             dx=body.get('dx', 0.0), dy=body.get('dy', 0.0),
             dz=body.get('dz', 0.0), drz=body.get('drz', 0.0),
+            drx=body.get('drx', 0.0), dry=body.get('dry', 0.0),
             vel=body.get('vel', 30.0),
             coord_ref=body.get('coord_ref', 'base'),
         )
+    elif action == 'jog_hold':
+        cmd_ok, msg, data = hub.cmd.jog_hold(
+            owner=who,
+            axis=body.get('axis', 6),
+            ref=body.get('ref', 0),
+            speed_pct=body.get('speed_pct', 20.0),
+            deadman_pressed=bool(body.get('deadman_pressed', False)),
+            seq=body.get('seq', 0),
+            session_key=body.get('session_key') or token,
+        )
+        if cmd_ok and data.get('action') in ('keepalive', 'drop_stale', 'noop'):
+            skip_broadcast = True
     elif action == 'retract_z':
         cmd_ok, msg, data = hub.cmd.retract_z(
             owner=who, dz=body.get('dz', 50.0), vel=body.get('vel', 30.0))
@@ -97,7 +114,8 @@ def handle_manual_post(handler, path, token, is_local):
         handler._reply_json(404, {'ok': False, 'error': f'알 수 없는 수동 명령: {action}'})
         return True
 
-    hub.tick(send=True)
+    if not skip_broadcast:
+        hub.tick(send=True)
     locked = (
         not cmd_ok and (
             bool(data.get('locked'))
@@ -105,6 +123,7 @@ def handle_manual_post(handler, path, token, is_local):
             or ('자동 공정' in msg and '수동 제어' in msg)
         )
     )
-    code = 200 if cmd_ok else (423 if locked else 400)
+    conflict = not cmd_ok and bool(data.get('conflict'))
+    code = 200 if cmd_ok else (423 if locked else (409 if conflict else 400))
     handler._reply_json(code, {'ok': cmd_ok, 'message': msg, 'data': data})
     return True

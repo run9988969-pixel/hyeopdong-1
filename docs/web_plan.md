@@ -1,88 +1,57 @@
-# hyeopdong-1 웹 HMI · 사용자 웹 구성 계획 (초안)
+# hyeopdong-1 웹 HMI · 사용자 웹 구성 및 RBAC 계획 (v2.0)
 
-> **상태**: 검토용 임시 계획 (팀원이 테스트 중인 맵·게임·DB 코드가 push되면 데이터 형식과 연동 방식을 맞춰 조정)  
-> **기준 브랜치**: `feat/web-hmi`
-
----
-
-## 1. 작업자 HMI vs 사용자 웹 분리 원칙
-
-작업자용 제어 화면과 일반 사용자(고객/관전자)용 현황 화면은 **접속 포트(또는 실행 PC) 자체를 분리**해 보안 경계와 역할을 명확히 나눕니다.
-
-| 구분 | 작업자용 웹 HMI (구현 중) | 사용자용 조립 현황 웹 (예정) |
-| :--- | :--- | :--- |
-| **접속 주소 (예시)** | `http://<메인PC_IP>:8609` | `http://<서버_IP>:8610` *(별도 포트 또는 별도 PC 실행)* |
-| **대상** | 현장 작업자 · 관리자 · 개발자 | 주문 고객 · 일반 관전자 · 시연 화면 |
-| **권한** | 보기 기본 + PIN 제어권 획득 시 쓰기 허용 | **100% 읽기 전용** (제어 API 자체 미노출) |
-| **주요 화면** | 고정 3D + 모니터링 / 수동 제어·복구 / 좌표 티칭 탭 *(추후 공정 운영 탭)* | 주문번호·진행률 + 3D 로봇/잡고 있는 블록 + 24×24×3층 조립 맵 |
+> **상태**: To-Be v2.0 기준 웹 분리·권한·데이터 계약 계획  
+> **기준 브랜치**: `feat/web-hmi`  
+> **관련 문서**: [문서 목차](./README.md) · [시스템 아키텍처 v2.0](./architecture.md) · [통합 인터페이스 명세](./design/interface_spec.md) · [단위·통합 테스트 가이드](./unit_test_guide.md)
 
 ---
 
-## 2. 임시 디렉터리 구조 (향후 확장안)
+## 1. 웹 2분할 + 3역할 RBAC 원칙
 
-```text
-hyeopdong-1/
-├── docs/
-│   └── web_plan.md                 # 이 문서 (웹 구조·인터페이스 초안)
-├── settings/net/                   # 멀티 PC FastDDS 네트워크 설정
-├── legacy/drl/                     # 초기 DRL 실습 코드 보관
-└── src/
-    ├── robot_gateway/              # [3단계 완료] 범용 쓰기 관문 (Doosan/Mock 백엔드, E-STOP, 조그, 그리퍼, 감사 로그)
-    ├── m0609_monitor/              # [2~3단계 완료] 작업자용 웹 HMI (:8609)
-    │   └── m0609_monitor/
-    │       ├── core/               # state, ros_source, demo_source, control_gate, command_client, station_config
-    │       └── web_static/
-    │           ├── app.js, scene.js
-    │           └── panels/         # control.js, manual.js, teach.js (+ 추후 process.js)
-    ├── client_web/                 # [예정 · 별도 포트 :8610 또는 별도 PC] 사용자용 조립 현황 웹
-    │   ├── server.py               # 주문(DB/Mock) + 진행 상태 + 로봇 3D 자세만 읽기 전용 중계
-    │   └── static/
-    │       ├── index.html          # 주문 배너 + 3D 디지털 트윈 + 24×24×3층 맵
-    │       ├── map_view.js         # 2D 층별 격자 맵 (팀원 맵 구현 반영 예정)
-    │       └── twin_scene.js       # Three.js 로봇 + TCP 부착 블록 + 판 위 블록 렌더링
-    └── block_control/              # [4단계 예정] 공정 FSM + Assembly/Motion Planner + OrderAdapter
-```
+웹 애플리케이션은 **접속 포트 기준 2개 앱(`:8609` 운영자·관리자 HMI, `:8610` 사용자 웹)**으로 분리하고, 백엔드 게이트웨이가 **Read(역할별 필터링)**와 **Write(도메인별 라우팅)**를 강제합니다.
+
+| 구분 | 작업자·관리자 웹 HMI (`:8609`) | 사용자(고객) 웹 (`:8610`) |
+|---|---|---|
+| **접속 주소 (예시)** | `http://<메인PC_IP>:8609` | `http://<서버_IP>:8610` *(별도 포트 또는 별도 PC)* |
+| **대상 역할** | 관전자(`viewer`) · 운영자(`operator`) · 관리자(`admin`) | 사용자(`user`) · 시연 관전자 |
+| **Read 데이터 필터링** | `viewer`: 3D·연결·진행률 기본 정보만 노출<br>`operator`: + PackML 상태·알람·그리퍼·현재 브릭 스텝<br>`admin`: + 토크/외력 상세·통신 RTT·ROS 노드·감사 로그·3D `PlanningScene` | 주문번호·대기 순번·진행률·완료 예상 시간·단순 상태등(가동/대기/오류)·3D 로봇/블록 조립 관전 *(토크·알람 코드·감사 로그 비노출)* |
+| **Write 허용 명령** | `operator`: 공정 시작/일시정지/재개, `RETRY`/`SKIP`, SW E-STOP, `CLEAR_FAULT`, 저속 스텝·Deadman 조그, 그리퍼, Safe Home, `EXIT_RECOVERY`<br>`admin`: 운영자 권한 전체 + 제어권 강제 회수(`preempt`), `DEV` 모드 허용, `station.yaml` 캘리브레이션 저장, 규칙/속도 설정 | 블록 설계 검증(`POST /api/plan/check`), 주문 제출(`MapDesign`), *(선택)* 본인 주문 정상 정지 요청<br>**로봇 직접 제어(Arbiter) API 미노출** |
+| **주요 화면** | 좌측 고정(3D + 실시간 로그) + 우측 탭(`모니터링` · `수동 제어·티칭·복구` · `공정 운영`) | `① 블록 설계·주문(block_world_game 통합)` → `② 실시간 조립 현황 관전` |
 
 ---
 
-## 3. 모듈 간 최소 데이터 계약 초안 (임시)
+## 2. Read / Write 경로 분리 (HMI Gateway → 하위 계층)
 
-게임·DB 및 공정 제어가 완성되기 전에도 사용자 웹을 Mock으로 먼저 개발할 수 있도록 아래 2종 데이터 형식을 기준으로 삼습니다.
+브라우저가 ROS 2 DDS(`/dsr01/*`)에 직접 붙지 않고, 웹 백엔드 게이트웨이가 인증·RBAC 검증 후 목적지를 분리합니다.
 
-### ① 주문 & 설계 (`Order`)
-```json
-{
-  "order_id": "ORD-001",
-  "status": "ASSEMBLING",
-  "shipping": { "name": "홍길동" },
-  "grid": { "width": 24, "height": 24, "max_layers": 3 },
-  "blocks": [
-    { "id": 0, "layer": 1, "x": 5, "y": 5, "type": "3x2", "color": "red", "rot": 0 }
-  ]
-}
-```
-
-### ② 실시간 조립 진행 (`AssemblyProgress`)
-```json
-{
-  "order_id": "ORD-001",
-  "fsm_state": "PLACING",
-  "completed_ids": [0],
-  "active_id": 1,
-  "holding_block": { "type": "2x2", "color": "blue" },
-  "failed_id": null,
-  "queue_count": 2
-}
-```
-
-- `holding_block`이 있을 때 사용자 웹의 3D 뷰가 TCP 끝에 해당 블록을 붙여 이동 표시하고, 배치 완료 시 `completed_ids`에 추가해 판 위 격자 위치에 고정합니다.
+- **Read (분산 구독 후 역할별 필터링)**:
+  - `m0609_arbiter`: `packml_state`, `dsr_state`, `lease(owner/role)`, `q`/`posx`/`force`/`ext_torque`, 통신 진단(`comm`), 감사 로그
+  - `block_fsm` / `Assembly State DB`: `AssemblyProgress` (`order_id`, `completed_ids`, `active_block`, `interrupted_block`, `holding_block`, `db_synced`)
+  - `moveit_planner`: 3D 계획 경로 미리보기, `PlanningScene` 장애물 목록 (`admin` 진단용)
+- **Write (도메인별 단일 진입점)**:
+  1. **작업 명령 (`block_fsm`)**: 모델 선택·주문 제출, 공정 시작/일시정지/재개, 중단 브릭 `RETRY`/`SKIP` 확정
+  2. **안전·수동·제어권 명령 (`m0609_arbiter`)**: SW E-STOP, `SERVO_OFF`, `CLEAR_FAULT`, 스텝/Deadman 조그, 그리퍼 수동, `EXIT_RECOVERY`, 제어권 강제 회수 *(상위 FSM 장애 시에도 운영자가 직접 로봇을 안전 위치로 탈출 가능)*
+  3. **관리자 설정 (`Admin Config`)**: `station.yaml` v2 캘리브레이션 저장, `DEV` 단위테스트 허용 토글, `assembly_rules.json`·속도 파라미터 조정
 
 ---
 
-## 4. 다음 작업 체크리스트
+## 3. 모듈 간 웹 데이터 계약 요약
 
-1. **팀원 맵·게임/DB 코드 push 확인 후 인터페이스 맞추기** (`Order` / `AssemblyProgress` 필드 정합성 확인)
-2. **작업자 HMI 티칭 패널 일반화** (`name / group / pose / meta` 범용 점 저장 구조로 리팩터링)
-3. **사용자 웹(`src/client_web/`, `:8610`) Mock 프로토타입 구현** (주문 배너 + 2D 층별 맵 + 3D 로봇/블록 디지털 트윈)
-4. **3단계 수동 제어 실기 단독 검증** (팀원 제어 코드 정지 확인 후 공중 저속 `1/5mm` 조그 · 그리퍼 · 홈 복귀 테스트)
-5. **4단계 `block_control` 통합** (기존 `pick_place`/`pick32`/`line5`를 `robot_gateway` 위로 통합 + FSM + Planners)
+> 전체 JSON 스키마 및 API 엔드포인트 원본은 [docs/design/interface_spec.md](./design/interface_spec.md)에서 단일 관리합니다.
+
+- **`MapDesign` (설계 입력)**: 24×24 보드, 최대 7층(`133 mm`), 블록(`2x2`·`3x2`·`slope`), `base_mm` 절대 높이 기준. 설계 화면은 `POST /api/plan/check`로 `assembly_planner`와 동일한 규칙을 실시간 검증합니다.
+- **`AssemblyProgress` (실시간 진행)**: `holding_block`이 있으면 3D 디지털 트윈이 TCP 끝에 블록을 부착해 이동 표시하고, 배치 완료 시 `completed_ids`에 추가해 판 위에 고정합니다. `interrupted_block` 발생 시 운영자 HMI(`:8609`)에 `RETRY`/`SKIP` 확정 UI를 띄우고, 사용자 웹(`:8610`)에는 "점검 중(대기)" 단순 상태등만 표시합니다.
+- **외부 `GatewayClient` 진입 경로**: 원격 개발자 클라이언트도 `:8609` HMI Gateway에서 인증·RBAC 검증을 통과한 뒤 내부 루프백 Arbiter(`127.0.0.1:8608`)로 전달됩니다.
+
+---
+
+## 4. 구현 현황 및 남은 웹 과제
+
+- **구현 완료 (`m0609_monitor`, `:8609`)**:
+  - 좌측 고정(3D + 실시간 통합 로그), 우측 탭(`모니터링` · `수동 제어·티칭`), 통신 진단(RTT 차트·손실률·토픽 Hz·3 LED), 2단 E-STOP(래치 + SS1), Base/TCP 스텝·키보드 조그, 일반화 `station.yaml` v2(`board_frame` 적응형), 개발/단위테스트용 REST API(`/api/gateway/*`) + `GatewayClient`.
+- **보강 예정 (`:8609` HMI)**:
+  - `m0609_arbiter` 독립 데몬 분리 연동 및 PackML 상태 배너·복구 절차 UI(`CLEAR_FAULT` → Deadman 조그/Safe Home → `RETRY`/`SKIP` → `EXIT_RECOVERY` → `START`).
+  - `/api/stream` Read 역할별 필터링(`viewer` / `operator` / `admin`) 및 `/api/station`·`DEV` 허용의 `admin` 권한 강제.
+  - `공정 운영` 탭 (`panels/process.js`) 추가.
+- **구현 예정 (`src/client_web/`, `:8610`)**:
+  - `block_world_game/` 설계 UI 통합(Three.js 로컬 번들링 + `POST /api/plan/check` 연동) 및 주문 제출 후 `실시간 조립 현황` 화면 전환.

@@ -1,0 +1,10 @@
+string map_design_json
+string requester
+---
+bool ok
+uint16 http_equiv_code
+string order_id
+uint32 total_blocks
+string order_json
+string violations_json
+string message

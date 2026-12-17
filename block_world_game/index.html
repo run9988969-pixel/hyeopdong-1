@@ -224,7 +224,7 @@ const RULES=[
   // 같은 층 안의 조립 순서는 자동으로 정함 → 어떤 순서로도 못 잡을 때만 차단
   {id:'grip',name:'그리퍼 손가락 공간 (양옆 2칸)',on:true,check:c=>{
     if(!c.sol.fail.length)return null;
-    if(!gripAxes(c,o=>o.s<c.s).length)return '그리퍼가 들어갈 공간이 없어요';
+    if(!withShort(()=>gripAxes(c,o=>o.s<c.s)).length)return '그리퍼가 들어갈 공간이 없어요';
     const f=c.sol.fail[0];
     return f===c.s?'이 층을 어떤 순서로 놓아도 잡을 수 없는 블록이 생겨요':`${f+1}층 블록을 잡을 공간을 막아요`}},
 ];
@@ -253,8 +253,16 @@ function supported(c){return cells(c).filter(([x,y])=>c.z===0?onBoard(x,y):flatA
 // 손가락이 내려갈 띠 = 잡는 두 면 바깥으로 CLEAR칸 (손가락 두께 실측 전이라 보수적으로 2칸)
 const CLEAR=2;
 // 'x' = 손가락이 X축 방향 양쪽 면을 잡음, 'y' = Y축 방향 양쪽 면을 잡음
-// 2×2·지붕: 손목(J6)을 90° 돌려 두 방향 모두 가능 / 3×2: 레일에서 긴 면만 잡으므로 짧은 축 방향 하나
-const gripCands=b=>b.type==='3x2'?[b.w===3?'y':'x']:['y','x'];
+// 2×2·지붕: 손목(J6)을 90° 돌려 두 방향 모두 가능 / 3×2: 레일에서 긴 면을 잡음 (짧은 축 방향)
+// 12/16 3×2 짧은 면 잡기: 방향 바꾸기 자리에 내려놓고 손목 90° 돌려 짧은 면을 다시 잡음 → 긴 면 쪽이 막혀도 놓을 수 있음.
+//  자리에 들르는 시간·위험이 늘어서 긴 면만으로 안 되는 층에서만 씀 (SHORT3: solveSlot 이 실패한 층에서만 켬)
+let SHORT3=false;
+const longAx=b=>b.w===3?'y':'x',shortAx=b=>b.w===3?'x':'y';
+// 12/16 지붕은 양옆(삼각형 면) 먼저, 막히면 앞뒤 (로봇 roof_side_axis 와 같음: 회전 0·180 → x, 90·270 → y)
+const roofSideAx=b=>(b.rot===0||b.rot===180)?'x':'y';
+const gripCands=b=>b.type==='3x2'?(SHORT3?[longAx(b),shortAx(b)]:[longAx(b)]):TYPES[b.type].roof?(roofSideAx(b)==='x'?['x','y']:['y','x']):['y','x'];
+const isShortGrip=(b,g)=>b.type==='3x2'&&g===shortAx(b);
+const withShort=f=>{const k=SHORT3;SHORT3=true;try{return f()}finally{SHORT3=k}};
 function strip(b,ax){
   const r=[];
   for(let k=1;k<=CLEAR;k++){
@@ -276,18 +284,44 @@ function gripAxes(b,placed,extra){
 // 남은 블록이 모두 놓여 있어도 잡을 수 있는 블록을 마지막 순서로 빼고 반복.
 // 블록이 빠질수록 공간은 넓어지기만 하므로, 이 방법이 실패하면 어떤 순서로도 불가능.
 // 여러 개가 가능하면 나중에 놓은 블록(id 큰 것)을 뒤로 → 플레이어가 놓은 순서를 최대한 유지
-function solveSlot(list,extra){
+// [12/16 순서 보완 A: 까다로운 블록 먼저 (MRV, Haralick & Elliott 1980 fail-first)]
+//  'id'       : 원래 방식 (id 큰 것부터 벗겨냄)
+//  'mrv'      : 지금 잡을 수 있는 방향이 가장 많은(여유 큰) 블록부터 벗겨냄 → 까다로운 블록이 먼저 놓임
+//  'mrv_guard': 층마다 두 방식을 모두 풀어 보고, 'mrv'가 아슬아슬 블록(방향 후보 2개 중 1개만 열림)을
+//               더 줄일 때만 그 순서를 씀. 같거나 나쁘면 원래 순서 유지 (플레이어 순서 최대한 유지)
+//  어느 방식이든 쌓을 수 있는지(성공/실패)는 같음 (벗겨낼수록 공간이 넓어지기만 하므로)
+let ORDER_MODE='mrv_guard';
+function solveSlotBy(list,extra,mrv){
   const rem=new Set(list),rev=[],grip=new Map();
+  let tight=0;
   while(rem.size){
-    let pick=null;
+    let pick=null,pg=null,best=-1;
     for(const b of [...rem].sort((a,b)=>b.id-a.id)){
       const g=gripAxes(b,o=>o.s<b.s||rem.has(o),extra);
-      if(g.length){pick=b;grip.set(b.id,g);break}
+      if(!g.length)continue;
+      if(!mrv){pick=b;pg=g;break}
+      const r=g.length/gripCands(b).length;   // 열린 방향 비율. 같으면 id 큰 것(먼저 본 것) 유지
+      if(r>best){best=r;pick=b;pg=g}
     }
-    if(!pick)return {ok:false,order:[...[...rem].sort((a,b)=>a.id-b.id),...rev.reverse()],grip};
+    if(!pick)return {ok:false,order:[...[...rem].sort((a,b)=>a.id-b.id),...rev.reverse()],grip,tight};
+    grip.set(pick.id,pg);
+    if(pg.length<gripCands(pick).length)tight++;
     rem.delete(pick);rev.push(pick);
   }
-  return {ok:true,order:rev.reverse(),grip};
+  return {ok:true,order:rev.reverse(),grip,tight};
+}
+function solveSlot(list,extra){
+  const r=solveSlotLong(list,extra);
+  if(r.ok||!list.some(b=>b.type==='3x2'))return r;
+  const s=withShort(()=>solveSlotLong(list,extra));   // 12/16 긴 면만으로 안 되는 층만 3×2 짧은 면 허용
+  return s.ok?s:r;
+}
+function solveSlotLong(list,extra){
+  const base=solveSlotBy(list,extra,false);
+  if(ORDER_MODE==='id'||!base.ok)return base;
+  const m=solveSlotBy(list,extra,true);
+  if(ORDER_MODE==='mrv')return m;
+  return m.tight<base.tight?m:base;
 }
 // extra: 아직 놓지 않은 후보 블록. slots: 다시 풀 층 목록(없으면 전부)
 function solve(extra,slots){
@@ -596,7 +630,7 @@ function stats(){
 // 저장 형식 (게임 DB·로봇과 같은 블록 목록)
 // robot_ready=false면 violations(id, why)에 있는 블록을 로봇이 조립할 수 없음 → 변환기는 거부해야 함. ungrippable은 그 중 그리퍼 불가 블록
 const exportData=(p=problems())=>({version:1,robot_ready:!p.size,ungrippable:ungrip(),violations:[...p].map(([id,why])=>({id,why})),board:{cols:N,rows:N,pitch_mm:P,layer_mm:H,max_layer:MAX_L,max_top_mm:MAX_MM},
-  blocks:[...blocks.values()].sort((a,b)=>a.s-b.s||(ORD.get(a.id)??0)-(ORD.get(b.id)??0)).map((b,i)=>({order:i+1,id:b.id,type:b.type,color:b.color,x:b.x,y:b.y,layer:b.layer,base_mm:+(b.z*H/2).toFixed(2),rotation:b.rot,grip:gripsOf(b)[0]??null,press:supported(b)}))});
+  blocks:[...blocks.values()].sort((a,b)=>a.s-b.s||(ORD.get(a.id)??0)-(ORD.get(b.id)??0)).map((b,i)=>({order:i+1,id:b.id,type:b.type,color:b.color,x:b.x,y:b.y,layer:b.layer,base_mm:+(b.z*H/2).toFixed(2),rotation:b.rot,grip:gripsOf(b)[0]??null,...(b.type==='3x2'&&gripsOf(b)[0]?{grip_face:isShortGrip(b,gripsOf(b)[0])?'short':'long'}:{}),press:supported(b)}))});
 function save(){try{localStorage.setItem(KEY,JSON.stringify({...exportData(),rules:Object.fromEntries(RULES.map(r=>[r.id,r.on]))}))}catch{}}
 function changed(){reorder();stats();syncUI();save()}
 function fromData(arr){return arr.map(o=>{const t=TYPES[o.type]?o.type:'2x2',r=TYPES[t].rots.includes(o.rotation)?o.rotation:0;return{id:+o.id,type:t,color:COLORS[o.color]?o.color:'red',x:+o.x,y:+o.y,...(s=>({s,hs:TYPES[t].hs,layer:s+1,h:TYPES[t].h,z:o.base_mm!=null?Math.max(0,Math.round(+o.base_mm/(H/2))):s*2}))(Math.max(0,Math.ceil(+o.layer)-1)),rot:r,...dims(t,r)}})}
@@ -612,15 +646,29 @@ let DL=null;const inViewer=!!window.claude?.use;
 if(inViewer)window.claude.use('downloads').then(d=>{DL=d},()=>{});
 const canSave=()=>!inViewer||!!DL;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// DB 저장: 내 PC 의 저장 서버(db/tools/design_server.py)로 JSON 을 보내면
+// db/data/<날짜시간>/ 폴더에 JSON 파일과 block_world.db 를 함께 저장. 서버가 꺼져 있으면 JSON 파일만 저장됨
+const DB_URL='http://127.0.0.1:8613/api/designs';
+function saveDb(filename,txt){
+  const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),4000);
+  return fetch(DB_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename,game_json:txt}),signal:ac.signal})
+    .then(r=>r.json().then(j=>({status:r.status,j})))
+    .then(({j})=>j.ok?`DB 저장: db/data/${j.folder.split('/').pop()}/`:`DB 저장 안 됨 (형식 오류 ${(j.errors||[j.error]).length}개: ${(j.errors||[j.error])[0]})`)
+    .catch(()=>'DB 서버가 꺼져 있어요 (python3 db/tools/design_server.py)')
+    .finally(()=>clearTimeout(tm));
+}
+const toastLong=m=>{toast(m);clearTimeout(toast.h);toast.h=setTimeout(()=>$('toast').classList.remove('on'),4000)};
 $('json').addEventListener('click',()=>{
   const data=exportData(),txt=JSON.stringify(data,null,1);
   const warn=data.robot_ready?'':`<p class="warn">robot_ready: false · 블록 ${data.violations.length}개 때문에 로봇 조립에 쓸 수 없어요.\n${esc(data.violations.map(v=>`id ${v.id}: ${v.why.join(', ')}`).join('\n'))}</p>`;
-  openModal(`<h1>건축물 데이터 (JSON)</h1><p class="fixed">로봇 조립과 DB 저장에 쓸 형식이에요. x·y는 블록이 차지하는 칸 중 가장 작은 칸, layer는 1층부터 정수예요. 지붕은 층 번호 2개를 차지해서 그 위 블록은 다음 정수 층이 돼요. 로봇이 쓰는 실제 높이는 base_mm(판 윗면 기준 블록 바닥)이에요. press는 아래가 받쳐진 칸 목록이라, 로봇은 결합 검사 때 이 칸만 눌러야 해요. grip은 x(X축 양쪽 면을 잡음) 또는 y(Y축 양쪽 면을 잡음)이고, 조립 순서는 order 필드예요.</p>${warn}<pre>${esc(txt)}</pre><div class="acts">${canSave()?'<button id="dl">파일로 저장</button>':''}<button id="cp">복사</button><button id="cl">닫기</button></div>`);
+  openModal(`<h1>건축물 데이터 (JSON)</h1><p class="fixed">로봇 조립과 DB 저장에 쓸 형식이에요. x·y는 블록이 차지하는 칸 중 가장 작은 칸, layer는 1층부터 정수예요. 지붕은 층 번호 2개를 차지해서 그 위 블록은 다음 정수 층이 돼요. 로봇이 쓰는 실제 높이는 base_mm(판 윗면 기준 블록 바닥)이에요. press는 아래가 받쳐진 칸 목록이라, 로봇은 결합 검사 때 이 칸만 눌러야 해요. grip은 x(X축 양쪽 면을 잡음) 또는 y(Y축 양쪽 면을 잡음)이고, 조립 순서는 order 필드예요.</p>${warn}<pre>${esc(txt)}</pre><div class="acts">${canSave()?'<button id="dl">JSON·DB 저장</button>':''}<button id="cp">복사</button><button id="cl">닫기</button></div>`);
   if($('dl'))$('dl').onclick=()=>{const d=new Date(),z=n=>String(n).padStart(2,'0');
     const name=`block-world-${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.json`;
-    if(DL){DL.save({filename:name,data:txt}).then(()=>toast('파일로 저장했어요'),e=>{if(e?.code!=='declined')toast('여기서는 파일 저장이 안 돼요. 복사해서 .json 파일로 저장해 주세요')});return}
+    const db=saveDb(name,txt);   // ① DB(서버) 저장과 ② JSON 파일 저장을 함께
+    if(DL){Promise.all([DL.save({filename:name,data:txt}).then(()=>'JSON 파일 저장',e=>e?.code==='declined'?'JSON 파일 저장 취소':'JSON 파일 저장 안 됨'),db]).then(m=>toastLong(m.join(' · ')));return}
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;
-    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    db.then(m=>toastLong('JSON 파일 저장 · '+m))};
   $('cp').onclick=()=>navigator.clipboard.writeText(txt).then(()=>toast('복사했어요'),()=>toast('복사가 막혀 있어요. 직접 선택해 복사해 주세요'));
   $('cl').onclick=closeModal;
 });
@@ -709,7 +757,7 @@ function pbShow(i,anim){
     const g=gripsOf(b)[0],why=PB.bad.get(b.id),m=meshes.get(b.id);
     showFingers(b,g);
     info.innerHTML=`<b>${i}</b> / ${n} · ${b.layer}층 ${TYPES[b.type].name} ${COLORS[b.color].name}`+(TYPES[b.type].rots.length>1?` ${b.rot}°`:'')+
-      `\n칸 (${b.x}, ${b.y}) · ${g?gripName(g):'파지 불가'} · 누를 칸 ${supported(b).length}개 · 바닥 ${(b.z*H/2).toFixed(1)} mm`+
+      `\n칸 (${b.x}, ${b.y}) · ${g?gripName(g)+(isShortGrip(b,g)?' (짧은 면 · 방향 바꾸기 자리에서 다시 잡음)':''):'파지 불가'} · 누를 칸 ${supported(b).length}개 · 바닥 ${(b.z*H/2).toFixed(1)} mm`+
       (why?`\n<span class="bad">⚠ ${esc(why[0])}</span>`:'');
     if(anim&&!reduced()){PB.anim={id:b.id,y:m.position.y,s:performance.now()};m.position.y+=DROP_MM;for(const f of fingers)if(f.visible)f.position.y=f.userData.y0+DROP_MM}
   }

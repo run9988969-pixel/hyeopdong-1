@@ -1,0 +1,116 @@
+# backup
+
+수정 전 파일 모음 (`<원본>.pre_<수정이름>.<확장자>`). 실기에서 수정이 나빠졌을 때 되돌리는 용도입니다.
+
+| 파일 | 어떤 수정 전 (2026-12-15) |
+|---|---|
+| build_run.pre_roofgrip.py | 지붕 잡은 채로 누르기 추가 |
+| build_run.pre_lanemargin.py | 레인 접근 여유 10 → 30 mm |
+| robot_config.pre_roofred.json | 빨강 지붕 레인 Z 42.25 → 55.64 |
+| build_run.pre_falsetouch.py | 힘 센서 오검출 막기 |
+| build_run.pre_roof30.py | 지붕 누르기 20 → 30 N |
+| build_run.pre_fzbias.py | 직전 외력만큼 기준 올리기 |
+| build_run.pre_wiggleargs.py | 흔들기 힘·크기 인자 |
+| test_roof_regrasp.pre_method1.py | 첫 버전 (돌기 위에 얹고 놓은 뒤 누르기로 바꾸기 전) |
+| test_roof_regrasp.pre_noenter.py | Enter 없애기 |
+| test_roof_regrasp.pre_depth30.py | 다시 잡기 깊이 28 → 30 |
+| test_roof_regrasp.pre_midgrip.py | 중간 높이 잡고 누르기 |
+| test_roof_regrasp.pre_seat.py | 잡은 채로 살짝 꽂기 |
+| test_roof_regrasp.pre_order2.py | 흔들며 꽂기 + 평평/집어서/평평 |
+| test_roof_regrasp.pre_order3.py | 집어서/평평/집어서 (현재 순서) |
+| robot_config.pre_roofyb.json | 노랑 지붕 레인 Z 45.11 → 55.27 (실측), 파랑 43.75 → 55.4 (가정) |
+| build_run.pre_neighbor.py, test_roof_regrasp.pre_neighbor.py, build_with_roof.pre_neighbor.py, test_roof_three.pre_neighbor.py | 옆 블록 있을 때 비켜 내려가기·회전만 흔들기·걸리면 다시 시도 |
+| build_run.pre_slide.py, test_roof_regrasp.pre_slide.py | 옆 블록 있으면 6 mm 비켜 내려가 밀어 넣기 |
+| build_run.pre_search.py, test_roof_regrasp.pre_search.py | 이웃 없는 축만 흔들기(판 좌표)·실패 시 ±1·±2 mm 옮겨 다시 |
+| teach_user_frame.pre_map.py, build_run.pre_map.py, build_with_roof.pre_map.py | 9점 보정 지도 추가 전 |
+| robot_config.pre_mapfix.json, build_run.pre_mapguard.py, teach_user_frame.pre_mapguard.py | 보정 지도 y=0·y=22 줄 바로잡기, 5 mm 안전장치 전 |
+| build_run.pre_centerpress.py | 가운데 먼저 누르고 네 귀퉁이 대각 순서 전 |
+| build_run.pre_dropthenpress.py | 못 맞물리면 그 자리에서 놓고 누르기 전 |
+| build_run.pre_calibbase.py | 판 높이 측정을 층 높이(base_mm) 반영 전 |
+| build_run.pre_nosearch.py | 옮겨 가며 흔들기 끄기 전 |
+| build_run.pre_pressall.py | 한 칸 실패해도 나머지 누르고 전체·재시도 누르기 전 |
+| lane_probe.pre_menu.py | 레인 보정 도구 1~9 메뉴 전 |
+| robot_config.pre_laneoff.json, build_run/build_with_roof/test_roof_three/test_roof_regrasp.pre_laneoff.py | 레인별 놓기 보정(place_off) 넣기 전 |
+| build_run/build_with_roof/test_roof_three/test_roof_regrasp.pre_path.py, README.pre_path.md | 경로 계획(path_plan) 연결·검사기(plan_build.py, run_plan.sh) 삭제 전. 삭제한 두 파일은 git 기록(04619b4)에 있음 |
+| path_plan.pre_rg2.py, build_run.pre_rg2.py, README.pre_rg2.md | 그리퍼 모양을 RG2 도면 치수(몸통 65×36, 손가락 끝 81 mm 위·링크 팔·손가락 7×20)로 바꾸기 전. build_run 은 놓기 직전 검사를 끼운 자리·비킨 자리 둘 다 보게 바꾸기 전 |
+| convert_to_robot/build_run/test_roof_regrasp/build_with_roof/test_roof_three.pre_support.py, README.pre_support.md | 받침 칸 계산(설계도에서 아래 블록이 받치는 칸만 누르기)·가운데 누르기를 누를 칸 가운데로·지붕 ①③ 잡은 채로 누르기 빼기 전 |
+| robot_config.pre_y32x1.json | 3×2 노랑 레인 놓기 보정 X +1 mm (1.04 → 2.04) 전 |
+| build_run.pre_hold.py, test_roof_regrasp.pre_hold.py | 걸친 블록·지붕을 놓기 전에 잡은 채로 누르기(25→30→35 N, 끝까지 끼운 높이 1 mm 안) 넣기 전 |
+| convert_to_robot.pre_weak.py, build_run.pre_weak.py | 받침 약한 블록(걸침·지붕 위)을 ±0.5 mm 회전 없이 흔들며 놓고, 잡은 채로 끼울 때도 흔들기 전 |
+| build_with_roof.pre_highside.py, README.pre_highside.md | 지붕 높은 쪽 방향 판단(필요하면 손목 +180°) 넣기 전 |
+| test_roof_regrasp.pre_roofweak.py | 받침 약한 지붕도 ±0.5 mm 회전 없이 흔들며 꽂고 잡은 채로 끼울 때도 흔들기 전 |
+| robot_config.pre_bluey2.json | 파랑 지붕 레인 놓기 보정: 6번(손목 +180°) 지붕이 로봇 +Y 2 mm 더 가도록 Y 2.97 → 0.97 전 |
+| build_run.pre_wrist.py | 손목이 크게 바뀌는 이동을 제자리 조인트 6 회전 + 자세 고정 직선 이동으로 나누기 전 |
+| README.pre_wrist.md | 손목 나눠 돌리기 설명 넣기 전 |
+| robot_config.pre_bluexy1.json | 파랑 지붕 레인 놓기 보정: 6번(손목 +180°)이 로봇 +X 1, +Y 1 mm 더 가도록 user_at_c (5.04, 0.97) → (4.04, −0.03) 전 |
+| build_run.pre_flipoff.py | 레인 보정에 손목 +180° 전용 값(flip) 읽기 넣기 전 |
+| robot_config.pre_flipoff.json | 파랑 지붕 보정을 손목 그대로 / +180° 두 값으로 나누기 전 (하나를 돌려 쓰던 (4.04, −0.03)) |
+| README.pre_flipoff.md | 손목 방향별 레인 보정 설명 넣기 전 |
+| build_run.pre_fkinfix.py | fkin/ikin 결과(배열)를 -1 과 비교하다 ValueError 나던 것 고치기 전 |
+| build_run.pre_fkintype.py | fkin 에 ikin 결과(배열)를 그대로 넣어 DR_Error → rclpy 종료되던 것 고치기 전 |
+| build_run.pre_movej.py | 조인트 6 방향을 범위 가운데 쪽으로 고르기 + 손목 크게 도는 레인→판 이동을 관절 이동(movej)으로 바꾸기 전 |
+| robot_config.pre_flipy2.json | 파랑 지붕 flip(6번) 보정 Y +0.03 → +2.03 전 |
+| README.pre_movej.md | 관절 이동 설명 넣기 전 |
+| build_run.pre_slowj.py | 손목 돌리기·관절 이동 속도/가속 30/30 → 20/10 낮추기 전 |
+| README.pre_slowj.md | 위 설명 바꾸기 전 |
+| build_run.pre_yawfix.py | 손목 돌릴 각도를 C 값 차이로 구해 못 찾던 것 + ikin 엉뚱한 해(관절 1000°대)로 도달 확인이 멈추던 것 고치기 전 |
+| robot_config.pre_redflip.json | 빨강 지붕 flip(손목 +180°) 보정 넣기 전: 6번 로봇 +X 1, +Y 5 |
+| build_run.pre_turnabove.py | 손목 큰 회전을 출발점(레인 위)에서 하고 관절 이동으로 가던 것 → 놓을 자리 위 공중에서 돌리기로 바꾸기 전 |
+| README.pre_turnabove.md | 위 설명 바꾸기 전 |
+| robot_config.pre_yellowflip.json | 노랑 지붕 flip(손목 +180°) 보정 넣기 전: 6번 로봇 +X 1, +Y 5 |
+| build_run.pre_roofmovej.py | 지붕 든 채 레인→판 이동을 관절 이동(movej)으로 바꾸기 전 |
+| README.pre_roofmovej.md | 위 설명 넣기 전 |
+| build_run.pre_touchfix.py | 판 높이 터치에 레인 보정이 섞여 돌기 가장자리를 짚던 것 + 간섭 검사 높이 기준 맞추기 전 |
+| README.pre_touchfix.md | 위 설명 넣기 전 |
+| test_roof_regrasp.pre_touchfix.py | 지붕 간섭 검사 높이를 설계 기준으로 맞추기 전 |
+| robot_config.pre_r32x1.json | 3x2 빨강 레인 보정 로봇 +X 1 mm 전 (5번 실기) |
+| robot_config.pre_b32x1.json | 3x2 파랑 레인 보정 로봇 +X 1 mm 전 (5번 실기) |
+| robot_config.pre_b32x2.json | 3x2 파랑 레인 보정 로봇 +X 2 mm 더 하기 전 (5번 실기, 3.06 → 5.06) |
+| build_run.pre_bridge.py | 가운데 누르기를 받침 덩어리별로 나누기(다리) + 손목 각도별 레인 보정(by_c) 읽기 전 |
+| robot_config.pre_bridge.json | x 잡기 지붕 추정 보정(by_c) 넣기 전 |
+| README.pre_bridge.md | 위 설명 넣기 전 |
+| build_with_roof.pre_jig.py | 받침 4/4 지붕 누름판 누르기 넣기 전 |
+| test_roof_regrasp.pre_jig.py | place_on_studs 에 평평한 면 누르기 끄기(flat) 넣기 전 |
+| robot_config.pre_jig.json | press_jig 설정 넣기 전 |
+| README.pre_jig.md | 누름판 설명 넣기 전 |
+| build_with_roof.pre_rgoff.py | 앞뒤 다시 잡은 지붕 놓기 보정(regrasp_station.place_off) 넣기 전 |
+| robot_config.pre_rgoff.json | 위 보정값(로봇 +X 2) 넣기 전 |
+| press_jig.pre_placexy.py | 누름판 자리를 놓기 보정 뺀 설계 자리 → 블록 놓은 TCP 자리로 바꾸기 전 |
+| build_with_roof.pre_rglane.py | 앞뒤 다시 잡은 지붕도 레인 보정(옆면과 같은 값) 쓰게 바꾸기 전 |
+| robot_config.pre_rglane.json | regrasp_station.place_off (+2, 0) 지우기 전 |
+| press_jig.pre_wiggle.py | 누름판 흔들며 누르기 넣기 전 |
+| press_jig.pre_jigoff.py | 누름판 자리를 놓은 TCP → 설계 + 보정 지도 + 누름판 보정으로 바꾸기 전 |
+| build_run.pre_jigoff.py | wiggle_place 에 강성(stx) 인자 넣기 전 |
+| robot_config.pre_jigoff.json | press_jig.place_off (+0.8, +2.1 @C120.4) 넣기 전 |
+| robot_config.pre_jigx5.json | 누름판 보정 x −5 전 |
+| press_jig.pre_jiglane.py | 누름판 보정 = 그 색 지붕 레인 보정(누름판 손목 각도) + 미세 보정 으로 바꾸기 전 |
+| robot_config.pre_jiglane.json | press_jig.place_off 를 미세 보정 (−0.18, +1.12) 로 바꾸기 전 |
+| build_with_roof.pre_rgoff2.py | 앞뒤 다시 잡은 지붕 전용 보정(slope/<색>.regrasp_off) 넣기 전 |
+| robot_config.pre_rgoff2.json | slope/red.regrasp_off (−2.50, +4.16) 넣기 전 |
+| robot_config.pre_rgoffby.json | slope/blue·yellow regrasp_off 넣기 전 |
+| lane_probe.pre_rot3x2.py | 3×2 돌려 놓기(회전 90 = grip x, 손목 C 30.3) 측정 넣기 전 |
+| regrasp_probe.pre_3x2.py | 3×2 짧은 면 다시 잡기 측정 넣기 전 |
+| index.pre_pull.html | 12/16 feat/block-world-slope 의 게임(MRV 순서·DB 저장) 가져오기 전 |
+| index.pre_short3x2.html | 가져온 게임에 3×2 짧은 면 잡기 넣기 전 |
+| convert_to_robot.pre_short3x2.py | 3×2 짧은 면 grip 거부(로봇 코드 넣기 전 안전장치) 넣기 전 |
+| ws_game_index.pre_short3x2.html | ws_cobot_pjt/block_world/game/index.html (12/14 사본) 덮어쓰기 전 |
+| build_with_roof.pre_short3x2.py | 3×2 짧은 면 다시 잡기(방향 바꾸기 자리) 넣기 전 |
+| robot_config.pre_short3x2.json | 3x2/<색>.regrasp_off 넣기 전 |
+| convert_to_robot.pre_short3x2b.py | 짧은 면 3×2 거부를 build_with_roof 에서 풀기 전 |
+| index.pre_roofdeep.html | 앞뒤 잡기 지붕 손가락이 아래층 튀어나온 블록에 닿는 것 막기 전 |
+| test_roof_regrasp.pre_hitxy.py | 지붕 내리기 간섭 검사를 보정 뺀 블록 자리 기준으로 바꾸기 전 |
+| index.roofdeep_reverted.html | 12/16 되돌린 지붕 앞뒤 잡기 간섭 규칙이 들어 있던 게임 (사용자 요청으로 되돌림, 참고용) |
+| roof-on-3x2-overhang-frontback.pre_hitside.json | 앞뒤 손가락을 튀어나온 블록 쪽으로 바꾸기 전 (회전 0, 손가락 ±Y) |
+| test_roof_regrasp.pre_nohit.py | 간섭 검사 건너뛰기 시험(hit_check=False) 넣기 전 |
+| build_with_roof.pre_nohit.py | --no-hit-check 넣기 전 |
+| build_with_roof.pre_rgflip.py | 앞뒤 다시 잡은 지붕 높은 쪽 판단(손목 +rot 보정) 고치기 전 — 회전 270 에서 180° 반대로 놓임 |
+| regrasp_probe.pre_rgflip.py | 위와 같은 수정 전 |
+| test_roof_regrasp.pre_shallow.py | 손가락이 아래층에 닿는 지붕: 살짝 꽂고 놓기(잡은 채 누르기 건너뜀) 넣기 전 |
+| build_with_roof.pre_shallow.py | 위 경우 다시 잡는 깊이 28·--press-only 넣기 전 |
+| robot_config.pre_r32x2b.json | 3x2 빨강 긴 면 레인 보정 x +2 전 |
+| robot_config.pre_r32xm1.json | 3x2 빨강 긴 면 레인 보정 x −1 전 |
+| robot_config.pre_r32xp1c.json | 3x2 빨강 긴 면 레인 보정 x +1 전 |
+| build_run.pre_holdall.py | 모든 3×2·2×2 놓기 전에 잡은 채로 흔들며 끝까지 누르기 넣기 전 |
+| robot_config.pre_r32xm1b.json | 3x2 빨강 긴 면 레인 보정 x −1 전 (5.24 → 4.24) |
+| index.pre_roofside.html | 지붕 잡기 후보를 [양옆, 앞뒤] 순서로 바꾸기 전 (전엔 항상 ['y','x']) |
+| build_run.pre_holdlow.py | 일반 3×2·2×2 잡은 채 누르기 힘 25→30→35 를 20→25→30 으로 낮추기 전 (12/16 4번째 블록 힘 초과 안전 정지) |

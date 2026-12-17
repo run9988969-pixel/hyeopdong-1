@@ -1,6 +1,8 @@
 // 웹 HMI 메인 진입점: 고정 3D + 상시 통합 로그 + 2탭(모니터링 / 수동 제어·티칭) 연결.
 import {initControl} from '/panels/control.js';
 import {initManual} from '/panels/manual.js';
+import {initProcess} from '/panels/process.js';
+import {deriveStatusModel} from '/panels/status_model.js';
 
 const $ = id => document.getElementById(id);
 const C = {ok: '#5fd376', warn: '#e0a020', stop: '#ff7374', unknown: '#e0a020', lost: '#97a1a7', info: '#9cc7ff',
@@ -20,8 +22,27 @@ const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 
 // ---- 탭 전환 ---------------------------------------------------------------
 let activeTab = 'monitor';
+let lastBannerJump = false;
 const tabBtns = Array.from(document.querySelectorAll('[data-tab-btn]'));
 const tabPanes = Array.from(document.querySelectorAll('[data-tab-pane]'));
+
+function setBanner(msg, cls = '', canJump = false) {
+  lastBannerJump = Boolean(canJump);
+  text('banner-text', msg);
+  $('banner').className = cls;
+  const jumpBtn = $('banner-goto-manual');
+  if (jumpBtn) jumpBtn.hidden = !(lastBannerJump && msg && activeTab !== 'manual');
+}
+
+function setSceneStatus(level, pillText) {
+  const sc = $('scene');
+  if (sc) sc.className = `lv-${level}`;
+  const pill = $('scene-status-pill');
+  if (pill) {
+    pill.textContent = pillText;
+    pill.className = `scene-pill ${level}`;
+  }
+}
 
 function switchTab(name) {
   activeTab = name;
@@ -33,9 +54,17 @@ function switchTab(name) {
   for (const p of tabPanes) {
     p.hidden = p.dataset.tabPane !== name;
   }
-  if (name === 'monitor' && last && model) drawChart(last.t, model.warn_force);
+  const jumpBtn = $('banner-goto-manual');
+  if (jumpBtn) jumpBtn.hidden = !(lastBannerJump && $('banner-text')?.textContent && name !== 'manual');
+  if (name === 'monitor' && last && model) {
+    drawChart(last.t, model.warn_force);
+  } else if (name === 'diag' && last) {
+    drawRttChart(last.comm?.rtt_history || []);
+  }
 }
 for (const b of tabBtns) b.onclick = () => switchTab(b.dataset.tabBtn);
+if ($('banner-goto-manual')) $('banner-goto-manual').onclick = () => switchTab('manual');
+if ($('teach-goto-manual')) $('teach-goto-manual').onclick = () => switchTab('manual');
 
 // ---- 부품 -----------------------------------------------------------------
 function rows(id, names, centered) {
@@ -54,9 +83,10 @@ function rows(id, names, centered) {
 }
 
 const head = {};
-for (const [k, label] of [['ns', '네임스페이스'], ['link', '연결'], ['target', '대상'], ['mode', '모드'], ['speed', '운전 속도']]) {
+for (const [k, label] of [['ns', '네임스페이스'], ['link', '연결'], ['target', '대상'], ['robot', '로봇'], ['fsm', '공정'], ['mode', '모드'], ['speed', '운전 속도']]) {
   const box = el('div');
   head[k] = el('dd', '–');
+  head[k].id = `head-${k}`;
   box.append(el('dt', label), head[k]);
   $('head').append(box);
 }
@@ -130,26 +160,33 @@ for (const b of logFilterBtns) {
   };
 }
 
+let reconnectStream = null;
 const controlPanel = initControl({
   onStatusChange: canWrite => {
     manualPanel?.setWritable(canWrite);
   },
+  onTokenChange: () => reconnectStream?.(),
   onEstop: () => manualPanel?.disarm(),
   onNote: showNote,
 });
 manualPanel = initManual(controlPanel, {
   onNote: showNote,
   onEstopKey: () => { if (!$('estop').disabled) $('estop').click(); },
-  isManualTabActive: () => activeTab === 'manual',
+  isManualTabActive: () => activeTab === 'manual' || activeTab === 'teach',
+});
+const processPanel = initProcess({
+  switchTab,
+  getToken: () => controlPanel.getToken(),
+  getPin: () => $('proc-pin')?.value?.trim() || '',
+  showNote,
 });
 
 function refreshSafety(s) {
-  let t = {real: ['실제 로봇', '실물이 움직입니다', C.real], virtual: ['시뮬레이션', '실물은 움직이지 않습니다', C.info]}[s.connected ? s.system : null]
-    || ['확인 안 됨', '실제 로봇일 수 있습니다', C.warn];
-  if (s.demo) t = ['예시 데이터', '로봇과 연결되지 않은 화면입니다', C.info];
-  else if (!s.connected) t = ['없음', '로봇 값이 들어오지 않습니다', C.lost];
-  text('target', t[0]); text('target-note', t[1]);
-  $('target').style.color = head.target.style.color = t[2];
+  let t = {real: ['실제 로봇', C.real], virtual: ['시뮬레이션', C.info]}[s.connected ? s.system : null]
+    || ['확인 안 됨', C.warn];
+  if (s.demo) t = ['예시 데이터', C.info];
+  else if (!s.connected) t = ['없음', C.lost];
+  head.target.style.color = t[1];
   head.target.textContent = t[0];
   head.link.textContent = s.connected ? '정상' : '끊김';
   head.link.style.color = s.connected ? '' : C.stop;
@@ -157,58 +194,62 @@ function refreshSafety(s) {
   head.mode.style.color = s.info.mode === 0 ? C.warn : '';
   head.speed.textContent = ['일반', '감속'][s.info.speed_mode] ?? '–';
 
-  let name = s.state_ko, code = `${s.state_name} (${s.state})`;
-  if (s.grade === 'lost') { name = '연결 안 됨'; code = `/${model.ns}/joint_states 값을 기다리는 중`; }
-  else if (s.grade === 'unknown') {
-    name = s.moving ? '움직이는 중' : '상태 확인 중';
-    code = s.state === null ? '드라이버 응답을 기다리는 중' : `드라이버 응답 대기, 마지막 상태 ${s.state_age.toFixed(0)}초 전: ${s.state_ko}`;
-  } else if (!s.state_fresh) code += `, ${s.state_age.toFixed(0)}초 전 확인`;
-  text('icon', ICON[s.grade]); text('state', name); text('code', code);
-  $('icon').style.color = $('state').style.color = C[s.grade];
-  $('safety').classList.toggle('alert', s.grade === 'stop');
+  let name = s.state_ko;
+  if (s.grade === 'lost') name = '연결 안 됨';
+  else if (s.grade === 'unknown') name = s.moving ? '움직이는 중' : '상태 확인 중';
 
-  // 좌측 3D 하단 미니 바 갱신
+  // 좌측 3D 하단 미니 바 및 최상단 헤더 로봇 상태 갱신
   text('mini-state', `${ICON[s.grade]} ${name}`);
   $('mini-state').style.color = C[s.grade];
+  head.robot.textContent = `${ICON[s.grade]} ${name}`;
+  head.robot.style.color = C[s.grade];
 
-  const p = s.last_stop, alarm = s.last_alarm ? `${s.last_alarm.clock}  ${s.last_alarm.text}` : '없음';
-  const facts = s.grade === 'stop' && p
-    ? [['멈춘 순간 외력', p.force === null ? '측정값 없음' : `${p.force} N`],
-      ['멈춘 위치', p.tcp ? `X ${p.tcp[0]} / Y ${p.tcp[1]} / Z ${p.tcp[2]} mm` : '측정값 없음'], ['알람', alarm]]
-    : [['마지막 멈춤', p ? `${p.clock}  ${p.name}` : '없음'], ['알람', alarm]];
-  const key = JSON.stringify([facts, s.events]);
-  if (refreshSafety.key !== key) {
-    refreshSafety.key = key;
-    $('facts').replaceChildren(...facts.map(([k, v]) => { const d = el('div', '', 'kv'); d.append(el('span', k), el('div', v)); return d; }));
-    $('events').replaceChildren(...s.events.slice(0, 6).map(e => {
-      const li = el('li'), i = el('span', LOG[e.level][0]);
-      i.style.color = LOG[e.level][1];
-      li.append(el('time', e.clock), i, el('span', e.text));
-      return li;
-    }));
+  const opDsr = s.operation && s.operation.dsr_state !== undefined ? s.operation.dsr_state : undefined;
+  const authDsrState = opDsr !== undefined ? opDsr : s.state;
+  const stModel = deriveStatusModel({
+    connected: Boolean(s.connected),
+    demo: Boolean(s.demo),
+    dsrState: authDsrState,
+    robotMode: s.info?.mode ?? null,
+    estopLatched: Boolean(s.operation?.estop_latched),
+    estopReason: String(s.operation?.estop_reason || ''),
+    driverUnresponsive: Boolean(s.operation?.driver_unresponsive),
+    opMode: s.operation?.op_mode || 'manual',
+    packmlState: s.operation?.packml_state || 'IDLE',
+    safeHomeOk: s.operation?.safe_home_ok !== false,
+    moving: Boolean(s.moving),
+  });
+  setSceneStatus(stModel.level, `${stModel.icon} ${stModel.pill}`);
+
+  // 정지/알람 이상 시에만 좌측 1줄 멈춤 스냅샷 노출 (평소엔 숨김)
+  const p = s.last_stop;
+  const snapEl = $('stop-snapshot');
+  if (snapEl) {
+    const showSnap = s.grade === 'stop' || stModel.level === 'stop';
+    if (showSnap && (p || s.last_alarm)) {
+      const parts = [];
+      if (p) {
+        if (p.force !== null && p.force !== undefined) parts.push(`외력 ${p.force} N`);
+        if (p.tcp) parts.push(`위치 (${p.tcp[0]}, ${p.tcp[1]}, ${p.tcp[2]}) mm`);
+      }
+      if (s.last_alarm) parts.push(`${s.last_alarm.clock} ${s.last_alarm.text}`);
+      const snapText = parts.length ? `멈춤 스냅샷 · ${parts.join(' · ')}` : '';
+      snapEl.hidden = !snapText;
+      if (snapText && snapEl.textContent !== snapText) snapEl.textContent = snapText;
+    } else {
+      snapEl.hidden = true;
+    }
   }
-  const estopLatched = Boolean(s.operation?.estop_latched);
-  const isServoOff = s.connected && s.state === 3;
-  const isDirectTeach = s.connected && s.info.mode === 0;
-  let b = '', cls = '';
-  if (isServoOff) {
-    b = '⚡ 서보 차단 상태 (STATE_SAFE_OFF) — 모터 전원 꺼짐 · 모든 이동 거부됨 → 원인 해결 후 [안전정지·서보 리셋] 필요';
-    cls = 'stop';
-  } else if (estopLatched) {
-    const why = s.operation?.estop_reason ? ` (${s.operation.estop_reason})` : '';
-    b = `■ 비상정지(E-STOP) 잠금 중${why} — 급정지 후 명령 차단됨 → 원인 확인 후 [비상정지 해제] 필요`;
-    cls = 'stop';
-  } else if (s.grade === 'stop') {
+
+  let b = stModel.banner;
+  let cls = stModel.level === 'stop' ? 'stop' : stModel.level === 'warn' ? 'warn' : '';
+  if (!b && s.grade === 'stop') {
     b = `■ ${s.state_ko}` + (p ? ` (${p.clock})` : '') + ' — 원인 제거 후 [안전정지·서보 리셋] 필요';
     cls = 'stop';
-  } else if (isDirectTeach) {
-    b = '✋ 직접교시(손 조작) 모드 활성 — 손목 버튼으로 손 조작 가능 · PC 조그/홈 차단됨 (복귀 시 [PC 원격제어] 클릭)';
-    cls = 'warn';
-  } else if (s.grade === 'lost') {
-    b = '○ 로봇과 연결되지 않음' + (s.tcp ? ', 화면은 마지막으로 받은 값' : '');
+  } else if (stModel.key === 'disconnected' && s.tcp) {
+    b = '○ 로봇과 연결되지 않음, 화면은 마지막으로 받은 값';
   }
-  text('banner', b);
-  $('banner').className = cls;
+  setBanner(b, cls, Boolean(stModel.recovery));
   document.body.classList.toggle('lost', !s.connected);
 }
 
@@ -217,7 +258,43 @@ function refreshValues(s) {
   'XYZ'.split('').forEach((n, i) => tcpCells[n](s.tcp ? fix(s.tcp[12 + i] * 1000) : null));
   'ABC'.split('').forEach((n, i) => tcpCells[n](s.abc ? fix(s.abc[i]) : null));
   text('mini-tcp', s.posx ? `X ${fix(s.posx[0])}  Y ${fix(s.posx[1])}  Z ${fix(s.posx[2])} mm` : '–');
-  text('mini-force', s.force ? `${s.force_mag.toFixed(1)} N` : '–');
+  text('mini-force', s.force_mag != null ? `${s.force_mag.toFixed(1)} N` : '–');
+
+  // 전역 실행 중 명령 / 최근 명령 바 갱신
+  const op = s.operation || {};
+  const ac = op.active_cmd || null;
+  const rc = Array.isArray(op.recent_cmds) && op.recent_cmds.length ? op.recent_cmds[0] : null;
+  const fmtCmd = (c) => {
+    if (!c) return '';
+    const parts = [c.cmd || '?'];
+    if (Array.isArray(c.target) && c.target.length >= 3) {
+      parts.push(`→ (${Number(c.target[0]).toFixed(1)}, ${Number(c.target[1]).toFixed(1)}, ${Number(c.target[2]).toFixed(1)})`);
+    } else if (c.target_z != null) {
+      parts.push(`Z≤${Number(c.target_z).toFixed(1)}`);
+    }
+    if (c.vel != null) parts.push(`${c.vel}mm/s`);
+    if (c.push_n != null) parts.push(`${c.push_n}N`);
+    return parts.join(' ');
+  };
+  const cmdBar = $('live-cmd-bar');
+  if (cmdBar) {
+    if (ac) {
+      text('live-cmd-label', '▶ 실행 중');
+      text('live-cmd-text', fmtCmd(ac));
+      text('live-cmd-meta', `${ac.owner || ''} · ${ac.started_at || ''}`);
+      cmdBar.style.borderColor = 'var(--blue)';
+    } else if (rc) {
+      text('live-cmd-label', rc.ok ? '최근 명령' : '최근 실패');
+      text('live-cmd-text', fmtCmd(rc));
+      text('live-cmd-meta', `${rc.ok ? 'OK' : 'FAIL'} · ${rc.duration_s != null ? rc.duration_s + 's' : ''} · ${rc.ended_at || ''}`);
+      cmdBar.style.borderColor = rc.ok ? '' : 'var(--stop)';
+    } else {
+      text('live-cmd-label', '명령');
+      text('live-cmd-text', '대기 중');
+      text('live-cmd-meta', '');
+      cmdBar.style.borderColor = '';
+    }
+  }
 
   const n = s.info.tcp_name;
   text('tcp-name', !s.connected ? (s.tcp ? '마지막으로 받은 값' : '') : n ? `TCP 설정: ${n}` : n === ''
@@ -234,9 +311,9 @@ function refreshValues(s) {
   }
 
   const fresh = s.connected && s.force_fresh;
-  text('fmag', s.force ? `${s.force_mag.toFixed(1)} N` : '–');
+  text('fmag', s.force_mag != null ? `${s.force_mag.toFixed(1)} N` : '–');
   $('fmag').style.color = fresh ? '' : C.lost;
-  const note = !s.connected ? ['연결 안 됨', C.lost] : !s.force ? ['측정값을 기다리는 중', '']
+  const note = !s.connected ? ['연결 안 됨', C.lost] : (s.force_mag == null && !s.force) ? ['권한 없음 또는 측정 대기', '']
     : !fresh ? [`▲ ${s.force_age.toFixed(0)}초 전 값 (드라이버 응답 대기)`, C.warn]
       : s.system === 'virtual' && !s.demo ? ['시뮬레이션 값이라 실제 외력이 아님', C.info]
         : s.force_mag > model.warn_force ? ['합력 ▲ 경고 기준 초과', C.stop] : ['합력, 경고 기준 이내', ''];
@@ -265,12 +342,34 @@ function refreshValues(s) {
 
 function refreshNodes(s) {
   text('nnote', s.nodes ? `노드 ${s.nodes}개` : '찾는 중');
-  text('programs', s.programs.length ? s.programs.join(', ') : '없음');
-  $('programs').style.color = s.programs.length ? '' : C.lost;
-  const key = JSON.stringify(s.node_events);
+  const progs = s.programs || [];
+  text('programs', progs.length ? progs.join(', ') : (s.nodes ? '관리자(admin) 로그인 시 표시' : '없음'));
+  $('programs').style.color = progs.length ? '' : C.lost;
+  const key = JSON.stringify(s.node_events || []);
   if (refreshNodes.key === key) return;
   refreshNodes.key = key;
-  $('nevents').replaceChildren(...s.node_events.map(e => { const li = el('li'); li.append(el('time', e.clock), el('span', e.text)); return li; }));
+  $('nevents').replaceChildren(...(s.node_events || []).map(e => { const li = el('li'); li.append(el('time', e.clock), el('span', e.text)); return li; }));
+}
+
+function refreshAudit(s) {
+  const ul = $('audit-list');
+  if (!ul) return;
+  const rows = s.audit || [];
+  const key = JSON.stringify(rows);
+  if (refreshAudit.key === key) return;
+  refreshAudit.key = key;
+  if (!rows.length) {
+    text('audit-note', '관리자(admin) 전용');
+    ul.innerHTML = '<li class="audit-empty">관리자 PIN 로그인 시 최근 제어 감사 로그가 표시됩니다.</li>';
+    return;
+  }
+  text('audit-note', `최근 ${rows.length}건`);
+  ul.replaceChildren(...rows.map(a => {
+    const li = el('li');
+    const sym = el('span', a.ok ? '✓' : '✕', a.ok ? 'audit-ok' : 'audit-err');
+    li.append(el('time', a.clock || ''), sym, el('span', `[${a.owner || 'sys'}] ${a.action || ''}: ${a.message || ''}`));
+    return li;
+  }));
 }
 
 function refreshRec(r) {
@@ -314,29 +413,129 @@ function refreshLiveLog(s, force = false) {
   }));
 }
 
+function drawRttChart(vals) {
+  const c = $('rtt-chart');
+  if (!c) return;
+  const k = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  if (c.width !== Math.round(W * k) || c.height !== Math.round(H * k)) { c.width = Math.round(W * k); c.height = Math.round(H * k); }
+  const g = c.getContext('2d'), L = 36, R = W - 8, T = 8, B = H - 14;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const mx = Math.max(20, ...vals, 10) * 1.25;
+  const step = [5, 10, 20, 50, 100, 200].find(s => mx <= s * 3) || 500;
+  const top = Math.ceil(mx / step) * step;
+  g.font = '11px sans-serif';
+  g.textBaseline = 'middle';
+  for (let v = 0; v <= top; v += step) {
+    const y = B - v / top * (B - T);
+    g.strokeStyle = '#2d3338';
+    g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke();
+    g.fillStyle = '#8b959b'; g.textAlign = 'right'; g.fillText(`${v}ms`, L - 4, y);
+  }
+  if (!vals.length) return;
+  g.strokeStyle = C.info;
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.beginPath();
+  const n = Math.max(1, vals.length - 1);
+  vals.forEach((v, i) => {
+    const x = L + (i / n) * (R - L);
+    const y = B - Math.min(v, top) / top * (B - T);
+    i ? g.lineTo(x, y) : g.moveTo(x, y);
+  });
+  g.stroke();
+}
+
+function setLed(id, lv) {
+  const el = $(id);
+  if (el) el.className = `cled ${lv}`;
+}
+
+const STREAM_LABELS = [
+  ['joint_states', 'joint_states (관절 토픽)'],
+  ['robot_state', 'get_robot_state (상태 서비스)'],
+  ['tool_force', 'get_tool_force (외력 서비스)'],
+  ['ext_torque', 'get_external_torque (토크 서비스)'],
+];
+
+function refreshComm(s) {
+  const c = s.comm || {};
+  const hasDetail = Object.keys(c).length > 0;
+  const webOk = true;
+  const topicOk = hasDetail ? Boolean(s.connected && (c.joint_hz || 0) > 0) : Boolean(s.connected);
+  const drvOk = Boolean(s.connected && s.state_fresh && (c.loss_pct ?? 0) < 20);
+  const drvWarn = Boolean(s.connected && (!s.state_fresh || (c.loss_pct ?? 0) >= 20));
+  setLed('led-web', webOk ? 'ok' : 'stop');
+  setLed('led-drv', drvOk ? 'ok' : drvWarn ? 'warn' : 'stop');
+  setLed('led-topic', topicOk ? 'ok' : 'stop');
+
+  const rttTxt = c.rtt_ms == null ? '–' : `${c.rtt_ms.toFixed(1)} ms`;
+  const avgTxt = c.rtt_avg_ms == null ? '' : ` (평균 ${c.rtt_avg_ms.toFixed(1)})`;
+  const hzTxt = c.joint_hz ? `${c.joint_hz.toFixed(1)} Hz` : (hasDetail ? '0 Hz' : (s.connected ? '수신 중' : '0 Hz'));
+  text('comm-mini', hasDetail
+    ? `${c.rtt_ms == null ? '–' : c.rtt_ms.toFixed(0) + 'ms'} · ${hzTxt}`
+    : (s.connected ? '정상 (상세: 관리자)' : '연결 끊김'));
+  text('comm-rtt', rttTxt + avgTxt);
+  text('comm-loss', hasDetail ? `${(c.loss_pct ?? 0).toFixed(1)}%` : '–');
+  $('comm-loss').style.color = !hasDetail ? C.dim : (c.loss_pct ?? 0) >= 20 ? C.stop : (c.loss_pct ?? 0) > 0 ? C.warn : C.ok;
+  text('comm-hz', hzTxt);
+  text('comm-disc', hasDetail ? `${c.disconnects ?? 0}회` : '–');
+  text('comm-summary', hasDetail
+    ? (c.poll_count ? `최근 ${c.poll_count}회 서비스 집계` : '대기 중')
+    : '상세 진단은 관리자(admin) PIN 로그인 시 표시');
+
+  const stMap = c.streams || {};
+  const sKey = JSON.stringify(stMap);
+  if (refreshComm.key !== sKey) {
+    refreshComm.key = sKey;
+    const box = $('comm-streams');
+    if (box) {
+      box.replaceChildren(...STREAM_LABELS.map(([k, title]) => {
+        const info = stMap[k] || { status: 'lost', age_ms: null };
+        const row = el('div', '', 'cstream');
+        const stLabel = info.status === 'ok' ? 'OK' : info.status === 'stale' ? 'STALE' : 'LOST';
+        const pill = el('span', stLabel, `cpill ${info.status}`);
+        const detail = info.hz !== undefined && info.status === 'ok'
+          ? `${info.hz.toFixed(1)} Hz`
+          : info.age_ms == null ? '수신 없음' : `${Math.round(info.age_ms)} ms 전`;
+        row.append(el('span', title), el('code', detail), pill);
+        return row;
+      }));
+    }
+  }
+  if (activeTab === 'diag') drawRttChart(c.rtt_history || []);
+}
+
 function onData(s) {
   last = s;
   lastAt = performance.now();
   text('clock', s.clock);
   refreshSafety(s);
   refreshValues(s);
-  refreshRec(s.rec);
+  if (s.rec) refreshRec(s.rec);
   refreshNodes(s);
+  refreshAudit(s);
+  refreshComm(s);
   refreshLiveLog(s);
   addForce(s);
   if (activeTab === 'monitor') drawChart(s.t, model.warn_force);
   controlPanel.update(s);
   manualPanel.update(s);
+  processPanel.update(s);
   scene?.update(s);
 }
 
 function watchdog() {
   if (performance.now() - lastAt < SILENT_MS) return;
-  text('banner', '○ 모니터 서버와 연결 끊김' + (last ? ', 화면은 마지막으로 받은 값' : ''));
-  $('banner').className = '';
-  text('icon', ICON.lost); text('state', '연결 안 됨'); text('code', '모니터 서버에서 값이 오지 않음');
-  $('icon').style.color = $('state').style.color = C.lost;
-  $('safety').classList.remove('alert');
+  setLed('led-web', 'stop');
+  setLed('led-drv', 'stop');
+  setLed('led-topic', 'stop');
+  text('comm-mini', '연결 끊김');
+  setBanner('○ 모니터 서버와 연결 끊김' + (last ? ', 화면은 마지막으로 받은 값' : ''), '', false);
+  setSceneStatus('lost', '○ 서버 연결 끊김');
+  text('mini-state', `${ICON.lost} 연결 안 됨`);
+  $('mini-state').style.color = C.lost;
   head.link.textContent = '끊김';
   head.link.style.color = C.stop;
   document.body.classList.add('lost');
@@ -353,16 +552,31 @@ async function start() {
   try {
     model = await (await fetch('/api/model')).json();
   } catch {
-    text('banner', '○ 모니터 서버와 연결되지 않음');
+    setBanner('○ 모니터 서버와 연결되지 않음', '', false);
+    setSceneStatus('lost', '○ 서버 미연결');
     return setTimeout(start, 2000);
   }
   head.ns.textContent = '/' + model.ns;
   controlPanel.refreshMe();
+  let activeEs = null;
+  let reconnectTimer = null;
   const connect = () => {
-    const es = new EventSource('/api/stream');
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+    if (activeEs) { activeEs.close(); activeEs = null; }
+    const tok = controlPanel.getToken?.() || '';
+    const url = tok ? `/api/stream?token=${encodeURIComponent(tok)}` : '/api/stream';
+    const es = new EventSource(url);
+    activeEs = es;
     es.onmessage = e => onData(JSON.parse(e.data));
-    es.onerror = () => { es.close(); setTimeout(connect, 1500); };
+    es.onerror = () => {
+      es.close();
+      if (activeEs === es) {
+        activeEs = null;
+        reconnectTimer = setTimeout(connect, 1500);
+      }
+    };
   };
+  reconnectStream = connect;
   connect();
   setInterval(watchdog, 500);
   try {

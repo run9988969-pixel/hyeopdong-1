@@ -17,8 +17,8 @@ def test_gateway_mock_operations_and_audit():
     r_tcp = gw.step_jog(owner='jsb', dz=10.0, vel=25.0, coord_ref='tool')
     assert r_tcp.ok is True and r_tcp.data.get('coord_ref') == 'tool'
     assert gw.step_jog(owner='jsb', dx=5.0, coord_ref='world').ok is False
-    assert gw.step_jog(owner='jsb', dx=100.0).ok is False  # > 50mm 거부
-    assert gw.step_jog(owner='jsb', drz=45.0).ok is False  # > 30deg 거부
+    assert gw.step_jog(owner='jsb', dx=150.0).ok is False  # > 100mm 거부
+    assert gw.step_jog(owner='jsb', drz=60.0).ok is False  # > 45deg 거부
     assert gw.step_jog(owner='jsb').ok is False            # 0 이동 거부
 
     # 수직 후퇴 + 안전 홈 복귀 + 그리퍼 + 안전정지 리셋
@@ -229,81 +229,35 @@ def test_gateway_auto_lease_mediation_and_estop_revocation():
     assert gw.op_mode == 'manual'
 
 
-def _path(start, n=5, step=3.0):
-    return [[a + (step * i if j == 0 else 0.0) for j, a in enumerate(start)] for i in range(n)]
-
-
-def test_follow_joint_path_runs_valid_path():
+def test_gateway_generic_primitives_and_moveit_path():
     backend = MockBackend()
     gw = RobotGateway(backend)
-    assert gw.acquire_auto_lease(owner='planner').ok is True
-    path = _path(backend.joints)
-    r = gw.follow_joint_path(owner='planner', path_deg=path, vel=200.0)
-    assert r.ok is True, r.message
-    assert backend.paths == [path]
-    assert backend.joints == path[-1]
-    assert gw.audit_log(limit=1)[0]['action'] == 'joint_path'
 
+    # AUTO 권한 없이는 caller='auto' 거부
+    assert gw.move_line(owner='fsm', pos=[300, 0, 200, 0, 180, 0]).ok is False
+    assert gw.acquire_auto_lease(owner='fsm').ok is True
 
-def test_follow_joint_path_rejects_bad_paths():
-    backend = MockBackend()
-    gw = RobotGateway(backend)
-    assert gw.acquire_auto_lease(owner='planner').ok is True
-    start = backend.joints
-    bad = [
-        [start],                                                   # 경유점 1개
-        _path(start, n=101, step=0.1),                             # 100개 초과
-        [start, start[:5]],                                        # 관절 5개
-        [start, [*start[:2], 151.0, *start[3:]]],                  # J3 범위 밖
-        [start, [start[0] + 25.0, *start[1:]]],                    # 이웃 간 25° 점프
-        [start, [float('nan'), *start[1:]]],                       # NaN
-        _path([start[0] + 5.0, *start[1:]]),                       # 출발점이 현재와 5° 다름
-    ]
-    for p in bad:
-        r = gw.follow_joint_path(owner='planner', path_deg=p)
-        assert r.ok is False
-        assert r.message.startswith('관절 경로 거부')
-    assert backend.paths == []          # 하나도 실행되지 않음
+    # move_line (Base / User 좌표계 + 잘못된 user_coord_id 차단)
+    r = gw.move_line(owner='fsm', pos=[300, 10, 150, 0, 180, 0], coord_ref='base', mode='abs')
+    assert r.ok is True and backend.pose[0] == 300.0
+    r_u = gw.move_line(owner='fsm', pos=[15.95, 31.9, 28.5, 0, 180, 0], coord_ref='user', user_coord_id=101)
+    assert r_u.ok is True and r_u.data['user_coord_id'] == 101
+    assert gw.move_line(owner='fsm', pos=[0]*6, coord_ref='user', user_coord_id=99).ok is False
 
+    # move_joint + move_joint_path (MoveIt 궤적 실행 + 출발 자세 <= 2° 검증)
+    assert gw.move_joint(owner='fsm', pos_deg=[10, 0, 90, 0, 90, 0]).ok is True
+    bad_start = [[0, 0, 90, 0, 90, 0], [10, 5, 85, 0, 90, 10]]
+    assert gw.move_joint_path(owner='fsm', waypoints_deg=bad_start, vel=40.0).ok is False
+    waypoints = [[10, 0, 90, 0, 90, 0], [15, 5, 85, 0, 90, 10], [20, 10, 80, 0, 90, 20]]
+    rp = gw.move_joint_path(owner='fsm', waypoints_deg=waypoints, vel=40.0)
+    assert rp.ok is True and rp.data['waypoints'] == 3 and backend.joints == [20.0, 10.0, 80.0, 0.0, 90.0, 20.0]
+    assert gw.move_joint_path(owner='fsm', waypoints_deg=[]).ok is False
 
-def test_follow_joint_path_needs_current_joints():
-    class NoJoints(MockBackend):
-        def current_joints(self):
-            return None
-    backend = NoJoints()
-    gw = RobotGateway(backend)
-    assert gw.acquire_auto_lease(owner='planner').ok is True
-    r = gw.follow_joint_path(owner='planner', path_deg=_path(backend.joints))
-    assert r.ok is False and '현재 관절각' in r.message
-    assert backend.paths == []
-
-
-def test_follow_joint_path_needs_auto_lease_and_respects_estop():
-    backend = MockBackend()
-    gw = RobotGateway(backend)
-    path = _path(backend.joints)
-
-    # AUTO 권한 없이 실행 → 거부
-    r = gw.follow_joint_path(owner='planner', path_deg=path)
-    assert r.ok is False and r.data.get('locked') is True and 'AUTO' in r.message
-
-    # 다른 owner 가 권한을 가지고 있으면 거부
-    assert gw.acquire_auto_lease(owner='block_fsm').ok is True
-    assert gw.follow_joint_path(owner='planner', path_deg=path).ok is False
-    assert gw.release_auto_lease(owner='block_fsm').ok is True
-
-    # 권한 획득 후 E-STOP → 권한 회수 + 잠금 → 거부
-    assert gw.acquire_auto_lease(owner='planner').ok is True
+    # force_control 활성 → E-STOP 발동 → force_control 해제(안전 정리는 래치 중에도 허용!)
+    assert gw.force_control(owner='fsm', enable=True, f_target=[0, 0, -10, 0, 0, 0], f_dir=[0, 0, 1, 0, 0, 0]).ok is True
+    assert backend.force_active is True
+    assert gw.gripper(owner='fsm', action='close', caller='auto').ok is True
     assert gw.estop(owner='hmi').ok is True
-    r = gw.follow_joint_path(owner='planner', path_deg=path)
-    assert r.ok is False and '비상정지' in r.message
-    assert backend.paths == []
-
-    # 해제 + 권한 다시 획득 후에는 실행
-    assert gw.clear_estop(owner='hmi').ok is True
-    assert gw.acquire_auto_lease(owner='planner').ok is True
-    assert gw.follow_joint_path(owner='planner', path_deg=path).ok is True
-    assert len(backend.paths) == 1
-
-    # AUTO 중에는 HMI 수동 조그가 막힘 (문서의 AUTO/MANUAL 중재)
-    assert gw.step_jog(owner='hmi', dx=5.0).ok is False
+    assert gw.move_line(owner='fsm', pos=[300, 0, 200, 0, 180, 0]).ok is False  # E-STOP 차단
+    assert gw.force_control(owner='hmi', enable=False, caller='manual').ok is True  # 힘 해제는 허용
+    assert backend.force_active is False

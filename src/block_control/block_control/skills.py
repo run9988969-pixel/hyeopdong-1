@@ -2,11 +2,13 @@
 
 FSM(runner.py) 은 블록마다 pick → transport → place → press_and_verify 를 부른다.
   - MockSkills   : 로봇 없이 PC 에서 FSM·예외 흐름 검증 (실패를 일부러 넣을 수 있음)
-  - DoosanSkills : 실로봇. transport 는 MoveIt 으로 놓인 블록을 피하는 경로 → robot_gateway.follow_joint_path.
-                   pick / place / press_and_verify 는 팀원 BrickPlacement 연결 전이라 '미구현' 으로 안전하게 멈춘다.
+  - DoosanSkills : 실로봇. block_world_game/robot/block_motions.py (build_run 과 같은 동작) 로
+                   집기(판 안 출입점 경유) · 운반(안전 높이) · 흔들어 놓기 · 눌러 끼우고 확인.
+                   robot=DryRobot 이면 로봇 없이 동작 목록·경로 검사만.
 
 모든 실로봇 쓰기 명령은 robot_gateway 를 거친다 (architecture.md 5층 원칙).
 """
+import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
@@ -49,6 +51,12 @@ class AssemblySkills(ABC):
     def pick(self, task) -> SkillResult:
         """레인에서 task 블록을 집어 들어 올린다."""
 
+    def regrasp(self, task) -> SkillResult:
+        """방향 전환 지그(재파지 스테이션)를 이용해 파지 축을 전환한다. 기본 No-op."""
+        if not (isinstance(task, dict) and task.get('needs_regrasp')):
+            return SkillResult.success('재파지 불필요')
+        return SkillResult.success('재파지 완료 (기본 No-op)')
+
     @abstractmethod
     def transport(self, task, placed) -> SkillResult:
         """집은 블록을 놓을 자리 위(접근점)까지 옮긴다. placed: 이미 놓인 블록 task 목록 (피할 대상)."""
@@ -86,6 +94,11 @@ class MockSkills(AssemblySkills):
             self.holding = {'type': task['type'], 'color': task['color']}
         return r
 
+    def regrasp(self, task):
+        if not (isinstance(task, dict) and task.get('needs_regrasp')):
+            return SkillResult.success('재파지 불필요 (Mock)')
+        return self._step('regrasp', task, '방향 전환 재파지 (Mock)')
+
     def transport(self, task, placed):
         return self._step('transport', task, f'놓을 자리 위로 운반 (Mock, 피할 블록 {len(placed)}개)')
 
@@ -100,50 +113,137 @@ class MockSkills(AssemblySkills):
 
 
 class DoosanSkills(AssemblySkills):
-    """실로봇. transport 만 구현 (MoveIt 회피 경로 → robot_gateway). 나머지는 팀원 코드 연결 예정."""
+    """실로봇. 동작은 block_world_game/robot/block_motions.py (build_run 과 같은 코드)를 그대로 쓴다.
+
+      pick             : 판 안 출입점 → 레인 (수평 진입) → 누르기·잡기 → 50 mm 들고 출입점 → 안전 높이
+                         (첫 블록 전에 판 높이 측정)
+      transport        : 안전 높이로 놓을 자리 위 (기본). moveit=True 면 MoveIt 회피 경로 (보류 중)
+      place            : 접근 → 흔들며 내려놓기 → 열기
+      press_and_verify : 닫은 손가락으로 칸마다 눌러 끼우고 높이 확인 → 안전 높이
+
+    게이트웨이에는 힘 제어가 없어서 동작은 DSR_ROBOT2 를 직접 부르고, 게이트웨이는 AUTO 권한(다른 조작 차단)과
+    단계마다 E-STOP 확인(runner)에 쓴다. 레인 빔 → REFILL, 끼움 실패 → VERIFY_FAIL, 그 밖 → ABORT.
+    '방향 바꾸기 자리'(plan_build 결과)는 아직 안 씀 — 필요한 블록은 build_run --plan 으로.
+    """
 
     name = 'doosan'
 
-    def __init__(self, cfg_path, margin=None, vel=15.0, held=True):
-        self.cfg_path, self.margin, self.vel, self.held = cfg_path, margin, vel, held
-        self.planner = None
+    def __init__(self, cfg, cfg_path, tasks, robot=None, calib=True, moveit=False, margin=None, vel=15.0,
+                 board_w=None):
+        if robot is None and os.environ.get('ALLOW_LEGACY_DIRECT_DSR') != '1':
+            raise RuntimeError(
+                'DoosanSkills 직접 DSR_ROBOT2 모드는 레거시 안전 가드로 차단되었습니다. '
+                'robot_gateway 경유 GatewaySkills를 사용하거나, 비상 테스트 시 '
+                'ALLOW_LEGACY_DIRECT_DSR=1 환경 변수를 설정하세요.'
+            )
+        self.cfg, self.cfg_path, self.tasks = cfg, cfg_path, sorted(tasks, key=lambda t: t['order'])
+        self.robot, self.calib, self.moveit = robot, calib, moveit
+        self.margin, self.vel = margin, vel
+        self.board_w = board_w
+        self.rb = self.m = self.planner = None
+        self.holding = None
 
-    def _planner(self):
-        if self.planner is None:
-            from avoid_path import MARGIN_MM, AvoidPlannerProcess      # block_world_game/robot
-            self.planner = AvoidPlannerProcess(self.cfg_path, margin=self.margin or MARGIN_MM)
-        return self.planner
+    # ---------- 공정 시작·끝 ----------
+    def begin(self, gateway, owner):
+        super().begin(gateway, owner)
+        import block_motions as bm
+        self.bm = bm
+        self.own_robot = self.robot is None
+        self.rb = self.robot or bm.DsrRobot(self.cfg)
+        off = self.cfg.get('place_offset') or {}
+        self.m = bm.Motions(self.rb, self.cfg, step=False, dx=float(off.get('dx', 0.0)), dy=float(off.get('dy', 0.0)))
+        if self.board_w:
+            self.m.board_w = self.board_w
+        self.m.set_design(self.tasks)              # 도면 전체 최고 높이로 안전 높이 한 번
+        self.calibrated = not self.calib
+        self.g_meas = {}
+        first = True
+        self._first = first
 
     def end(self):
         if self.planner is not None:
             self.planner.close()
             self.planner = None
+        if self.rb is not None and self.own_robot:
+            self.rb.close()
+        self.rb = None
 
-    def _todo(self, step):
-        return SkillResult.fail(ABORT, f'{step} 미구현: 팀원 BrickPlacement 를 DoosanSkills 에 연결해야 함')
+    # ---------- 공통 ----------
+    def _sync(self, task):
+        """task 앞 순서 블록은 판에 있다고 봄 (runner 의 placed 와 같음: --start 앞 + 이번에 끝낸 것)"""
+        m = self.m
+        m.placed = [t for t in self.tasks if t['order'] < task['order']]
+        m.max_top = max([self.cfg['plate_top_z']] + [t['block_top_z'] for t in m.placed])
 
+    def _run(self, step, task, fn, ok_msg):
+        bm = self.bm
+        try:
+            fn()
+        except bm.LaneEmpty as e:
+            return SkillResult.fail(REFILL, str(e))
+        except bm.VerifyFail as e:
+            return SkillResult.fail(VERIFY_FAIL, str(e))
+        except bm.Abort as e:
+            return SkillResult.fail(ABORT, f'{step}: {e}')
+        except Exception as e:                      # DSR 호출 오류 등
+            return SkillResult.fail(ABORT, f'{step} 오류: {e}')
+        return SkillResult.success(ok_msg)
+
+    @staticmethod
+    def _C(task):
+        return task['place'][5]
+
+    # ---------- 단계 ----------
     def pick(self, task):
-        return self._todo('pick')
-
-    def place(self, task):
-        return self._todo('place')
-
-    def press_and_verify(self, task):
-        return self._todo('press_and_verify')
+        def go():
+            self._sync(task)
+            if self._first:
+                self.m.rise_first()
+                self._first = False
+            if not self.calibrated:
+                self.m.calibrate(task)
+                self.calibrated = True
+            self.g_meas[task['order']] = self.m.pick_lane(task)
+            self.holding = {k: task.get(k) for k in ('order', 'type', 'color')}
+        return self._run('pick', task, go, f"레인 {task['lane']} 집기 완료")
 
     def transport(self, task, placed):
+        def go():
+            self._sync(task)
+            self.m._tgt = self.m.target(task, self._C(task), self.g_meas.get(task['order']))
+            if self.moveit:
+                self._moveit_transport(task, placed)
+            else:
+                self.m.transport(task, self._C(task))
+        how = 'MoveIt' if self.moveit else '안전 높이'
+        return self._run('transport', task, go, f'놓을 자리 위로 운반 완료 ({how})')
+
+    def place(self, task):
+        def go():
+            self.m.place_down(task, self._C(task))
+            self.holding = None
+        return self._run('place', task, go, '흔들며 내려놓기 완료')
+
+    def press_and_verify(self, task):
+        return self._run('press_and_verify', task, lambda: self.m.press_verify(task, self._C(task)),
+                         f"순서 {task['order']} 끼움 확인 완료")
+
+    # ---------- MoveIt 운반 (보류 중, moveit=True 일 때만) ----------
+    def _moveit_transport(self, task, placed):
+        if self.planner is None:
+            from avoid_path import MARGIN_MM, AvoidPlannerProcess      # block_world_game/robot
+            self.planner = AvoidPlannerProcess(self.cfg_path, margin=self.margin or MARGIN_MM)
         q0 = self.gw.backend.current_joints()
         if q0 is None:
-            return SkillResult.fail(ABORT, '현재 관절각을 읽을 수 없음')
-        ans = self._planner().plan(q0, task, placed, held=self.held)
+            raise self.bm.Abort('현재 관절각을 읽을 수 없음')
+        X, Y, Z, approach = self.m._tgt
+        goal = dict(task, place=[X, Y, Z, 0.0, 180.0, self._C(task)], approach_z=approach)
+        ans = self.planner.plan(q0, goal, placed, held=True)
         if not ans.get('ok'):
-            return SkillResult.fail(ABORT, f"운반 계획 실패: {ans.get('error')}")
-        info = ans['info']
+            raise self.bm.Abort(f"운반 계획 실패: {ans.get('error')}")
         res = self.gw.follow_joint_path(owner=self.owner, path_deg=ans['path_deg'], vel=self.vel, acc=self.vel * 2)
         if not res.ok:
-            return SkillResult.fail(ABORT, res.message, plan=info)
-        return SkillResult.success(f"운반 완료 ({info['how']}, 경유점 {info['points']}, TCP {info['tcp_path_mm']:.0f} mm)",
-                                   plan=info)
+            raise self.bm.Abort(res.message)
 
 
 class SimSkills(MockSkills):
@@ -151,9 +251,32 @@ class SimSkills(MockSkills):
 
     name = 'sim'
 
-    def __init__(self, cfg_path, fail=None, margin=None, pick_pose_deg=None):
+    def __init__(
+        self,
+        cfg_path,
+        fail=None,
+        margin=None,
+        pick_pose_deg=None,
+        *,
+        cfg=None,
+        tasks=None,
+        robot=None,
+    ):
         super().__init__(fail)
-        self.real = DoosanSkills(cfg_path, margin=margin)
+        if cfg is None:
+            import json
+            from pathlib import Path
+            p = Path(cfg_path)
+            cfg = json.loads(p.read_text(encoding='utf-8')) if p.is_file() else {}
+        self.real = DoosanSkills(
+            cfg,
+            cfg_path,
+            list(tasks or []),
+            robot=robot,
+            calib=False,
+            moveit=True,
+            margin=margin,
+        )
         self.pick_pose_deg = pick_pose_deg      # Mock 집기 뒤 가짜 로봇을 둘 자세 (레인 위로 돌아간 것처럼)
 
     def pick(self, task):

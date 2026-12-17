@@ -2,62 +2,164 @@
 
 두산 협동로봇(M0609 + RG2) 기반 블록 조립 자동화 프로젝트(ROS 2 Jazzy Overlay 워크스페이스).
 
-> **작업 시작 전 참고**: 전체 시스템 구조와 모듈 간 입출력 계약은 [docs/architecture.md](docs/architecture.md)를, 단위 테스트·트러블슈팅·기록 관련 참고 메모는 [docs/dev_guide.md](docs/dev_guide.md)를, 비상정지·서보 차단·직접교시 상태 변이 다이어그램은 [src/robot_gateway/README.md](src/robot_gateway/README.md)를 참고해 주세요.
+> **작업 시작 전 참고**: 전체 문서 목차는 [docs/README.md](docs/README.md)에서 한눈에 볼 수 있습니다. 시스템 구조는 [docs/architecture.md](docs/architecture.md), 상세 설계·하드웨어/노드 관계도·인터페이스 명세는 [docs/design/](docs/README.md), 상황별 HMI 버튼 조작 흐름 및 PackML·안전 상태 전이는 [src/robot_gateway/README.md](src/robot_gateway/README.md)를 참고해 주세요.
 
 ## 디렉터리 구조
 
 ```text
 hyeopdong-1/
+├── config/                     # 공유 설정 (assembly_rules.json, 현장 티칭 station.yaml)
 ├── src/                        # ROS 2 Overlay 패키지 (colcon build 대상)
-│   ├── robot_gateway/          # 범용 쓰기·안전 관문 (상태 변이·API 정리: src/robot_gateway/README.md)
-│   └── m0609_monitor/          # 작업자용 3D/웹 HMI (:8609 — 모니터링, 수동 제어·복구, 좌표 티칭, PIN 제어권)
-├── block_world_game/           # 블록 월드: 3D 설계 게임(웹) + 게임 JSON → 실제 로봇 조립 (COLCON_IGNORE)
-├── docs/                       # 설계·테스트 문서
-│   ├── architecture.md         # 시스템 5계층 아키텍처 및 데이터 계약 (공통 기준)
-│   ├── dev_guide.md            # 팀원·에이전트 개발·테스트·기록 참고 메모
-│   ├── unit_test_guide.md      # 실무 단위테스트 하네스(SkillRunner/Mini FSM) 및 HMI 호환 가이드
-│   ├── web_plan.md             # 작업자 HMI vs 사용자 웹 분리 계획
-│   └── tests/                  # 단위·연결 테스트 기록 및 로그
+│   ├── hyeopdong_interfaces/   # 커스텀 ROS 2 IDL (msg/srv/action 18종)
+│   ├── assembly_planner/       # 24x24 배치 규칙 검증 · 조립 순서 플래너 (순수 Python)
+│   ├── robot_gateway/          # 단일 쓰기 아비터(m0609_arbiter_node) · PackML · Lease · GatewayClient
+│   ├── block_control/          # 공정 FSM(block_fsm_node) · SQLite WAL · station_tf_node · 스킬 · 통합 런치
+│   ├── m0609_monitor/          # 운영자용 3D/웹 HMI (:8609 — 모니터링, 수동제어, 티칭, 공정 관리 탭)
+│   └── client_web/             # 고객용 웹 서버 (:8610 — 블록 게임 주문 제출 + /watch 실시간 관전)
+├── block_world_game/           # 블록 월드 3D 설계 게임 웹 자산 (client_web이 서빙, COLCON_IGNORE)
+├── docs/                       # 설계 · 아키텍처 · 테스트 · 운영 가이드 (목차: docs/README.md)
+│   ├── README.md               # 관점별 전체 문서 목차
+│   ├── architecture.md         # 시스템 아키텍처
+│   ├── dev_guide.md            # 기술 스택 · 데이터 저장 경로 · 개발 참고 메모
+│   ├── guides/                 # 스킬 단위테스트 가이드 (skill_unit_testing_guide.md)
+│   ├── architecture_comparison/# HTTP vs ROS 2 Native 아키텍처 비교 문서
+│   ├── design/                 # 상세 설계서 · ROS 2 전환 계획 · 인터페이스 명세
+│   └── tests/                  # 단위 · 연결 테스트 기록 및 로그
 ├── settings/                   # COLCON_IGNORE
-│   └── net/                    # 멀티 PC FastDDS Discovery Server 네트워크 스크립트
-└── legacy/                     # COLCON_IGNORE
-    ├── drl/                    # 초기 DART-Platform DRL 실습 코드 보관
-    └── scripts/                # 초기 단위 조립 프로토타입 (pick_place.py, pick32.py, line5.py)
+│   └── net/                    # 멀티 PC FastDDS Discovery Server 네트워크 스크립트 (env_client.sh)
+└── legacy/                     # COLCON_IGNORE (초기 DRL · 프로토타입 스크립트)
 ```
 
-*(향후 `config/` 공유 설정, `src/assembly_planner/`, `src/block_control/`, `src/client_web/` 패키지는 [docs/architecture.md](docs/architecture.md)의 경계에 맞춰 추가됩니다.)*
+---
 
-## 빌드 및 실행
+## 사전 준비 및 빌드
 
 ```bash
-# 1) Underlay(ws_dsr) 및 네트워크 환경 로드 (경로: net/ -> settings/net/)
+# 1) ROS 2 Jazzy + 두산 Underlay(ws_dsr) 로드
+source /opt/ros/jazzy/setup.bash
+source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
+
+# (선택) 원격 브링업/멀티 PC Discovery Server 사용 시
 source settings/net/env_client.sh
 
-# 2) Overlay 빌드 (src/ 아래 ROS 2 패키지만 빌드)
+# 2) Overlay 빌드 (워크스페이스 루트에서 실행)
 cd ~/workspace/hyeopdong-1
 colcon build --symlink-install
 source install/setup.bash
-
-# 3) 작업자용 웹 HMI 실행 (메인 권장 — http://localhost:8609)
-ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234   # 로봇 없이 데모·제어 테스트
-ros2 run m0609_monitor monitor --web --host 0.0.0.0 --enable-control      # 메인 PC 실행 (터미널에 PIN 출력)
-
-# 4) 데스크톱 창(PyQt) 실행
-ros2 run m0609_monitor monitor --demo --enable-control                    # 데모 테스트
-ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 읽기 전용 (노드명 분리)
-
-# 5) 블록 월드 설계 게임 실행 (http://localhost:8000)
-cd block_world_game && python3 -m http.server 8000
-
-# 6) 게임에서 저장한 JSON을 실제 로봇으로 조립 (bringup 후. 자세한 내용은 block_world_game/README.md)
-cd block_world_game && python3 robot/build_run.py ~/Downloads/작품.json --dry   # 먼저 동작 목록만 확인
 ```
+
+---
+
+## 통합 실행 (`ros2 launch` — 권장)
+
+`cell_bringup.launch.py`가 **6개 노드**(`m0609_arbiter_node`, `station_tf_node`, `block_fsm_node`, `cell_lifecycle_manager`, `m0609_monitor`, `client_web_node`)를 한 번에 띄우고 수명주기를 자동 활성화합니다.
+
+```bash
+# 1) 로봇/드라이버 없이 전체 파이프라인 Mock 테스트
+ros2 launch block_control cell_bringup.launch.py mock:=true
+
+# 2) 실기 또는 두산 에뮬레이터(dsr_bringup2) 연동 실행
+ros2 launch block_control cell_bringup.launch.py
+
+# 3) 고객 웹 제외 + 운영자 HMI 로컬 전용
+ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=false hmi_host:=127.0.0.1
+```
+
+### 스크립트 스킬 모드 `skills:=script` (12/16, 블록 월드 실기 알고리즘)
+
+주문 조립을 `GatewaySkills` 대신 실기에서 맞춘 `block_world_game/robot/build_with_roof.py`로 합니다.
+지붕 높은 쪽 손목 +180°, 지붕 앞뒤 다시 잡기·보정, 아래층에 닿으면 깊이 28 + 누름판, 받침 4/4 지붕 누름판,
+3×2 짧은 면 다시 잡기·보정, 잡은 채로 끝까지 누르기, 9점 지도·레인 보정이 그대로 들어갑니다
+(좌표·보정값 = `block_world_game/tools/robot_config.json`).
+
+```bash
+# 터미널 1: 두산 드라이버 (실기)
+# 터미널 2: 셀 전체 (아비터 + HMI :8609 + FSM + 고객 게임 :8610)
+cd ~/workspace/hyeopdong-1 && colcon build --symlink-install && source install/setup.bash
+ros2 launch block_control cell_bringup.launch.py skills:=script
+
+# 로봇 없이 전체 흐름 시험 (mock 이면 스크립트도 자동으로 --dry)
+ros2 launch block_control cell_bringup.launch.py mock:=true skills:=script
+```
+- `:8610` 게임에서 도면 → 확인·주문: 게임이 정한 **순서·잡는 방향 그대로** 쓰고, `build_with_roof --dry` 로 끝까지 돌려 보고 `중단`이면 주문 거절
+- `:8609` HMI 공정 탭에서 시작 → FSM 이 AUTO 권한을 잡고 `build_with_roof.py --start N` 을 띄움. 로그의 `===== 순서 N` / `순서 N 완료` 로 진행률 표시
+- 스크립트 `중단: 레인 … 비었음` → **PAUSED_REFILL** (보충 후 재개 = 그 순서부터 다시), 그 밖 `중단` → ABORTED
+- HMI E-STOP·AUTO 권한 해제 → 스크립트에 Ctrl+C(SIGINT) → ABORTED
+- 주의: 이 모드의 스크립트는 아비터를 거치지 않고 DSR 을 직접 부릅니다 (아비터는 AUTO 권한·E-STOP 감시). 기본 `skills:=gateway` 는 그대로
+- 주문 JSON 사본: `~/.local/share/hyeopdong1/script_orders/<주문ID>.json` (같은 것을 `python3 robot/build_with_roof.py <파일> --start N` 으로 손으로 이어 할 수 있음)
+
+- 운영자 HMI: `http://localhost:8609` (같은 네트워크: `http://<메인PC IP>:8609`, PIN은 실행 터미널에 출력)
+- 고객 웹 게임 / 관전: `http://localhost:8610` / `http://localhost:8610/watch`
+
+### 런치 옵션 (`cell_bringup.launch.py`)
+
+| 옵션 | 기본값 | 설명 |
+|---|---|---|
+| `mock` | `false` | `true`면 드라이버 없이 아비터 내장 Mock 백엔드로 기동 (`false`면 `/dsr01/*` 실기·에뮬레이터 연동) |
+| `ns` | `dsr01` | 로봇 네임스페이스 (`arbiter_node`, `m0609_monitor`에 전달) |
+| `enable_client_web` | `true` | `false`면 고객 웹(`:8610`)을 띄우지 않음 |
+| `hmi_host` | `0.0.0.0` | 운영자 HMI(`:8609`) 바인딩 주소 (`127.0.0.1`로 로컬 제한 가능) |
+| `hmi_port` | `8609` | 운영자 HMI 포트 |
+| `client_host` | `0.0.0.0` | 고객 웹(`:8610`) 바인딩 주소 |
+| `client_port` | `8610` | 고객 웹 포트 |
+| `pin` | `""` | 고정 작업자 PIN (미지정 시 4자리 자동 생성) |
+| `admin_pin` | `""` | 고정 관리자(비상 회수) PIN (미지정 시 `9+<pin>`) |
+| `dev_pin` | `""` | 원격 단위테스트용 `DEV` PIN (미지정 시 작업자 PIN 공용) |
+| `control_timeout` | `300.0` | HMI 브라우저 단절 후 제어권 유휴 반납 시간(초). **`0`이면 무제한(명시적 반납 · 관리자 회수 전용)** |
+
+#### 네트워크 격리 · 멀티 PC 주의사항
+- **로컬 격리(실운영 권장)**: `cell_bringup.launch.py`는 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 자동 설정해 LAN 멀티캐스트 탐색을 차단합니다. 메인 PC 1대에서 `dsr_bringup2`와 `cell_bringup.launch.py`를 함께 띄울 때 `ROS_DISCOVERY_SERVER`를 설정하지 않으면(Discovery Server 미사용) 외부 PC의 `/dsr01/*` 직접 접근이 완전히 차단되고 `:8609`/`:8610` 웹 관문만 열립니다.
+- **원격 브링업 개발 테스트(`env_client.sh`)**: `settings/net/env_client.sh`를 source해 `ROS_DISCOVERY_SERVER`가 설정된 상태에서는 FastDDS가 `LOCALHOST`보다 Discovery Server를 우선하므로 메인 PC의 `dsr_bringup2`에 원격 연결됩니다.
+- **중복 기동 금지**: `env_client.sh`로 연결된 상태에서 메인 PC와 개발 PC 양쪽에 동시에 `cell_bringup.launch.py`(아비터·FSM)를 띄우면 같은 Discovery Server 위에서 노드/토픽이 충돌합니다. 원격 테스트 시 메인 PC에는 `dsr_bringup2`만 실행하세요.
+
+---
+
+## 개별 노드 실행 (`ros2 run`)
+
+디버깅이나 단일 노드 테스트 시 개별 실행할 수 있습니다. (실행 전 `source install/setup.bash` 필요)
+
+```bash
+# 아비터 (ROS 2 Native Lifecycle 노드 — 단독 실행 시 자동 활성화)
+ros2 run robot_gateway arbiter_node --mock --ns dsr01
+ros2 run robot_gateway arbiter_node --ns dsr01                       # 실기/에뮬레이터
+
+# 좌표 TF · 설정 노드 (config/station.yaml → /tf_static, /cell/station/config)
+ros2 run block_control station_tf_node
+
+# 조립 공정 FSM 노드 (단독 실행 시 자동 활성화)
+ros2 run block_control block_fsm_node
+
+# 운영자 웹 HMI (:8609)
+ros2 run m0609_monitor monitor --web --enable-control --use-ros2-arbiter --host 0.0.0.0 --port 8609
+ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234   # 로봇 없는 데모 모드
+
+# 데스크톱 창(PyQt) 모니터
+ros2 run m0609_monitor monitor --demo --enable-control
+ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 읽기 전용
+
+# 고객 웹 서버 (:8610)
+ros2 run client_web client_web_node --port 8610
+ros2 run client_web client_web_node --port 8610 --standalone              # ROS 없이 UI 단독 확인
+
+# 스킬 단위테스트 CLI (상세 가이드: docs/guides/skill_unit_testing_guide.md)
+ros2 run block_control skill_test --mock --step place,verify
+ros2 run block_control skill_test --url http://<메인PC IP>:8609 --pin <PIN> --plan fixture.json --order 5 --step place,verify
+```
+
+---
 
 ## 테스트
 
 ```bash
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 source /opt/ros/jazzy/setup.bash
 source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
 source install/setup.bash
-QT_QPA_PLATFORM=offscreen python3 -m pytest src/robot_gateway/test src/m0609_monitor/test -v
+
+QT_QPA_PLATFORM=offscreen python3 -m pytest \
+  src/assembly_planner/test \
+  src/robot_gateway/test \
+  src/block_control/test \
+  src/m0609_monitor/test \
+  src/client_web/test -q
 ```

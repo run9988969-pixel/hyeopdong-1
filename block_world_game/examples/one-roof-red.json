@@ -1,0 +1,46 @@
+{
+ "version": 1,
+ "robot_ready": true,
+ "ungrippable": [],
+ "violations": [],
+ "board": {
+  "cols": 24,
+  "rows": 24,
+  "pitch_mm": 15.95,
+  "layer_mm": 19,
+  "max_layer": 7,
+  "max_top_mm": 133
+ },
+ "blocks": [
+  {
+   "order": 1,
+   "id": 1,
+   "type": "slope",
+   "color": "red",
+   "x": 11,
+   "y": 11,
+   "layer": 1,
+   "base_mm": 0,
+   "rotation": 0,
+   "grip": "x",
+   "press": [
+    [
+     11,
+     11
+    ],
+    [
+     11,
+     12
+    ],
+    [
+     12,
+     11
+    ],
+    [
+     12,
+     12
+    ]
+   ]
+  }
+ ]
+}

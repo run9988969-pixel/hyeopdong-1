@@ -1,0 +1,16 @@
+builtin_interfaces/Time stamp
+string fsm_state
+string active_order_id
+int32 current_step_order
+uint32 completed_blocks
+uint32 total_blocks
+string active_block_id
+string substep
+string holding_block_json
+uint32 placed_count
+uint32 queued_count
+uint32 unresolved_count
+string interrupted_steps_json
+string orders_summary_json
+uint64 station_version
+string alert

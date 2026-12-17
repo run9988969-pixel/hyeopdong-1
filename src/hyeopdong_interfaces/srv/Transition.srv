@@ -1,0 +1,11 @@
+string owner_id
+string lease_token
+string command
+string reason
+bool moving
+---
+bool ok
+uint16 http_equiv_code
+string packml_state
+string data_json
+string message

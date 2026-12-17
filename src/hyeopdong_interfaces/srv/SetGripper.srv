@@ -1,0 +1,16 @@
+uint8 ACTION_OPEN = 1
+uint8 ACTION_CLOSE = 2
+uint8 ACTION_WIDTH = 3
+
+uint8 action
+string lease_token
+string owner_id
+string caller
+float32 width_mm
+float32 force_n
+---
+bool ok
+uint16 http_equiv_code
+float32 finger_rad
+bool gripper_fresh
+string message

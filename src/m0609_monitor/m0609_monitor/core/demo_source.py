@@ -56,12 +56,16 @@ class DemoSource:
         off = np.eye(4)
         off[2, 3] = 0.213
         st._tcp_offset = off
-        watch, t_scan = NodeWatcher('/dsr01/m0609_monitor', local=False), 0.0
+        watch, t_scan, t_metric = NodeWatcher('/dsr01/m0609_monitor', local=False), 0.0, 0.0
         base = ['/dsr01/controller_manager', '/dsr01/robot_state_publisher', '/dsr01/gripper_virtual_node']
         while self._run:
-            t = (time.monotonic() - t0) % 30
-            if time.monotonic() - t_scan > 1.0:     # 예시 프로그램 노드가 40초마다 20초간 켜진다
-                t_scan = time.monotonic()
+            now_m = time.monotonic()
+            t = (now_m - t0) % 30
+            if now_m - t_metric > 0.4:
+                t_metric = now_m
+                st.on_poll_metric(True, max(1.0, 6.5 + float(rng.normal(0, 1.4))))
+            if now_m - t_scan > 1.0:     # 예시 프로그램 노드가 40초마다 20초간 켜진다
+                t_scan = now_m
                 demo = ['/dsr01/demo_pick'] if (t_scan - t0) % 40 < 20 else []
                 st.on_nodes(*watch.update(base + demo))
             estopped = self._estop.is_set()

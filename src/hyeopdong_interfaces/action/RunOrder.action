@@ -1,0 +1,14 @@
+string order_id
+---
+bool ok
+string final_fsm_state
+uint32 completed_blocks
+uint32 total_blocks
+string message
+---
+string fsm_state
+int32 current_step_order
+uint32 completed_blocks
+uint32 total_blocks
+string active_block_id
+string substep

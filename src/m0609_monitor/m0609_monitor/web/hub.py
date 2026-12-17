@@ -14,6 +14,7 @@ from ..core.recorder import Recorder, stamp
 from ..core.robot import ARM
 from ..core.state import STATES
 from ..core.station_config import default_station_path, load_station, save_station
+from .fsm_bridge import offline_process_status
 
 STATIC = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'web_static')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8'}
@@ -39,6 +40,8 @@ def snapshot_dict(s, links, unix):
         'grade': s.grade, 'state': s.state, 'state_name': st[0], 'state_ko': st[1],
         'state_fresh': s.state_fresh, 'state_age': num(s.state_age, 1), 'moving': s.moving, 'speed': num(s.speed, 1),
         'q': [num(math.degrees(s.q[n]), 2) if n in s.q else None for n in ARM],
+        'gripper_rad': num(s.gripper_rad, 4),
+        'gripper_fresh': bool(s.gripper_fresh),
         'fk': {n: nums(s.fk[n].T.ravel(), 5) for n in links if n in s.fk} if s.q else None,
         'tcp': None if s.tcp is None else nums(s.tcp.T.ravel(), 5), 'abc': nums(s.abc, 2),
         'tcp_calibrated': s.tcp_calibrated,
@@ -51,6 +54,7 @@ def snapshot_dict(s, links, unix):
         'nodes': len(s.nodes), 'programs': s.programs, 'node_events': [event(e) for e in s.node_events[:6]],
         'last_alarm': event(s.last_alarm) if s.last_alarm else None,
         'last_stop': None, 'reach': None,
+        'comm': s.comm,
     }
     if s.last_stop:
         p = s.last_stop
@@ -90,10 +94,13 @@ def build_model(robot):
 class Hub:
     """상태를 모아 접속한 브라우저들에 나눠 주고 기록·설정을 관리한다."""
 
-    def __init__(self, cfg, robot, store, cmd=None, gate=None):
+    def __init__(self, cfg, robot, store, cmd=None, gate=None, fsm_bridge=None):
         self.cfg, self.robot, self.store = cfg, robot, store
         self.cmd = cmd
+        self.fsm_bridge = fsm_bridge
         self.gate = gate or ControlGate(enabled=False)
+        if self.cmd is not None and hasattr(self.cmd, 'gateway') and hasattr(self.gate, 'bind_lease_manager'):
+            self.gate.bind_lease_manager(self.cmd.gateway.leases)
         self.station_path = default_station_path(cfg)
         self.station = load_station(self.station_path)
         self.rec = Recorder(cfg['log_dir'])
@@ -102,7 +109,7 @@ class Hub:
         self.links = sorted({v['link'] for v in self.visuals})
         self.cond = threading.Condition()
         self.lock = threading.Lock()
-        self.seq, self.data, self.streams = 0, b'{}', 0
+        self.seq, self.data, self.last_dict, self.streams = 0, b'{}', {}, 0
         self.closed, self.last = False, None
         self.files = {}
         self._static_paths = {}
@@ -125,6 +132,8 @@ class Hub:
             self.files[f'/mesh/{i}'] = ('application/octet-stream', m)
 
     def tick(self, send):
+        if self.cmd is not None and hasattr(self.cmd, 'tick_watchdog'):
+            self.cmd.tick_watchdog()
         s = self.last = self.store.snapshot()
         with self.lock:
             try:
@@ -142,11 +151,17 @@ class Hub:
             self.cmd.operation_status() if self.cmd is not None else {
                 'speed_pct': None, 'estop_latched': False, 'estop_reason': None,
                 'op_mode': 'manual', 'auto_owner': None, 'busy': False,
+                'packml_state': 'IDLE', 'safe_home_ok': True,
             }
+        )
+        d['process'] = (
+            self.fsm_bridge.process_status()
+            if self.fsm_bridge is not None
+            else offline_process_status()
         )
         data = json.dumps(d, ensure_ascii=False, allow_nan=False).encode()
         with self.cond:
-            self.seq, self.data = self.seq + 1, data
+            self.seq, self.data, self.last_dict = self.seq + 1, data, d
             self.cond.notify_all()
 
     def record(self, on, memo=''):
@@ -250,6 +265,13 @@ class Hub:
             if hasattr(self.store, '_log'):
                 with self.store._lock:
                     self.store._log('info', f'티칭 파일 저장(서버): {short_p} ({cnt}개 점)')
+            if self.fsm_bridge is not None:
+                try:
+                    self.fsm_bridge.notify_station_calibration(
+                        os.path.basename(self.station_path), self.station
+                    )
+                except Exception:
+                    pass
             return {
                 'path': short_p,
                 'abs_path': os.path.abspath(self.station_path),

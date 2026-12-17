@@ -1,0 +1,9 @@
+uint8 ACTION_QSTOP = 1
+uint8 ACTION_SERVO_OFF = 2
+
+uint8 action
+string owner_id
+string reason
+---
+bool ok
+string message
