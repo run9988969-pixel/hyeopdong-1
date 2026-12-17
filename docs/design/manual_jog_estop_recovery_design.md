@@ -33,14 +33,14 @@
 ### 2.4 `keyup → stopHold` 실패 후보 (가능성순)
 | 후보 | 내용 |
 |---|---|
-| `e.key` 불일치 | keydown/keyup 사이 `e.key`가 달라지면(한글 IME·포커스 이동) `KEY_MAP[k]` undefined → `stopHold` 스킵, interval 계속iam运行 |
+| `e.key` 불일치 | keydown/keyup 사이 `e.key`가 달라지면(한글 IME·포커스 이동) `KEY_MAP[k]` undefined → `stopHold` 스킵, interval 계속 동작 |
 | Space(E-STOP) 무시 | 포커스가 텍스트 입력창이면 `if (inText && !e.ctrlKey) return` (`jog.js:273`) → Space로 정지/E-STOP 둘 다 안 됨 |
 | 모드 변경 | keydown과 keyup 사이 모드가 바뀌면 `isHoldMode()` false |
 
 ### 2.5 해결 제안 (합의 후 착수)
 | 제안 | 내용 |
 |---|---|
-| **클라 최대 홀드 시간** | N초간 keydown 갱신 없으면 자동 정지 — keyup 유실해도 무한运行 방지 |
+| **클라 최대 홀드 시간** | N초간 keydown 갱신 없으면 자동 정지 — keyup 유실해도 무한 동작 방지 |
 | **keyup 견고화** | `e.code`(물리 키, IME 무관)로 누른 키 추적 + `holdActive` 있으면 아무 keyup에도 정지 |
 | **Space E-STOP 상시 활성** | 텍스트 입력창에서도 Space 무시 안 하게 (또는 별도 전역 정지 키) |
 

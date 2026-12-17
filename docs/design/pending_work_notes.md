@@ -14,7 +14,7 @@ E2E 실행 중 수동 제어(조그) 로그가 `jog_hold:start/stop`만 표시�
 | 실시간 로그·명령 채널 | `recent_cmds` 기반 | **조그가 `_run_serialized` 미경유**라 `active_cmd`/`recent_cmds` 미갱신 → 명령 채널·상단 명령 바에 **안 뜸** |
 | 상단 명령 바 | `active_cmd`/`recent_cmds` (모션 명령만) | 조그 미표시 |
 
-对照: FSM 하위 상태(PICKING/VERIFYING 등)는 SSE(`cell_state.fsm`+`process.substep`)로 **여러 탭 실시간 확인 정상** — 이는 개선 대상 아님.
+대조: FSM 하위 상태(PICKING/VERIFYING 등)는 SSE(`cell_state.fsm`+`process.substep`)로 **여러 탭 실시간 확인 정상** — 이는 개선 대상 아님.
 
 ### 개선 항목 (설계 합의 후 착수 — 미구현)
 - **L1**: 조그 로그에 파라미터 추가 — 예 `jog_hold:start Z+ 20%` (축·방향·속도). `gateway.py:jog_hold`의 `_record` 호출에 axis/ref/speed_pct 전달.
