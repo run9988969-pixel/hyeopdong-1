@@ -145,12 +145,24 @@ class ArbiterLifecycleNode(LifecycleNode):
             fresh = self._gripper_ts > 0.0 and (time.monotonic() - self._gripper_ts) <= GRIPPER_FRESH_SEC
             return rad, fresh
 
-    def _current_pose_vec6(self) -> list[float]:
+    def _current_pose_with_valid(self) -> tuple[list[float], bool]:
         if self.gateway is not None:
-            pose = getattr(self.gateway.backend, 'pose', None)
+            backend = self.gateway.backend
+            pose = getattr(backend, 'pose', None)
             if pose is not None and len(pose) == 6:
-                return [float(v) for v in pose]
-        return [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+                vec = [float(v) for v in pose]
+                if any(abs(v) > 1e-6 for v in vec):
+                    if getattr(backend, 'system_kind', '') == 'mock':
+                        return vec, True
+                    ts = float(getattr(backend, 'pose_ts', 0.0) or 0.0)
+                    busy = bool(getattr(backend, 'is_throttled', False))
+                    if ts > 0.0 and (busy or (time.monotonic() - ts) <= 5.0):
+                        return vec, True
+        return [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], False
+
+    def _current_pose_vec6(self) -> list[float]:
+        vec, _ = self._current_pose_with_valid()
+        return vec
 
     def _current_joints_vec6(self) -> list[float]:
         if self.gateway is not None:
@@ -176,7 +188,7 @@ class ArbiterLifecycleNode(LifecycleNode):
         lease = st.get('lease') or {}
         msg.packml_state = str(st.get('packml_state') or 'IDLE')
         msg.dsr_state = -1 if st.get('dsr_state') is None else int(st['dsr_state'])
-        msg.system_mode = str(getattr(gw.backend, 'mode', '') or '')
+        msg.system_mode = str(getattr(gw.backend, 'system_kind', 'unknown') or 'unknown')
         msg.driver_unresponsive = bool(st.get('driver_unresponsive', False))
         msg.estop_latched = bool(st.get('estop_latched', False))
         msg.estop_reason = str(st.get('estop_reason') or '')
@@ -203,7 +215,9 @@ class ArbiterLifecycleNode(LifecycleNode):
         msg.lease_ttl_remaining = -1.0 if ttl_rem is None else float(ttl_rem)
 
         msg.joint_deg = self._current_joints_vec6()
-        msg.tcp_pose_mm_deg = self._current_pose_vec6()
+        pose_vec, pose_valid = self._current_pose_with_valid()
+        msg.tcp_pose_mm_deg = pose_vec
+        msg.tcp_pose_valid = bool(pose_valid)
         msg.force_xyz_n = [0.0, 0.0, 0.0]
         msg.force_mag_n = 0.0
         msg.ext_torque_nm = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -229,7 +243,7 @@ class ArbiterLifecycleNode(LifecycleNode):
     # ---- Dual-Executor DSR IO 설정 (mock=False 전용) -------------------------
     def _start_dsr_io(self) -> RobotGateway:
         from dsr_msgs2.msg import RobotDisconnection, RobotError
-        from dsr_msgs2.srv import GetRobotState
+        from dsr_msgs2.srv import GetCurrentPosx, GetRobotState, GetRobotSystem
         from sensor_msgs.msg import JointState
 
         from .backends.doosan_backend import DoosanBackend
@@ -303,10 +317,85 @@ class ArbiterLifecycleNode(LifecycleNode):
         state_cli = io_node.create_client(
             GetRobotState, f'{self._controller}/system/get_robot_state', callback_group=safety_grp
         )
+        sys_cli = io_node.create_client(
+            GetRobotSystem, f'{self._controller}/system/get_robot_system', callback_group=io_grp
+        )
+        posx_cli = io_node.create_client(
+            GetCurrentPosx, f'{self._controller}/aux_control/get_current_posx', callback_group=io_grp
+        )
         pending = {'fut': None, 'sent': 0.0, 'last_ok': 0.0}
+        sys_pending = {'fut': None, 'last_try': 0.0}
+        posx_pending = {'fut': None, 'sent': 0.0}
+
+        def _maybe_query_system(now: float) -> None:
+            if backend.system_kind != 'unknown':
+                return
+            if sys_pending['fut'] is not None or (now - sys_pending['last_try']) < 5.0:
+                return
+            if not sys_cli.service_is_ready():
+                return
+            sys_pending['last_try'] = now
+            fut = sys_cli.call_async(GetRobotSystem.Request())
+            sys_pending['fut'] = fut
+
+            def _sys_done(f):
+                if sys_pending['fut'] is not f:
+                    return
+                sys_pending['fut'] = None
+                try:
+                    res = f.result()
+                    if res is not None:
+                        kind = {0: 'real', 1: 'virtual'}.get(int(getattr(res, 'robot_system', -1)))
+                        if kind:
+                            backend.notify_system_kind(kind)
+                            self.publish_status_now()
+                except Exception:
+                    pass
+
+            fut.add_done_callback(_sys_done)
+
+        def _poll_posx():
+            now = time.monotonic()
+            # 모션(busy) 중에는 완전 일시정지해 dsr_controller2 단일 큐 경합 방지
+            if backend.is_throttled or bool(gw.status().get('busy', False)):
+                return
+            if posx_pending['fut'] is not None:
+                if (now - posx_pending['sent']) < 4.0:
+                    return
+                try:
+                    posx_cli.remove_pending_request(posx_pending['fut'])
+                except Exception:
+                    pass
+                posx_pending['fut'] = None
+            if not posx_cli.service_is_ready():
+                return
+            req = GetCurrentPosx.Request()
+            req.ref = 0
+            fut = posx_cli.call_async(req)
+            posx_pending['fut'] = fut
+            posx_pending['sent'] = now
+
+            def _posx_done(f):
+                if posx_pending['fut'] is not f:
+                    return
+                posx_pending['fut'] = None
+                try:
+                    res = f.result()
+                    if res is not None and getattr(res, 'task_pos_info', None):
+                        data = res.task_pos_info[0].data
+                        if len(data) >= 6:
+                            had_pose = backend.pose_ts > 0.0
+                            backend.notify_pose_base(data[:6])
+                            if not had_pose and backend.pose_ts > 0.0:
+                                self.publish_status_now()
+                except Exception:
+                    pass
+
+            fut.add_done_callback(_posx_done)
 
         def _poll_state():
             now = time.monotonic()
+            _maybe_query_system(now)
             if pending['fut'] is not None:
                 if state_cli.service_is_ready() and (now - pending['sent']) < 5.0:
                     return
@@ -351,6 +440,7 @@ class ArbiterLifecycleNode(LifecycleNode):
             fut.add_done_callback(_done)
 
         io_node.create_timer(0.5, _poll_state, callback_group=safety_grp)
+        io_node.create_timer(0.67, _poll_posx, callback_group=io_grp)
 
         executor = SingleThreadedExecutor(context=self.context)
         executor.add_node(io_node)

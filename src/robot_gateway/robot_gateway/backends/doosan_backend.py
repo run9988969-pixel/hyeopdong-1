@@ -186,6 +186,9 @@ class DoosanBackend(RobotBackend):
         self.safety_cb_group = safety_cb_group
         self.io_cb_group = io_cb_group
         self._last_pose_base: Optional[list] = None
+        self._last_pose_ts: float = 0.0
+        self._system_kind: str = 'unknown'
+        self._throttled: bool = False
 
         from dsr_msgs2.srv import (
             ChangeOperationSpeed,
@@ -195,6 +198,7 @@ class DoosanBackend(RobotBackend):
             GetCurrentPosj,
             GetCurrentPosx,
             GetRobotState,
+            GetRobotSystem,
             GetToolForce,
             Jog,
             MoveJoint,
@@ -221,6 +225,10 @@ class DoosanBackend(RobotBackend):
             'get_robot_state': (
                 GetRobotState,
                 _make_client(node, GetRobotState, f'{controller}/system/get_robot_state', io_cb_group),
+            ),
+            'get_robot_system': (
+                GetRobotSystem,
+                _make_client(node, GetRobotSystem, f'{controller}/system/get_robot_system', io_cb_group),
             ),
             'set_safe_stop_reset_type': (
                 SetSafeStopResetType,
@@ -305,7 +313,47 @@ class DoosanBackend(RobotBackend):
         with self._err_lock:
             self._latest_dsr_state = None if code is None else int(code)
 
+    def notify_pose_base(self, pose) -> None:
+        if pose is not None and len(pose) >= 6:
+            vec = [float(v) for v in pose[:6]]
+            if any(abs(v) > 1e-6 for v in vec):
+                with self._err_lock:
+                    self._last_pose_base = vec
+                    self._last_pose_ts = time.monotonic()
+
+    def notify_system_kind(self, kind: Optional[str]) -> None:
+        val = str(kind or '').strip().lower()
+        if val in ('real', 'virtual', 'mock'):
+            with self._err_lock:
+                self._system_kind = val
+
+    def query_robot_system(self) -> str:
+        srv_cls, _ = self._srvs['get_robot_system']
+        ok, res, _ = self._call_raw('get_robot_system', srv_cls.Request(), timeout=2.0)
+        if ok and res is not None:
+            code = int(getattr(res, 'robot_system', -1))
+            kind = {0: 'real', 1: 'virtual'}.get(code)
+            if kind:
+                self.notify_system_kind(kind)
+                return kind
+        return self.system_kind
+
+    @property
+    def system_kind(self) -> str:
+        with self._err_lock:
+            return self._system_kind
+
+    @property
+    def pose_ts(self) -> float:
+        with self._err_lock:
+            return float(self._last_pose_ts)
+
+    @property
+    def is_throttled(self) -> bool:
+        return bool(self._throttled)
+
     def _set_throttle(self, throttled: bool) -> None:
+        self._throttled = bool(throttled)
         if self._throttle_cb is not None:
             try:
                 self._throttle_cb(bool(throttled))
@@ -386,7 +434,7 @@ class DoosanBackend(RobotBackend):
             if len(data) >= 6:
                 pose = [float(v) for v in data[:6]]
                 if int(ref) == 0 and any(abs(v) > 1e-6 for v in pose):
-                    self._last_pose_base = list(pose)
+                    self.notify_pose_base(pose)
                 return pose
         return None
 

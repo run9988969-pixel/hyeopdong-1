@@ -57,6 +57,21 @@ class RobotBackend(ABC):
         """현재 6축 관절각(deg)을 반환한다. 미지원 시 None."""
         return None
 
+    @property
+    def system_kind(self) -> str:
+        """실행 대상 시스템 종류: 'real' | 'virtual' | 'mock' | 'unknown'."""
+        return 'unknown'
+
+    @property
+    def pose_ts(self) -> float:
+        """마지막 유효 Base TCP 좌표 갱신 monotonic 시각(초). 미수신 시 0.0."""
+        return 0.0
+
+    @property
+    def is_throttled(self) -> bool:
+        """모션/조그/복구 중 비필수 폴링 감속 여부."""
+        return False
+
     @abstractmethod
     def estop(self) -> CommandResult:
         """1단계 최우선 급정지(DR_QSTOP) 및 힘/순응제어 해제."""

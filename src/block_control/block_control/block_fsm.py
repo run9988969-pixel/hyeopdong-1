@@ -483,11 +483,8 @@ class BlockFSM:
                 self.active_order_id = None
                 self.active_step = None
                 self._set_state(IDLE, alert='취소된 주문의 중단 단계 정리 완료')
-        if remaining_interrupted == 0 and self.gateway is not None:
-            try:
-                self.gateway.sync_status(db_synced=True, scene_synced=True, interrupted_block=None)
-            except Exception:
-                pass
+        if remaining_interrupted == 0:
+            self._report_sync(True, True, None)
         return True, 200, {'ok': True, 'order_id': oid, 'status': 'CANCELLED'}
 
     def delete_order(self, order_id: str) -> Tuple[bool, int, Dict[str, Any]]:
@@ -514,11 +511,8 @@ class BlockFSM:
                 self.active_step = None
             if self.state == ABORTED and remaining == 0:
                 self._set_state(IDLE, alert='삭제된 주문의 중단 단계 정리 완료')
-        if remaining == 0 and self.gateway is not None:
-            try:
-                self.gateway.sync_status(db_synced=True, scene_synced=True, interrupted_block=None)
-            except Exception:
-                pass
+        if remaining == 0:
+            self._report_sync(True, True, None)
         return True, 200, {'ok': True, 'order_id': oid, 'status': 'DELETED'}
 
     def prune_orders(self) -> Tuple[bool, int, Dict[str, Any]]:

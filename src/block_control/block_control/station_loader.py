@@ -503,7 +503,7 @@ class StationLoader:
         off = self.station.get('place_offset') or {}
         mdx, mdy = self.map_correction_mm(bx, by)
         ldx, ldy = (0.0, 0.0)
-        if bcolor and not bool(block.get('needs_regrasp', False)):
+        if bcolor and not bool(block.get('needs_regrasp') or block.get('regrasp')):
             ldx, ldy = self.lane_place_offset_mm(btype, bcolor, c_deg)
         bx += float(off.get('dx', 0.0)) + mdx + ldx
         by += float(off.get('dy', 0.0)) + mdy + ldy

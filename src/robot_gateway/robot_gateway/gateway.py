@@ -134,6 +134,7 @@ class RobotGateway:
                 'busy': self._busy_action is not None,
                 'packml_state': self.packml.state.value,
                 'dsr_state': self.packml.dsr_state,
+                'system_mode': str(getattr(self.backend, 'system_kind', 'unknown') or 'unknown'),
                 'driver_unresponsive': self.packml.driver_unresponsive,
                 'safe_home_ok': safe_home,
                 'db_synced': self.packml.db_synced,

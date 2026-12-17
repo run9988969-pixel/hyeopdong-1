@@ -455,7 +455,25 @@ class GatewaySkills(AssemblySkills):
     def _is_strict_force(self) -> bool:
         if self.strict_force_check is not None:
             return bool(self.strict_force_check)
-        return self._state().get('system') == 'real'
+        st = self._state()
+        sys_mode = str(st.get('system_mode') or st.get('system') or '').strip().lower()
+        if sys_mode in ('mock', 'virtual'):
+            return False
+        # 'real', 'unknown', '' 모두 fail-safe strict
+        return True
+
+    def _wait_current_pose_base(self, timeout_sec: float = 1.5, poll_sec: float = 0.1) -> Optional[List[float]]:
+        """유효 Base TCP 좌표를 최대 timeout_sec 동안 재시도 대기한다."""
+        cur = self._adapter().get_current_pose_base()
+        if cur is not None or self.dry_run:
+            return cur
+        deadline = time.monotonic() + max(0.0, float(timeout_sec))
+        while time.monotonic() < deadline:
+            time.sleep(poll_sec)
+            cur = self._adapter().get_current_pose_base()
+            if cur is not None:
+                return cur
+        return None
 
     def _finger_tip_below_tcp_mm(self) -> float:
         g = self.station.station.get('gripper') or {}
@@ -575,7 +593,7 @@ class GatewaySkills(AssemblySkills):
         acc: float = 100.0,
     ) -> CommandResult:
         """현재 위치에서 안전 높이로 먼저 수직 상승한 뒤 수평 이동해 목표점 위로 진입한다."""
-        cur = self._adapter().get_current_pose_base()
+        cur = self._wait_current_pose_base()
         if cur is None:
             if self.dry_run:
                 return self._exec_move(target_pose, vel=vel, acc=acc)
@@ -763,7 +781,7 @@ class GatewaySkills(AssemblySkills):
 
     def transport(self, task: Dict[str, Any], placed: Sequence[Dict[str, Any]]) -> SkillResult:
         self.last_placed = list(placed)
-        cur_pose = self._adapter().get_current_pose_base()
+        cur_pose = self._wait_current_pose_base()
         if cur_pose is None:
             return SkillResult.fail(ABORT, '현재 로봇 TCP 좌표를 확인할 수 없습니다 (드라이버/상태 미수신)')
         dst_pose = self.station.block_target_base_pose(task, ref_pose=cur_pose)

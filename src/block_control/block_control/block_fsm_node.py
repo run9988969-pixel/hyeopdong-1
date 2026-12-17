@@ -425,9 +425,16 @@ class BlockFsmLifecycleNode(LifecycleNode):
         msg.interrupted_steps_json = json.dumps(
             st.get('interrupted_steps') or [], ensure_ascii=False
         )
-        msg.orders_summary_json = json.dumps(
-            self.state_db.list_orders(limit=50), ensure_ascii=False
-        )
+        raw_orders = self.state_db.list_orders(limit=50)
+        norm_orders = []
+        for o in raw_orders:
+            row = dict(o)
+            row['completed_blocks'] = int(row.get('completed_blocks', row.get('completed_count', 0)) or 0)
+            row['total_blocks'] = int(row.get('total_blocks', row.get('total_steps', 0)) or 0)
+            row['skipped_blocks'] = int(row.get('skipped_blocks', row.get('skipped_count', 0)) or 0)
+            row['last_error'] = str(row.get('last_error') or '')
+            norm_orders.append(row)
+        msg.orders_summary_json = json.dumps(norm_orders, ensure_ascii=False)
         msg.station_version = int(self._station_version)
         msg.alert = str(st.get('alert') or '')
         return msg

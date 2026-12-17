@@ -37,6 +37,14 @@ class MockBackend(RobotBackend):
     def current_joints(self) -> Optional[list]:
         return list(self.joints)
 
+    @property
+    def system_kind(self) -> str:
+        return 'mock'
+
+    @property
+    def pose_ts(self) -> float:
+        return time.monotonic()
+
     def estop(self) -> CommandResult:
         self.estop_count += 1
         self.safety_stopped = True

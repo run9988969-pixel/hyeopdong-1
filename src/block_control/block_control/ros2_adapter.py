@@ -120,16 +120,19 @@ class Ros2GatewayAdapter(GatewayAdapter):
     def _on_arbiter_status(self, msg: ArbiterStatus) -> None:
         q_list = [float(v) for v in msg.joint_deg]
         posx_list = [float(v) for v in msg.tcp_pose_mm_deg]
-        posx_valid = len(posx_list) >= 6 and any(abs(v) > 1e-6 for v in posx_list[:6])
+        non_zero_pose = len(posx_list) >= 6 and any(abs(v) > 1e-6 for v in posx_list[:6])
+        posx_valid = bool(getattr(msg, 'tcp_pose_valid', False)) and non_zero_pose
         force_list = [float(v) for v in msg.force_xyz_n]
         ext_torque_list = [float(v) for v in msg.ext_torque_nm]
 
+        dsr_code = int(msg.dsr_state)
         st: Dict[str, Any] = {
             'packml_state': str(msg.packml_state),
-            'dsr_state': int(msg.dsr_state),
+            'dsr_state': dsr_code,
             'system': str(msg.system_mode),
             'system_mode': str(msg.system_mode),
             'driver_unresponsive': bool(msg.driver_unresponsive),
+            'driver_connected': (dsr_code >= 0) and (not bool(msg.driver_unresponsive)),
             'estop_latched': bool(msg.estop_latched),
             'estop_reason': str(msg.estop_reason),
             'busy': bool(msg.busy),

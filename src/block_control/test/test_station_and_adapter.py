@@ -363,6 +363,7 @@ class _MockArbiterNode(Node):
         msg.scene_synced = True
         msg.joint_deg = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
         msg.tcp_pose_mm_deg = [350.0, 10.0, 200.0, 90.0, 180.0, 30.0]
+        msg.tcp_pose_valid = True
         msg.force_xyz_n = [0.5, -0.5, -12.0]
         msg.force_mag_n = 12.02
         msg.ext_torque_nm = [0.0] * 6

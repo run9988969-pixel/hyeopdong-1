@@ -90,6 +90,7 @@ def _decode_status_msg(msg: ArbiterStatus) -> dict:
         'recent_cmds': recent_cmds,
         'joint_deg': [float(v) for v in msg.joint_deg],
         'tcp_pose_mm_deg': [float(v) for v in msg.tcp_pose_mm_deg],
+        'tcp_pose_valid': bool(getattr(msg, 'tcp_pose_valid', False)),
         'gripper_rad': float(msg.gripper_rad),
         'gripper_fresh': bool(msg.gripper_fresh),
         'lease': {
