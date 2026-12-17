@@ -1,16 +1,17 @@
 """cell_state 단일 해석기 검증 (v3 §3 Stage 2 parity + 스키마 + preflight).
 
-parity 테스트는 구 분류기(`web_static/panels/status_model.js`)를 node(ES module)로 실행해
-동일 입력 스냅샷의 신 분류기(`core/cell_state.py`) 출력과 비교한다 (계획서 §3 Stage 2).
+parity 테스트는 픽스처에 임베드된 **구 분류기 출력 스냅샷**(`old_output`)과
+신 분류기(`core/cell_state.py`)의 동일 입력 출력을 비교한다 (계획서 §3 Stage 2).
 - 불변 티어: 정규화 후 1:1 동등 (회귀 방지).
 - 의도적 변경 6건: 신 스펙 출력 검증 (옛 출력과 1:1 비교 아님) + 옛 출력 키가 계획서 표와
-  일치하는지.cross-check로 확인.
+  일치하는지 cross-check로 확인.
 
-node가 없는 환경에서는 parity 테스트를 skip한다 (스키마/preflight 테스트는 항상 실행).
+`old_output`은 구 분류기(`web_static/panels/status_model.js`의 `deriveStatusModel`)를
+원본에서 한 번 돌려 동결한 전체 flat 출력이다. 구 분류기는 Stage 3에서 어댑터로 축소되므로
+parity는 더 이상 node를 실행하지 않는다(순수 pytest). 스냅샷 재생성이 필요하면
+`parity_runner.mjs`(구 분류기 원본 필요)로 `old_output`을 갱신한다.
 """
 import json
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -19,24 +20,11 @@ from m0609_monitor.core.cell_state import check_start_preflight, derive_cell_sta
 
 _TEST_DIR = Path(__file__).resolve().parent
 FIXTURES = _TEST_DIR / 'fixtures' / 'cell_state_parity.json'
-RUNNER = _TEST_DIR / 'parity_runner.mjs'
-MODEL = _TEST_DIR.parent / 'm0609_monitor' / 'web_static' / 'panels' / 'status_model.js'
 
 
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
-def _run_old_classifier():
-    """node로 status_model.js를 실행해 픽스처별 구 분류기 출력을 반환 {id: old}."""
-    node = shutil.which('node')
-    if node is None:
-        pytest.skip('node not available — parity test skipped')
-    out = subprocess.run(
-        [node, str(RUNNER), str(FIXTURES), str(MODEL)],
-        capture_output=True, text=True, timeout=60,
-    )
-    assert out.returncode == 0, f'parity_runner failed:\n{out.stderr}'
-    return {r['id']: r['old'] for r in json.loads(out.stdout)}
 
 
 def _flat_to_new(flat):
@@ -91,11 +79,10 @@ def _normalize_new(new):
 # parity — 불변 티어 (1:1)
 # ---------------------------------------------------------------------------
 def test_parity_invariant_tier():
-    old_all = _run_old_classifier()
     fixtures = json.loads(FIXTURES.read_text(encoding='utf-8'))
     checked = 0
     for f in fixtures['invariant']:
-        old = old_all[f['id']]
+        old = f['old_output']  # 구 분류기 출력 동결 스냅샷 (픽스처 임베드)
         new = _flat_to_new(f['inputs'])
         assert _normalize_old(old) == _normalize_new(new), \
             f"parity mismatch for invariant fixture '{f['id']}'"
@@ -107,12 +94,12 @@ def test_parity_invariant_tier():
 # parity — 의도적 변경 6건 (신 스펙 검증)
 # ---------------------------------------------------------------------------
 def test_parity_intentional_tier():
-    old_all = _run_old_classifier()
     fixtures = json.loads(FIXTURES.read_text(encoding='utf-8'))
     checked = 0
     for f in fixtures['intentional']:
-        # cross-check: 옛 분류기가 계획서 표의 '옛' 키를produce하는지 (픽스처가 변경을 실제로 타는지)
-        old = old_all[f['id']]
+        # cross-check: 옛 분류기 스냅샷 출력이 계획서 표의 '옛' 키와 일치하는지
+        # (픽스처 입력이 의도적 변경을 실제로 타는지 검증)
+        old = f['old_output']
         assert old['key'] == f['old_key'], \
             f"{f['id']}: old classifier key drift — expected {f['old_key']}, got {old['key']}"
         # 신 분류기 출력 검증
