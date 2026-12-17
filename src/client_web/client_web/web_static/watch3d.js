@@ -399,18 +399,44 @@ export async function createWatch3D(container, {onInfo} = {}) {
   let active = null;            // 진행 중 단계
   let holdKey = '';             // 그림 상태 (바뀔 때만 다시 만듦)
 
-  // 진행 중 블록 상태: 'hand'(쥐고 있음) / 'placed'(놓고 손 벌림) / 'target'(아직 안 집음)
+  // 진행 중 블록 상태: 'hand'(쥐고 있음) / 'placed'(잡았다가 놓음) / 'target'(아직 안 집음)
+  //
+  // FSM substep 은 쓰지 않는다: skills:=script 모드에서는 스크립트가 '순서 N' 을 시작하자마자
+  // FSM 이 PICKING→…→VERIFYING 으로 한꺼번에 넘어가, 실제로 집고 옮기는 동안 내내 VERIFYING 이다.
+  // 그래서 실제 그리퍼 값(rg2_finger_joint, 클수록 닫힘)으로 판단한다 (실측 12/17):
+  //   벌림 ≈0.26 (간격 ~53 mm) · 2칸 블록을 쥠 ≈0.467 (~32 mm) · 빈손으로 다 닫고 누름 ≈0.68–0.74 (~0–10 mm)
+  // → 손가락 간격이 블록의 짧은 쪽 폭 근처일 때만 '쥐고 있음'. 잠깐 지나가는 값은 무시(HOLD_MS).
+  const HOLD_MS = 250;
+  const memo = {key: '', held: false, since: 0};
+  const stepKey = (s) => `${lastScene?.order_id || ''}:${s?.step_order ?? ''}:${s?.block?.id ?? ''}`;
+  function gripping(s) {
+    if (!lastSnap || !fingers.ok) return false;
+    const gap = fingers.gapAt(Number(lastSnap.gripper_rad || 0));
+    const w = Math.min(s.size_mm[0], s.size_mm[1]);
+    return gap >= w - 8 && gap <= w + 6;
+  }
   function activeState() {
     if (!active || !lastSnap) return 'target';
-    const sub = String(lastSnap.substep || '').toUpperCase();
-    const g = Number(lastSnap.gripper_rad || 0);
-    const grip = active.block?.grip === 'x' ? 0 : 1;
-    const width = active.size_mm[grip];
-    const closed = fingers.ok ? fingers.gapAt(g) <= width + 3 : ['TRANSPORT', 'PLACING'].includes(sub);
-    if (['PICKING', 'REGRASPING', 'TRANSPORT', 'PLACING'].includes(sub) && closed) return 'hand';
-    if (['PLACING', 'VERIFYING'].includes(sub) && !closed) return 'placed';
-    return 'target';
+    const k = stepKey(active);
+    if (memo.key !== k) Object.assign(memo, {key: k, held: false, since: 0});
+    if (gripping(active)) {
+      memo.since ||= performance.now();
+      if (performance.now() - memo.since >= HOLD_MS) {
+        memo.held = true;
+        return 'hand';
+      }
+      return memo.held ? 'hand' : 'target';
+    }
+    memo.since = 0;
+    return memo.held ? 'placed' : 'target';
   }
+  // 로봇이 멈춰 상태가 안 와도 HOLD_MS 가 지나면 손에 붙이도록 가끔 다시 확인
+  setInterval(() => {
+    if (active && lastSnap && `${active.step_order}:${activeState()}` !== holdKey) {
+      rebuildBlocks();
+      updateRobot(lastSnap);
+    }
+  }, 200);
 
   function rebuildBlocks() {
     blocksGroup.clear();

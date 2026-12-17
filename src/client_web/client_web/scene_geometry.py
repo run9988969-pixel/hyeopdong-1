@@ -309,6 +309,7 @@ class SceneGeometry:
                 {
                     'step_order': int(st.get('step_order', 0) or 0),
                     'status': str(st.get('status', 'PENDING'))[:24],
+                    'substep': str(st.get('substep') or '')[:24],
                     **box,
                 }
             )

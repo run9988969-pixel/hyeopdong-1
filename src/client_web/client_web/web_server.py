@@ -482,6 +482,10 @@ class ClientRosBridge(Node):  # type: ignore[misc]
         self._steps_key: tuple[Any, ...] | None = None
         self._steps_pending = False
         self._steps_dirty = False
+        self._steps_sent_at = 0.0
+        self._steps_future: Any = None
+        # 서비스가 응답하지 않거나 실패하면 이 시각까지 대신 기록(fallback)으로 보여 준다.
+        self._service_retry_at = 0.0
         self._last_fsm: dict[str, Any] = {}
 
         status_qos = QoSProfile(
@@ -498,8 +502,16 @@ class ClientRosBridge(Node):  # type: ignore[misc]
             if GetOrderSteps is not None
             else None
         )
+        # FSM 은 단계를 한꺼번에 넘길 때가 있어(script 모드: PICKING→…→VERIFYING 이 한순간) 깊이 1 이면
+        # 블록이 실린 메시지를 놓친다 → 받는 쪽 대기열을 넉넉히.
+        fsm_qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            history=HistoryPolicy.KEEP_LAST,
+            depth=30,
+        )
         self._fsm_sub = self.create_subscription(
-            FsmStatus, '/cell/fsm/status', self._on_fsm_status, status_qos
+            FsmStatus, '/cell/fsm/status', self._on_fsm_status, fsm_qos
         )
         self._arbiter_sub = self.create_subscription(
             ArbiterStatus, '/cell/arbiter/status', self._on_arbiter_status, status_qos
@@ -507,6 +519,8 @@ class ClientRosBridge(Node):  # type: ignore[misc]
         self._station_sub = self.create_subscription(
             StationConfig, '/cell/station/config', self._on_station_config, status_qos
         )
+        # 응답 없는 서비스 호출을 정리하고, 다시 시도할 때를 놓치지 않게 1초마다 확인.
+        self._scene_timer = self.create_timer(1.0, self._scene_tick)
 
     def _on_arbiter_status(self, msg: ArbiterStatus) -> None:
         # Read-only spectator fields ONLY: joint_deg[6], gripper_rad and packml_state.
@@ -524,9 +538,74 @@ class ClientRosBridge(Node):  # type: ignore[misc]
             self._refresh_scene()
 
     # ---- 3D 블록 목록 ---------------------------------------------------
+    STEPS_TIMEOUT_S = 3.0      # 서비스 응답을 기다리는 최대 시간
+    STEPS_RETRY_S = 10.0       # 실패 후 서비스를 다시 써 보기까지 시간
+
+    def _use_service(self) -> bool:
+        cli = self._steps_client
+        return (
+            cli is not None
+            and time.monotonic() >= self._service_retry_at
+            and cli.service_is_ready()
+        )
+
+    def _apply_fallback(self) -> None:
+        f = self._last_fsm
+        self.tracker.on_fsm_fallback(
+            order_id=str(f.get('order_id', '')),
+            completed_blocks=int(f.get('completed_blocks', 0)),
+            holding_block_json=str(f.get('holding_block_json', '')),
+            substep=str(f.get('substep', '')),
+            step_order=int(f.get('current_step_order', 0)),
+        )
+        self._cache.set_scene(self.tracker.scene())
+
+    def _service_failed(self) -> None:
+        self._service_retry_at = time.monotonic() + self.STEPS_RETRY_S
+        self._steps_key = None
+        self._apply_fallback()
+
+    def _scene_tick(self) -> None:
+        with self._steps_lock:
+            fut = self._steps_future
+            stuck = (
+                self._steps_pending
+                and fut is not None
+                and time.monotonic() - self._steps_sent_at > self.STEPS_TIMEOUT_S
+            )
+            if stuck:
+                self._steps_pending = False
+                self._steps_dirty = False
+                self._steps_future = None
+        if stuck:
+            # 응답이 오지 않는 호출(네트워크·Discovery 문제 등)은 버리고 대신 기록으로 보여 준다.
+            try:
+                self._steps_client.remove_pending_request(fut)
+            except Exception:
+                pass
+            self._service_failed()
+            return
+        if self._last_fsm and self._steps_key is None:
+            self._refresh_scene()
+
     def _refresh_scene(self) -> None:
         f = self._last_fsm
         if not f:
+            return
+        use_service = self._use_service()
+        # 대신 기록은 늘 해 둔다 (서비스가 될 때는 화면에 쓰지 않고 기록만).
+        self.tracker.on_fsm_fallback(
+            order_id=str(f['order_id']),
+            completed_blocks=int(f['completed_blocks']),
+            holding_block_json=str(f['holding_block_json']),
+            substep=str(f['substep']),
+            step_order=int(f['current_step_order']),
+            apply=not use_service,
+        )
+        if not use_service:
+            # 서비스가 없거나(메인 PC 가 새 빌드 전) 응답하지 않으면 진행 기록으로 대신 쌓는다.
+            self._steps_key = None
+            self._cache.set_scene(self.tracker.scene())
             return
         key = (
             f['order_id'], f['completed_blocks'], f['current_step_order'],
@@ -535,36 +614,36 @@ class ClientRosBridge(Node):  # type: ignore[misc]
         if key == self._steps_key:
             return
         self._steps_key = key
-        cli = self._steps_client
-        if cli is not None and cli.service_is_ready():
-            with self._steps_lock:
-                if self._steps_pending:
-                    self._steps_dirty = True
-                    return
-                self._steps_pending = True
-            req = GetOrderSteps.Request()
-            req.order_id = str(f['order_id'])
-            fut = cli.call_async(req)
-            fut.add_done_callback(self._on_steps_done)
-            return
-        # 서비스가 없으면(메인 PC 가 아직 새 빌드 전) 진행 기록으로 대신 쌓는다.
-        self.tracker.on_fsm_fallback(
-            order_id=str(f['order_id']),
-            completed_blocks=int(f['completed_blocks']),
-            holding_block_json=str(f['holding_block_json']),
-        )
-        self._cache.set_scene(self.tracker.scene())
+        with self._steps_lock:
+            if self._steps_pending:
+                self._steps_dirty = True
+                return
+            self._steps_pending = True
+            self._steps_sent_at = time.monotonic()
+        req = GetOrderSteps.Request()
+        req.order_id = str(f['order_id'])
+        fut = self._steps_client.call_async(req)
+        with self._steps_lock:
+            self._steps_future = fut
+        fut.add_done_callback(self._on_steps_done)
 
     def _on_steps_done(self, fut: Any) -> None:
+        with self._steps_lock:
+            if fut is not self._steps_future:
+                return          # 이미 시간 초과로 버린 호출
+            self._steps_future = None
         try:
             resp = fut.result()
         except Exception:
             resp = None
         if resp is not None and bool(resp.ok):
             self.tracker.set_from_steps_json(str(resp.order_id), str(resp.steps_json))
+            self._cache.set_scene(self.tracker.scene())
         elif resp is not None and not str(self._last_fsm.get('order_id', '')):
             self.tracker.clear()
-        self._cache.set_scene(self.tracker.scene())
+            self._cache.set_scene(self.tracker.scene())
+        else:
+            self._service_failed()
         with self._steps_lock:
             self._steps_pending = False
             again, self._steps_dirty = self._steps_dirty, False

@@ -102,6 +102,38 @@ def test_tracker_fallback_accumulates_completed_blocks():
     assert t.scene()['steps'] == []
 
 
+def test_tracker_fallback_script_mode_burst_keyed_by_step():
+    """script 모드: 단계가 한순간에 지나가고 나머지 시간은 VERIFYING(블록 정보 없음). 단계 번호로 맞춘다."""
+    t = SceneTracker(SceneGeometry(use_station_loader=False))
+    t.on_fsm_fallback(order_id='o1', completed_blocks=0, holding_block_json=json.dumps(B1), substep='PICKING', step_order=1)
+    t.on_fsm_fallback(order_id='o1', completed_blocks=0, holding_block_json='', substep='VERIFYING', step_order=1)
+    assert [(s['block']['id'], s['status']) for s in t.scene()['steps']] == [('1', 'IN_PROGRESS')]
+    # 1 완료 → 2 단계 블록이 실린 메시지를 놓쳤으면, 2 단계는 안 보이고 1 은 완료 (다른 블록으로 잘못 그리지 않음)
+    t.on_fsm_fallback(order_id='o1', completed_blocks=1, holding_block_json='', substep='VERIFYING', step_order=2)
+    assert [(s['block']['id'], s['status']) for s in t.scene()['steps']] == [('1', 'COMPLETED')]
+    # 3 단계 블록(B3)이 오면 3 단계로 — 2 단계 자리에 넣지 않음
+    t.on_fsm_fallback(order_id='o1', completed_blocks=2, holding_block_json=json.dumps(B3), substep='PICKING', step_order=3)
+    assert [(s['step_order'], s['block']['id'], s['status']) for s in t.scene()['steps']] == [
+        (1, '1', 'COMPLETED'), (3, '3', 'IN_PROGRESS')]
+
+
+def test_tracker_fallback_keeps_block_while_verifying():
+    """FSM 은 VERIFYING 에서 holding_block_json 을 비운다: 완료 전까지 그 블록이 사라지면 안 된다."""
+    t = SceneTracker(SceneGeometry(use_station_loader=False))
+    t.on_fsm_fallback(order_id='o1', completed_blocks=0, holding_block_json=json.dumps(B1), substep='PLACING')
+    t.on_fsm_fallback(order_id='o1', completed_blocks=0, holding_block_json='', substep='VERIFYING')
+    steps = t.scene()['steps']
+    assert [(s['block']['id'], s['status'], s['substep']) for s in steps] == [('1', 'IN_PROGRESS', 'VERIFYING')]
+    # 완료되면 COMPLETED 로 한 번만 들어감
+    t.on_fsm_fallback(order_id='o1', completed_blocks=1, holding_block_json='', substep='')
+    assert [(s['block']['id'], s['status']) for s in t.scene()['steps']] == [('1', 'COMPLETED')]
+    # apply=False 는 기록만 하고 화면 목록은 바꾸지 않음
+    t.on_fsm_fallback(order_id='o1', completed_blocks=1, holding_block_json=json.dumps(B2), apply=False)
+    assert len(t.scene()['steps']) == 1
+    t.on_fsm_fallback(order_id='o1', completed_blocks=2, holding_block_json='')
+    assert [s['status'] for s in t.scene()['steps']] == ['COMPLETED', 'COMPLETED']
+
+
 # ---- HTTP 경로 (ROS 없이) ---------------------------------------------------
 def test_http_robot_board_and_scene_endpoints_standalone():
     bridge = StandaloneBridge(geometry=SceneGeometry(use_station_loader=False))
@@ -275,3 +307,61 @@ def test_ros_bridge_falls_back_when_service_missing():
         mock.destroy_node()
         rclpy.try_shutdown(context=ctx)
         spin.join(timeout=3.0)
+
+
+def test_ros_bridge_falls_back_when_service_never_answers():
+    """서비스가 목록에는 보이지만 응답하지 않으면(네트워크 문제) 잠시 뒤 대신 기록으로 보여 준다."""
+    ctx = Context()
+    rclpy.init(args=None, context=ctx)
+    gate = threading.Event()
+
+    class MockFsmStuck(Node):
+        def __init__(self) -> None:
+            super().__init__('mock_stuck_fsm_for_watch3d', context=ctx)
+            self.fsm_pub = self.create_publisher(FsmStatus, '/cell/fsm/status', STATUS_QOS)
+            self.srv = self.create_service(GetOrderSteps, '/cell/fsm/get_order_steps', self._never)
+
+        def _never(self, req, resp):
+            gate.wait(10.0)   # 응답을 붙잡고 있음
+            resp.ok = False
+            return resp
+
+        def publish(self, completed: int, holding: dict | None, substep: str) -> None:
+            m = FsmStatus()
+            m.fsm_state = 'PLACING'
+            m.active_order_id = 'ord-7'
+            m.completed_blocks = completed
+            m.total_blocks = 2
+            m.substep = substep
+            m.holding_block_json = json.dumps(holding) if holding else ''
+            self.fsm_pub.publish(m)
+
+    from rclpy.executors import MultiThreadedExecutor
+    mock = MockFsmStuck()
+    bridge = ClientRosBridge(context=ctx, geometry=SceneGeometry(use_station_loader=False))
+    bridge.STEPS_TIMEOUT_S = 0.5
+    ex_mock = SingleThreadedExecutor(context=ctx)
+    ex_mock.add_node(mock)
+    ex = MultiThreadedExecutor(num_threads=2, context=ctx)
+    ex.add_node(bridge)
+    threads = [threading.Thread(target=e.spin, daemon=True) for e in (ex_mock, ex)]
+    for th in threads:
+        th.start()
+    try:
+        assert _wait(lambda: bridge._steps_client.service_is_ready())
+        mock.publish(0, B1, 'PICKING')
+        assert _wait(lambda: bridge.get_scene()[1]['source'] == 'fallback', timeout=5.0)
+        assert [s['status'] for s in bridge.get_scene()[1]['steps']] == ['IN_PROGRESS']
+        mock.publish(0, None, 'VERIFYING')
+        assert _wait(lambda: [s.get('substep') for s in bridge.get_scene()[1]['steps']] == ['VERIFYING'])
+        mock.publish(1, B2, 'PICKING')
+        assert _wait(lambda: [s['status'] for s in bridge.get_scene()[1]['steps']] == ['COMPLETED', 'IN_PROGRESS'])
+    finally:
+        gate.set()
+        ex.shutdown()
+        ex_mock.shutdown()
+        bridge.destroy_node()
+        mock.destroy_node()
+        rclpy.try_shutdown(context=ctx)
+        for th in threads:
+            th.join(timeout=3.0)
