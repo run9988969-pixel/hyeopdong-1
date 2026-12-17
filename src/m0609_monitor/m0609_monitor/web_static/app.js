@@ -201,6 +201,7 @@ const processPanel = initProcess({
   getToken: () => controlPanel.getToken(),
   getPin: () => $('proc-pin')?.value?.trim() || '',
   showNote,
+  setToken: (data) => controlPanel.setToken?.(data),
 });
 
 function refreshSafety(s) {

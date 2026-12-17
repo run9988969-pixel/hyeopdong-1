@@ -8,6 +8,8 @@
 """
 from typing import Optional, Tuple
 
+from ..core.cell_state import check_start_preflight
+
 VALID_DECISIONS = ('RETRY', 'SKIP', 'REFILL_DONE', 'VERIFY_RETRY', 'VERIFY_SKIP')
 
 
@@ -86,30 +88,36 @@ def handle_process_post(handler, path: str, token: Optional[str], is_local: bool
     if path == '/api/process/start':
         order_id = str(body.get('order_id') or '').strip()
         if not order_id:
-            handler._reply_json(400, {'ok': False, 'error': 'order_id가 필요합니다'})
+            handler._reply_json(400, {'ok': False, 'error': 'order_id가 필요합니다', 'error_code': 'E_FSM_INVALID_ARG'})
             return True
 
-        # 아비터가 비상정지(ABORTED) 잠금 상태면 HMI 제어권을 반납하지 않고 즉시 안내
+        # Pre-flight (v3 §S2): HMI_MANUAL lease를 반납하기 전에 check_start_preflight를 수행한다.
+        # 위반 시 lease를 건드리지 않고 409 + error_code 반환. 서버는 클릭 시점에 권위적으로
+        # 재검증한다(프론트 gates.process.can_start_new 자문 신뢰 안 함) → TOCTOU 방어.
+        gw_st = {}
         if hub.cmd is not None and hasattr(hub.cmd, 'gateway'):
             try:
                 gw_st = hub.cmd.gateway.status()
-                if gw_st.get('estop_latched') or str(gw_st.get('packml_state') or '').upper() in ('ABORTED', 'ABORTING'):
-                    handler._reply_json(
-                        409,
-                        {
-                            'ok': False,
-                            'error': '아비터가 비상정지(ABORTED) 잠금 상태입니다 — [수동 제어] 탭에서 비상정지 해제 후 다시 시작하세요',
-                        },
-                    )
-                    return True
             except Exception:
-                pass
+                gw_st = {}
+        demo = bool(hub.last.demo) if hub.last is not None else False
+        try:
+            proc_st = bridge.process_status()
+        except Exception:
+            proc_st = {}
+        ok_pf, pf_code, pf_msg = check_start_preflight({**gw_st, 'demo': demo}, proc_st, order_id)
+        if not ok_pf:
+            handler._reply_json(409, {'ok': False, 'error': pf_msg, 'error_code': pf_code})
+            return True
 
         # CRITICAL Lease Handoff:
         # 1) unlocked -> 바로 시작
-        # 2) 호출자 본인의 토큰이 보유한 HMI_MANUAL Lease -> 선반납 후 시작
+        # 2) 호출자 본인의 토큰이 보유한 HMI_MANUAL Lease -> 선반납 후 시작 (TOCTOU: 실패 시 복구)
         # 3) 타 사용자 / DEV / AUTO Lease -> 409 Conflict (탈취 금지)
         cur = hub.gate.leases.current
+        released_for_caller = False
+        released_owner_id = None
+        released_auth_role = None
         if cur is not None:
             owns_hmi_manual = (
                 token_rec is not None
@@ -121,10 +129,13 @@ def handle_process_post(handler, path: str, token: Optional[str], is_local: bool
                 )
             )
             if owns_hmi_manual:
+                released_owner_id = cur.owner_id
+                released_auth_role = token_rec.auth_role
                 ok_rel, msg_rel, _ = hub.gate.release(token)
                 if not ok_rel:
-                    handler._reply_json(409, {'ok': False, 'error': f'HMI 수동 제어권 반납 실패: {msg_rel}'})
+                    handler._reply_json(409, {'ok': False, 'error': f'HMI 수동 제어권 반납 실패: {msg_rel}', 'error_code': 'E_GW_LEASE_LOCKED'})
                     return True
+                released_for_caller = True
                 if hub.cmd is not None and hasattr(hub.cmd, 'gateway'):
                     try:
                         hub.cmd.gateway.release_force_if_active()
@@ -136,11 +147,38 @@ def handle_process_post(handler, path: str, token: Optional[str], is_local: bool
                     {
                         'ok': False,
                         'error': f'다른 주체({cur.owner_id}, {cur.role})가 제어권을 점유 중입니다 — 반납 후 공정을 시작하세요',
+                        'error_code': 'E_GW_LEASE_CONFLICT',
                     },
                 )
                 return True
 
         code, payload = bridge.start_order(order_id)
+
+        # TOCTOU 복구 (v3 §S2): 선반납했는데 시작이 실패했으면 작업자 HMI_MANUAL Lease를 재획득한다.
+        # 레이스 #1 (타인 선점 보호): 그 사이 타인이 제어권을 획득했으면 강제 선점하지 않는다
+        #   (acquire preempt=False 기본값) → lease_restored: false.
+        # 레이스 #2 (10 Hz SSE 틱 소실 방어): 복구 성공 시 token/seq/owner/role을 응답에 실어
+        #   프론트 controlPanel.setToken(...)이 원자적으로 복원한다.
+        if released_for_caller and (code != 200 or not (isinstance(payload, dict) and payload.get('ok'))):
+            re_code, re_ok, re_rec, re_msg = hub.gate.leases.acquire(
+                owner_id=released_owner_id or caller_id,
+                role='HMI_MANUAL',
+                auth_role=released_auth_role or 'operator',
+                ttl_sec=hub.gate.idle_timeout_sec,
+            )
+            payload = dict(payload) if isinstance(payload, dict) else {'ok': False}
+            if re_ok and re_rec is not None:
+                payload['token'] = re_rec.token
+                payload['lease_restored'] = True
+                payload['seq'] = re_rec.seq
+                payload['owner'] = re_rec.owner_id
+                payload['role'] = re_rec.role
+                payload['message'] = (
+                    (payload.get('message') or payload.get('error') or '')
+                    + f' — 시작 실패로 제어권을 복구했습니다 ({re_msg})'
+                )
+            else:
+                payload['lease_restored'] = False
         hub.tick(send=True)
         handler._reply_json(code, payload)
         return True

@@ -172,34 +172,44 @@ def test_cell_state_schema_shape():
 # check_start_preflight (S2 — /api/process/start lease 반납 선행 검사)
 # ---------------------------------------------------------------------------
 def test_check_start_preflight():
-    base = dict(proc_connected=True, fsm_state='IDLE', order_status='QUEUED',
-                unresolved_count=0, dsr_state=1, estop_latched=False,
-                driver_unresponsive=False, packml_state='IDLE', safe_home_ok=True)
-    ok, code, _ = check_start_preflight(**base)
+    base_cell = {'estop_latched': False, 'dsr_state': 1, 'driver_unresponsive': False,
+                 'packml_state': 'IDLE', 'safe_home_ok': True, 'demo': False}
+    base_proc = {'connected': True, 'fsm_state': 'IDLE', 'unresolved_count': 0,
+                 'orders': [{'order_id': 'o1', 'status': 'QUEUED'}]}
+    ok, code, _ = check_start_preflight(base_cell, base_proc, 'o1')
     assert ok and code == ''
-    # 필수 게이트
-    ok, code, _ = check_start_preflight(**{**base, 'proc_connected': False})
+    # 공통 필수 게이트 (v3 §3.3 에러 코드)
+    ok, code, _ = check_start_preflight(base_cell, {**base_proc, 'connected': False}, 'o1')
     assert not ok and code == 'E_FSM_OFFLINE'
-    ok, code, _ = check_start_preflight(**{**base, 'estop_latched': True})
+    ok, code, _ = check_start_preflight({**base_cell, 'estop_latched': True}, base_proc, 'o1')
     assert not ok and code == 'E_GW_ESTOP_LATCHED'
-    ok, code, _ = check_start_preflight(**{**base, 'driver_unresponsive': True})
+    ok, code, _ = check_start_preflight({**base_cell, 'packml_state': 'ABORTED'}, base_proc, 'o1')
+    assert not ok and code == 'E_GW_ESTOP_LATCHED'
+    ok, code, _ = check_start_preflight({**base_cell, 'driver_unresponsive': True}, base_proc, 'o1')
     assert not ok and code == 'E_DRV_UNRESPONSIVE'
-    ok, code, _ = check_start_preflight(**{**base, 'dsr_state': None})
-    assert not ok and code == 'E_DRV_UNRESPONSIVE'
-    ok, code, _ = check_start_preflight(**{**base, 'unresolved_count': 2})
-    assert not ok and code == 'E_FSM_UNRESOLVED'
-    ok, code, _ = check_start_preflight(**{**base, 'fsm_state': 'EXECUTE'})
-    assert not ok and code == 'E_FSM_STATE'
-    ok, code, _ = check_start_preflight(**{**base, 'order_status': 'DONE'})
-    assert not ok and code == 'E_ORDER_STATE'
-    # safe_home: 신규(IDLE)는 강제
-    ok, code, _ = check_start_preflight(**{**base, 'safe_home_ok': False})
+    # dsr_state=None(폴링 전 초기/대기)은 무응답 플래그가 False면 차단하지 않는다 (wip 동일)
+    ok, code, _ = check_start_preflight({**base_cell, 'dsr_state': None}, base_proc, 'o1')
+    assert ok and code == ''
+    ok, code, _ = check_start_preflight(base_cell, {**base_proc, 'unresolved_count': 2}, 'o1')
+    assert not ok and code == 'E_FSM_UNRESOLVED_STEPS'
+    ok, code, _ = check_start_preflight(base_cell, {**base_proc, 'fsm_state': 'EXECUTE'}, 'o1')
+    assert not ok and code == 'E_FSM_INVALID_STATE'
+    ok, code, _ = check_start_preflight(base_cell, {**base_proc, 'fsm_state': 'WAITING_PICKUP'}, 'o1')
+    assert not ok and code == 'E_FSM_INVALID_STATE'
+    # 대상 주문 없음 / 시작 불가 상태
+    ok, code, _ = check_start_preflight(base_cell, base_proc, 'missing')
+    assert not ok and code == 'E_ORDER_NOT_STARTABLE'
+    ok, code, _ = check_start_preflight(
+        base_cell, {**base_proc, 'orders': [{'order_id': 'o1', 'status': 'DONE'}]}, 'o1')
+    assert not ok and code == 'E_ORDER_NOT_STARTABLE'
+    # safe_home: 신규(IDLE/QUEUED)는 강제
+    ok, code, _ = check_start_preflight({**base_cell, 'safe_home_ok': False}, base_proc, 'o1')
     assert not ok and code == 'E_GW_SAFE_HOME_REQ'
     # safe_home 면제: HELD + 대상 주문 PAUSED(이어하기)
     ok, code, _ = check_start_preflight(
-        **{**base, 'safe_home_ok': False, 'packml_state': 'HELD',
-           'order_status': 'PAUSED', 'fsm_state': 'PAUSED'})
+        {**base_cell, 'safe_home_ok': False, 'packml_state': 'HELD'},
+        {**base_proc, 'fsm_state': 'PAUSED', 'orders': [{'order_id': 'o1', 'status': 'PAUSED'}]}, 'o1')
     assert ok and code == ''
     # demo 모드에서는 safe_home 면제
-    ok, code, _ = check_start_preflight(**{**base, 'safe_home_ok': False, 'demo': True})
+    ok, code, _ = check_start_preflight({**base_cell, 'safe_home_ok': False, 'demo': True}, base_proc, 'o1')
     assert ok and code == ''

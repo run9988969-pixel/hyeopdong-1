@@ -503,42 +503,65 @@ def derive_cell_state(snap_d: Dict[str, Any], operation: Dict[str, Any],
 # ---------------------------------------------------------------------------
 # 공개 API: check_start_preflight (S2 — /api/process/start lease 반납 선행 검사)
 # ---------------------------------------------------------------------------
-def check_start_preflight(
-    *,
-    proc_connected: bool,
-    fsm_state: str,
-    order_status: str,
-    unresolved_count: int,
-    dsr_state: Optional[int],
-    estop_latched: bool,
-    driver_unresponsive: bool,
-    packml_state: str,
-    safe_home_ok: bool,
-    demo: bool = False,
-) -> Tuple[bool, str, str]:
-    """주문 시작 사전 조건 검사. -> (ok, error_code, reason)
+def check_start_preflight(cell_state: Dict[str, Any], process: Dict[str, Any],
+                          order_id: str) -> Tuple[bool, str, str]:
+    """주문 시작 사전 조건 검사 (단일 구현 — v3 §3.3/§S2, 계획서 §4). -> (ok, error_code, reason)
 
-    v3 §S2: lease 반납 전에 수행 — 위반 시 lease를 건드리지 않고 409 반환.
-    공통 필수: FSM 연결, 드라이버 정상, estop_latched==False, unresolved==0,
-    fsm_state in (IDLE, PAUSED), 대상 주문 QUEUED/PAUSED.
-    safe_home_ok 조건부 면제: HELD + 대상 주문 PAUSED(이어하기)일 때만 면제, 신규(IDLE)는 강제.
+    routes_process.py가 HMI_MANUAL lease를 반납하기 전에 호출한다 — 위반 시 lease를
+    건드리지 않고 409 Conflict를 반환한다. 서버는 클릭 시점에 이 검사를 권위적으로
+    재실행한다(프론트 `gates.process.can_start_new` 자문 결과를 신뢰하지 않음) → TOCTOU 방어.
+
+    Args:
+        cell_state: 로봇/게이트웨이 원시 상태 딕셔너리 (**SSE projection 객체가 아님**) —
+            `estop_latched` / `dsr_state` / `driver_unresponsive` / `packml_state` /
+            `safe_home_ok` / `demo` 를 읽는다. (routes_process.py는 `gateway.status()` + demo를 전달)
+        process: 공정 상태 딕셔너리(`fsm_bridge.process_status()`) —
+            `connected` / `fsm_state` / `unresolved_count` / `orders`({order_id,status} 리스트)를 읽는다.
+        order_id: 시작할 주문 ID.
+
+    v3 에러 코드(§3.3): E_FSM_OFFLINE / E_GW_ESTOP_LATCHED(비상정지·ABORTED 잠금) /
+        E_DRV_UNRESPONSIVE / E_FSM_UNRESOLVED_STEPS / E_FSM_INVALID_STATE /
+        E_ORDER_NOT_STARTABLE / E_GW_SAFE_HOME_REQ
     """
-    if not proc_connected:
-        return False, 'E_FSM_OFFLINE', 'FSM(아비터)에 연결되어 있지 않습니다'
-    if estop_latched:
-        return False, 'E_GW_ESTOP_LATCHED', '비상정지(E-STOP) 잠금 상태입니다 — 해제 후 시작하세요'
-    if driver_unresponsive or dsr_state is None:
-        return False, 'E_DRV_UNRESPONSIVE', '드라이버 응답이 없습니다 — 브링업·제어기 상태를 확인하세요'
-    if unresolved_count > 0:
-        return False, 'E_FSM_UNRESOLVED', f'미해결 중단 단계가 {unresolved_count}건 남아 있습니다 — brick_decision으로 먼저 해결하세요'
-    if fsm_state not in ('IDLE', 'PAUSED'):
-        return False, 'E_FSM_STATE', f'주문 시작은 IDLE/PAUSED 상태에서만 가능합니다 (현재: {fsm_state})'
-    if order_status not in ('QUEUED', 'PAUSED'):
-        return False, 'E_ORDER_STATE', f'시작할 수 없는 주문 상태입니다: {order_status}'
+    cell_state = cell_state or {}
+    process = process or {}
+    packml = str(cell_state.get('packml_state') or 'IDLE').upper()
 
-    # safe_home_ok 조건부 면제 (v3 §S2)
-    resume_paused = (packml_state == 'HELD' and order_status == 'PAUSED')
-    if not resume_paused and not safe_home_ok and not demo:
-        return False, 'E_GW_SAFE_HOME_REQ', '안전 홈 복귀가 필요합니다 (safe_home_ok) — [⌂ 안전 홈 복귀]를 실행하세요'
+    # 1) FSM 연결됨
+    if not process.get('connected', False):
+        return False, 'E_FSM_OFFLINE', 'FSM(아비터)에 연결되어 있지 않습니다 — block_fsm_node 상태를 확인하세요'
+
+    # 2) 비상정지/ABORTED 잠금 (v3 §3.3: E_GW_ESTOP_LATCHED는 비상정지·ABORTED 잠금 모두 커버)
+    if cell_state.get('estop_latched', False) or packml in ('ABORTED', 'ABORTING'):
+        return False, 'E_GW_ESTOP_LATCHED', '아비터가 비상정지(ABORTED) 잠금 상태입니다 — [수동 제어] 탭에서 비상정지 해제 후 다시 시작하세요'
+
+    # 3) 드라이버 응답 정상 — 무응답 플래그가 권위 지표 (mark_driver_unresponsive: 폴링 타임아웃/치명 알람).
+    #    dsr_state is None은 '폴링 전 초기/대기' 상태일 수 있어_hard 차단하지 않는다(wip 동일: dsr=None 허용).
+    #    실제 안전정지 상태(DsrState) 차단은 아비터(권위) + cell_state 분류(자문 UI)가 담당.
+    if cell_state.get('driver_unresponsive', False):
+        return False, 'E_DRV_UNRESPONSIVE', '드라이버(dsr_controller2) 응답이 없습니다 — 브링업 및 제어기 상태를 확인하세요'
+
+    # 4) 미해결 중단 단계 없음
+    unresolved = _safe_int(process.get('unresolved_count'))
+    if unresolved > 0:
+        return False, 'E_FSM_UNRESOLVED_STEPS', f'미해결 중단 단계가 {unresolved}건 남아 있습니다 — RETRY 또는 SKIP으로 먼저 해결하세요'
+
+    # 5) fsm_state가 IDLE/PAUSED (WAITING_PICKUP 등 실행 중 상태도 비허용)
+    fsm_state = str(process.get('fsm_state') or 'OFFLINE').upper()
+    if fsm_state not in ('IDLE', 'PAUSED'):
+        return False, 'E_FSM_INVALID_STATE', f'주문 시작은 IDLE/PAUSED 상태에서만 가능합니다 (현재: {fsm_state})'
+
+    # 6) 대상 주문이 QUEUED(신규) 또는 PAUSED(이어하기)
+    oid = str(order_id or '').strip()
+    order = next((o for o in (process.get('orders') or [])
+                  if str((o or {}).get('order_id') or '') == oid), None)
+    order_status = str((order or {}).get('status') or '').upper()
+    if order_status not in ('QUEUED', 'PAUSED'):
+        return False, 'E_ORDER_NOT_STARTABLE', f'대상 주문이 없거나 시작할 수 없는 상태입니다 (order_id={oid}, 상태: {order_status or "없음"})'
+
+    # 7) safe_home_ok 조건부 면제: HELD + 대상 주문 PAUSED(이어하기)일 때만 면제, 신규(IDLE)는 강제
+    resume_paused = (packml == 'HELD' and order_status == 'PAUSED')
+    if not resume_paused and not cell_state.get('safe_home_ok', True) and not cell_state.get('demo', False):
+        return False, 'E_GW_SAFE_HOME_REQ', '로봇이 안전 홈 자세에 있지 않습니다 — [수동 제어] 탭에서 [안전 홈 복귀] 후 다시 시작하세요'
 
     return True, '', 'OK'

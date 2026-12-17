@@ -274,5 +274,21 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
     if (document.visibilityState === 'visible') sendHeartbeat();
   });
 
-  return { refreshMe, update, headers, hasControl, getToken: () => token };
+  // v3 S2 TOCTOU lease 복구: /api/process/start 응답의 lease_restored=true 수신 시
+  // 토큰·소유자·역할·lastSeq·sessionStorage·EventSource(onTokenChange→reconnectStream)를 원자적으로 복원.
+  function setToken(data) {
+    if (!data || !data.token) return;
+    token = data.token;
+    sessionStorage.setItem('m0609_ctrl_token', token);
+    me.control_enabled = true;
+    me.has_control = true;
+    if (data.owner) { me.owner = data.owner; serverOwner = data.owner; }
+    if (data.role) { me.role = data.role; serverRole = data.role; }
+    if (typeof data.seq === 'number') lastSeq = Math.max(lastSeq, data.seq);
+    onTokenChange?.(token);
+    render();
+    onNote?.(data.message || '제어권을 복구했습니다 (공정 시작 실패 → 자동 반납 복구)', false);
+  }
+
+  return { refreshMe, update, headers, hasControl, getToken: () => token, setToken };
 }

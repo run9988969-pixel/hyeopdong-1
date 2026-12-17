@@ -19,7 +19,7 @@ const FSM_BADGE_CLASS = {
   OFFLINE: 'offline',
 };
 
-export function initProcess({ switchTab, getToken, getPin, showNote }) {
+export function initProcess({ switchTab, getToken, getPin, showNote, setToken }) {
   let latestProcess = null;
   let latestSnap = null;
   let busy = false;
@@ -278,7 +278,14 @@ export function initProcess({ switchTab, getToken, getPin, showNote }) {
       const startBtn = el('button', status === 'PAUSED' ? '▶ 이어하기' : '▶ 시작', 'proc-act-btn primary');
       startBtn.type = 'button';
       startBtn.disabled = !canStart;
-      startBtn.onclick = () => postJson('/api/process/start', { order_id: oid });
+      startBtn.onclick = async () => {
+        const res = await postJson('/api/process/start', { order_id: oid });
+        // v3 S2 TOCTOU: 시작 실패 후 서버가 lease를 복구한 경우(lease_restored=true)
+        // controlPanel.setToken으로 토큰·소유자·역할·lastSeq·sessionStorage·EventSource를 원자적 복원.
+        if (res && res.data && res.data.lease_restored) {
+          setToken?.(res.data);
+        }
+      };
 
       const pauseBtn = el('button', '⏸ 일시정지', 'proc-act-btn');
       pauseBtn.type = 'button';
