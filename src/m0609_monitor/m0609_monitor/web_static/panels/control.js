@@ -10,6 +10,7 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
   let serverOwner = null;
   let serverRole = null;
   let lastSeq = -1;
+  let recActive = false; // v3 S5: 기록 진행 여부 (app.js refreshRec → setRecActive)
 
   const lockBtn = $('ctrl-lock');
   const estopBtn = $('estop');
@@ -39,8 +40,18 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
     return Boolean(me.control_enabled && me.has_control);
   }
 
+  // v3 S5 (Step 1 경량 편의): 모달에서 획득한 PIN을 sessionStorage에 캐시해
+  // 공정 탭 #proc-pin(주문 시작·기록 X-Pin 폴백)에 자동 채운다.
+  // 탭 단위 저장·닫으면 소거. SessionManager 이중 토큰 분리는 Step 2 보류.
+  function autofillProcPin() {
+    const cached = sessionStorage.getItem('m0609_pin_cache') || '';
+    const procPin = $('proc-pin');
+    if (procPin && cached && !procPin.value.trim()) procPin.value = cached;
+  }
+
   function render() {
-    const canRec = me.is_local || hasControl();
+    // v3 S5: 기록 중에는 #rec 상시 노출 — 원격 작업자도 X-Pin으로 기록 정지·메모 가능
+    const canRec = me.is_local || hasControl() || recActive;
     recBtn.hidden = !canRec;
     if (memoIn) memoIn.hidden = !canRec;
     if (!me.control_enabled) {
@@ -152,6 +163,9 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
       }
       token = data.token;
       sessionStorage.setItem('m0609_ctrl_token', token);
+      // v3 S5: 획득에 성공한 PIN만 캐시 (실패 PIN은 캐시하지 않음) → #proc-pin 자동 채움
+      if (pin) sessionStorage.setItem('m0609_pin_cache', pin);
+      autofillProcPin();
       onTokenChange?.(token);
       me.control_enabled = true;
       me.has_control = true;
@@ -290,5 +304,14 @@ export function initControl({ onStatusChange, onTokenChange, onEstop, onNote }) 
     onNote?.(data.message || '제어권을 복구했습니다 (공정 시작 실패 → 자동 반납 복구)', false);
   }
 
-  return { refreshMe, update, headers, hasControl, getToken: () => token, setToken };
+  // v3 S5: 기록 상태 알림 (app.js refreshRec) — 기록 중 #rec 상시 노출 게이팅에 사용
+  function setRecActive(on) {
+    const next = Boolean(on);
+    if (next === recActive) return;
+    recActive = next;
+    render();
+  }
+
+  autofillProcPin(); // 초기 로드 시 캐시된 PIN이 있으면 #proc-pin 채움
+  return { refreshMe, update, headers, hasControl, getToken: () => token, setToken, setRecActive };
 }

@@ -101,6 +101,19 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
     }
   }
 
+  // v3 B7: 파지 구간 일시정지 안내 — action 모드 브리지는 일반 메시지("CancelGoal 요청 전송됨")를
+  // 반환하므로 클라이언트(SSE FSM 상태)가 "현재 블록 완료 후 일시정지 예정" 안내로 대체한다.
+  // (backend 모드는 서버가 동일 안내 메시지를 반환 — 덮어써도 무해. 클릭 시점 상태 기준 ≤1초 stale.)
+  async function requestPause() {
+    const fsmState = String(latestProcess?.fsm_state || '');
+    const gripPhase = fsmState === 'PICKING' || fsmState === 'REGRASPING' || fsmState === 'PLACING';
+    const res = await postJson('/api/process/pause', {});
+    if (res && res.ok && gripPhase) {
+      setStatus('현재 블록 완료 후 일시정지 예정 (즉시 정지는 상단 E-STOP)', false);
+    }
+    return res;
+  }
+
   function primaryInterruptedStep(proc) {
     const steps = Array.isArray(proc?.interrupted_steps) ? proc.interrupted_steps : [];
     return steps.length ? steps[0] : null;
@@ -184,7 +197,7 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
   if (btnSkip) btnSkip.onclick = () => sendInterruptedDecision('SKIP');
 
   if (pauseActiveBtn) {
-    pauseActiveBtn.onclick = () => postJson('/api/process/pause', {});
+    pauseActiveBtn.onclick = () => requestPause();
   }
   const pruneBtn = $('proc-prune-orders');
   if (pruneBtn) {
@@ -282,7 +295,7 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
       const pauseBtn = el('button', '⏸ 일시정지', 'proc-act-btn');
       pauseBtn.type = 'button';
       pauseBtn.disabled = !(connected && status === 'RUNNING');
-      pauseBtn.onclick = () => postJson('/api/process/pause', {});
+      pauseBtn.onclick = () => requestPause();
 
       const cancelBtn = el('button', '✕ 취소', 'proc-act-btn');
       cancelBtn.type = 'button';

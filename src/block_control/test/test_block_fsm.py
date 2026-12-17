@@ -417,3 +417,103 @@ def test_gateway_skills_regrasp_key_posx_and_press_z_verify():
     skills_mock.begin(gw, 'test_sk')
     res_ok = skills_mock.press_and_verify(task)
     assert res_ok.ok is True and res_ok.data['press_count'] == 2
+
+
+def test_cooperative_pause_during_grip_phase_pauses_at_block_boundary():
+    """v3 B7: 파지 구간(PICKING) 중 일시정지 요청 → 즉시 정지 대신 202(cooperative),
+    현재 블록 완료 후 일시정지 진입: 스텝 COMPLETED(리셋 아님) + 주문 PAUSED +
+    packml HELD + AUTO Lease 반납. 재개하면 다음 블록으로 매끄럽게 진행(수습 불필요)."""
+    db = StateDB(':memory:')
+    gw = RobotGateway(MockBackend())
+
+    class _PauseOnFirstPick(MockSkills):
+        def __init__(self):
+            super().__init__()
+            self.pause_sent = False
+
+        def pick(self, task):
+            if not self.pause_sent:
+                self.pause_sent = True
+                ok_p, code, payload = fsm.pause_order()
+                assert ok_p and code == 202 and payload['cooperative'] is True
+            return super().pick(task)
+
+    sk = _PauseOnFirstPick()
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+    oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
+    fsm.start_order(oid, blocking=True)
+
+    # 블록 경계에서 일시정지: 1번 블록은 완주(COMPLETED), 2번 블록은 미착수(PENDING)
+    assert fsm.state == IDLE
+    assert db.get_order(oid)['status'] == 'PAUSED'
+    assert gw.packml_state == 'HELD'
+    assert gw.auto_owner is None  # 일시정지 시 AUTO Lease 반납
+    steps = db.get_order(oid)['steps']
+    assert steps[0]['status'] == 'COMPLETED'
+    assert steps[1]['status'] == 'PENDING'
+
+    # 재개 → 2번 블록 완주 → WAITING_PICKUP (복구 작업 없이 다음 블록으로 매끄럽게 진행)
+    ok_r, code_r, _ = fsm.start_order(oid, blocking=True)
+    assert ok_r and code_r == 200
+    assert fsm.state == WAITING_PICKUP
+    db.close()
+
+
+def test_pause_during_verifying_phase_is_immediate():
+    """v3 B7: VERIFYING(파지·배치 목록 외) 중 일시정지 요청 → 즉시 일시정지(200, 기존 동작).
+    협조 일시정지와 달리 현재 스텝은 PENDING으로 리셋된다."""
+    db = StateDB(':memory:')
+    gw = RobotGateway(MockBackend())
+
+    class _PauseOnVerify(MockSkills):
+        def press_and_verify(self, task):
+            ok_p, code, payload = fsm.pause_order()
+            assert ok_p and code == 200 and payload.get('cooperative') is not True
+            return super().press_and_verify(task)
+
+    sk = _PauseOnVerify()
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+    oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
+    fsm.start_order(oid, blocking=True)
+
+    assert fsm.state == IDLE
+    assert db.get_order(oid)['status'] == 'PAUSED'
+    assert gw.packml_state == 'HELD'
+    steps = db.get_order(oid)['steps']
+    assert steps[0]['status'] == 'PENDING'  # 즉시 일시정지: 현재 스텝 리셋(기존 동작 유지)
+    db.close()
+
+
+def test_cooperative_pause_flag_cleared_on_resume_after_verify_fail():
+    """v3 B7 stale 플래그 방어: PLACING 중 협조 일시정지 요청 → 1번 블록 VERIFY_FAIL
+    (PAUSED_VERIFY 진입, 플래그 잔존) → VERIFY_RETRY 재개가 플래그를 정리 →
+    1번 블록 완료 경계에서 재일시정지되지 않고 완주(WAITING_PICKUP)."""
+    db = StateDB(':memory:')
+    gw = RobotGateway(MockBackend())
+
+    class _PauseOnPlaceThenFail(MockSkills):
+        def __init__(self):
+            super().__init__(fail={'press_and_verify': {1: VERIFY_FAIL}})
+            self.pause_sent = False
+
+        def place(self, task):
+            if not self.pause_sent:
+                self.pause_sent = True
+                ok_p, code, payload = fsm.pause_order()  # PLACING → 협조 202
+                assert ok_p and code == 202 and payload['cooperative'] is True
+            return super().place(task)
+
+    sk = _PauseOnPlaceThenFail()
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw, skills_factory=lambda _s, _p: sk)
+    oid = fsm.submit_order({'blocks': []})[2]['order']['order_id']
+    fsm.start_order(oid, blocking=True)
+
+    # 1번 블록 verify 실패 → PAUSED_VERIFY; 협조 플래그는 stale 잔존
+    assert fsm.state == PAUSED_VERIFY
+    assert fsm._pause_requested.is_set()
+
+    # VERIFY_RETRY 재개 → 플래그 정리 → 1번 블록(verify만) 완료 경계에서 일시정지되지 않고 완주
+    ok_d, code_d, _ = fsm.brick_decision(oid, 1, 'VERIFY_RETRY', blocking=True)
+    assert ok_d and code_d == 200
+    assert fsm.state == WAITING_PICKUP
+    db.close()

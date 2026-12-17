@@ -386,6 +386,7 @@ function refreshAudit(s) {
 
 function refreshRec(r) {
   recOn = r.on;
+  controlPanel.setRecActive?.(r.on); // v3 S5: 기록 중 #rec 상시 노출 (원격 작업자 X-Pin 정지/메모)
   const p = n => String(n).padStart(2, '0');
   text('rec', r.on ? `■ 기록 정지 ${p(Math.floor(r.sec / 60))}:${p(r.sec % 60)}` : '● 기록 시작');
   $('rec').classList.toggle('on', r.on);
@@ -610,9 +611,23 @@ function watchdog() {
   scene?.update(null);
 }
 
-const postRec = (what, body) => fetch(`/api/record/${what}`, {
-  method: 'POST', headers: controlPanel.headers({'Content-Type': 'application/json'}), body: JSON.stringify(body || {}),
-}).catch(() => {});
+const postRec = async (what, body) => {
+  const extra = {'Content-Type': 'application/json'};
+  // v3 S5: AUTO 중 원격 작업자도 기록 정지·메모 가능 — 토큰 없을 때 공정 탭 PIN을 X-Pin으로 첨부
+  const procPin = $('proc-pin')?.value?.trim() || '';
+  if (!controlPanel.getToken() && procPin) extra['X-Pin'] = procPin;
+  try {
+    const r = await fetch(`/api/record/${what}`, {
+      method: 'POST', headers: controlPanel.headers(extra), body: JSON.stringify(body || {}),
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      showNote(d.error || `기록 제어 실패 (${r.status}) — 공정 탭 PIN 입력 후 시도하세요`, true);
+    }
+  } catch (e) {
+    showNote(`기록 통신 오류: ${e}`, true);
+  }
+};
 $('rec').onclick = () => recOn ? postRec('stop') : postRec('start', {memo: $('memo').value});
 $('memo').onkeydown = e => { if (e.key === 'Enter' && recOn && $('memo').value.trim()) postRec('memo', {memo: $('memo').value}); };
 

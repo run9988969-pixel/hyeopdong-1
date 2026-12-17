@@ -470,8 +470,9 @@ def test_scenario2_paused_refill_and_verify_decision_then_resume(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Scenario 3: RunOrder CancelGoal mid-execution -> safely pauses (CANCELED,
-#             order PAUSED, AUTO lease released) -> RunOrder resumes remaining
+# Scenario 3: RunOrder CancelGoal mid-execution -> v3 B7 협조 일시정지:
+#             파지 중 cancel → 현재 블록 완료 후 블록 경계에서 일시정지 (CANCELED,
+#             order PAUSED, AUTO lease released) → RunOrder 재개로 주문 완주
 # ---------------------------------------------------------------------------
 
 def test_scenario3_cancel_goal_mid_execution_and_resume(tmp_path):
@@ -500,17 +501,25 @@ def test_scenario3_cancel_goal_mid_execution_and_resume(tmp_path):
 
         assert step2_entered.wait(timeout=5.0), 'step 2 did not start in time'
         harness.cancel_goal(gh1)
+        # v3 B7: 협조 일시정지 요청 등록(RunOrder 루프 분기의 pause_order 실행)을 기다린다 —
+        # pick이 아직 블록 중(state=PICKING)일 때 cancel이 도달함을 보장해 단계 전진 경합 제거.
+        fsm_node = harness.fsm_node
+        deadline = time.monotonic() + 5.0
+        while not fsm_node.fsm._pause_requested.is_set() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert fsm_node.fsm._pause_requested.is_set(), '협조 일시정지 요청이 등록되지 않음'
         allow_step2_finish.set()
 
         st1, res1 = harness.wait_result(gh1, timeout_sec=10.0)
         assert st1 == GoalStatus.STATUS_CANCELED
         assert res1.ok is False
         assert res1.final_fsm_state == IDLE
-        assert res1.completed_blocks == 1
+        # v3 B7: 협조 일시정지 — 2번 블록이 리셋이 아니라 완료된 채로 경계 정지
+        assert res1.completed_blocks == 2
         assert harness.fsm_node.state_db.get_order(oid)['status'] == 'PAUSED'
         assert harness.arbiter.gateway.auto_owner is None
 
-        # Resume remaining steps with a new RunOrder SendGoal
+        # Resume with a new RunOrder SendGoal: 남은 스텝 없음 → DONE → FINISH → WAITING_PICKUP
         gh2 = harness.send_run_order(order_id=oid)
         assert gh2.accepted is True
         st2, res2 = harness.wait_result(gh2, timeout_sec=10.0)

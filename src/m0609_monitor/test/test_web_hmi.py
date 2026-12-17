@@ -450,3 +450,67 @@ def test_http_gateway_client_auto_session_and_estop_abort(tmp_path, robot):
         server.shutdown()
         server.server_close()
         src.stop()
+
+
+def test_record_xpin_remote_worker(tmp_path):
+    """v3 S5: /api/record/*는 기존 로컬/토큰 외에 X-Pin 헤더(작업자/관리자 PIN)를 허용 —
+    AUTO 중 원격 작업자도 기록 정지·메모 가능. 게이트 비활성 시 PIN은 항상 거부."""
+    from m0609_monitor.web.routes_station import handle_station_and_session_post
+
+    gate = ControlGate(enabled=True, pin='4321', admin_pin='94321', allow_local_auto=False)
+
+    class _FakeHub:
+        def __init__(self, g):
+            self.gate = g
+            self.calls = []
+
+        def record(self, on, memo=''):
+            self.calls.append(('record', on, memo))
+
+        def memo(self, memo):
+            self.calls.append(('memo', memo))
+
+    class _FakeHandler:
+        def __init__(self, hub, headers=None):
+            self.hub = hub
+            self.headers = headers or {}
+            self.replies = []
+
+        def _reply_json(self, code, payload):
+            self.replies.append((code, payload))
+
+        def _memo(self):
+            return 'test-memo'
+
+    hub = _FakeHub(gate)
+
+    def _post(path, headers=None, token=None, is_local=False):
+        h = _FakeHandler(hub, headers)
+        assert handle_station_and_session_post(h, path, token, is_local) is True
+        return h.replies[-1][0] if h.replies else None
+
+    # 원격 + 토큰 없음 + PIN 없음 → 403 (기존 계약 유지)
+    assert _post('/api/record/start') == 403
+    # 원격 + 잘못된 PIN → 403
+    assert _post('/api/record/stop', headers={'X-Pin': '0000'}) == 403
+    # 원격 + 유효한 작업자 PIN → 200 + record 호출
+    assert _post('/api/record/stop', headers={'X-Pin': '4321'}) == 200
+    assert ('record', False, 'test-memo') in hub.calls
+    # 원격 + 유효한 관리자 PIN → 200 (메모 추가)
+    hub.calls.clear()
+    assert _post('/api/record/memo', headers={'X-Pin': '94321'}) == 200
+    assert ('memo', 'test-memo') in hub.calls
+    # 로컬(토큰/PIN 없음) → 200 (기존 동작 유지)
+    hub.calls.clear()
+    assert _post('/api/record/start', is_local=True) == 200
+    assert ('record', True, 'test-memo') in hub.calls
+    # 원격 + 토큰 보유자 → 200 (기존 동작 유지)
+    hub.calls.clear()
+    _code, ok, tok, _msg, _seq = gate.acquire(pin='4321', operator='jsb', role='operator', is_local=False)
+    assert ok and tok
+    assert _post('/api/record/start', token=tok) == 200
+    # 게이트 비활성 + X-Pin → 403 (PIN은 게이트 꺼짐에서 절대 허용되지 않음)
+    hub_off = _FakeHub(ControlGate(enabled=False))
+    h_off = _FakeHandler(hub_off, {'X-Pin': '4321'})
+    handle_station_and_session_post(h_off, '/api/record/start', None, False)
+    assert h_off.replies[-1][0] == 403

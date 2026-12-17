@@ -7,8 +7,18 @@ def handle_station_and_session_post(handler, path, token, is_local):
 
     if path in ('/api/record/start', '/api/record/stop', '/api/record/memo'):
         has_ctrl, _ = hub.gate.verify(token)
-        if not (is_local or has_ctrl):
-            handler._reply_json(403, {'error': '로컬 PC 또는 제어권 보유자만 기록을 제어할 수 있습니다'})
+        # v3 S5: 기존 로컬/토큰 외에 X-Pin 헤더(작업자/관리자 PIN) 허용 —
+        # AUTO 중 원격 작업자도 기록 정지·메모 가능 (게이트 비활성 시 PIN은 항상 거부).
+        has_pin = False
+        pin_hdr = handler.headers.get('X-Pin')
+        if not (is_local or has_ctrl) and pin_hdr:
+            pin_str = str(pin_hdr).strip()
+            if pin_str:
+                ok_op, _ = hub.gate._check_pin(pin_str, 'operator', 'HMI_MANUAL', False)
+                ok_adm, _ = hub.gate._check_pin(pin_str, 'admin', 'HMI_MANUAL', False)
+                has_pin = bool(ok_op or ok_adm)
+        if not (is_local or has_ctrl or has_pin):
+            handler._reply_json(403, {'error': '로컬 PC · 제어권 보유자 또는 유효한 PIN으로만 기록을 제어할 수 있습니다'})
             return True
         memo = handler._memo()
         if memo is None:

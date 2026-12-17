@@ -113,6 +113,9 @@ class BlockFSM:
         self._cache_lock = threading.Lock()
         self._stop_watcher = threading.Event()
         self._stop_worker = threading.Event()
+        # v3 B7: 협조적 일시정지 요청 플래그 — 파지/배치 구간 중 설정되면
+        # 워커가 현재 블록 완료(스텝 COMPLETED) 후 블록 경계에서 일시정지 진입.
+        self._pause_requested = threading.Event()
         self._watcher_thread: Optional[threading.Thread] = None
         self._worker_thread: Optional[threading.Thread] = None
 
@@ -405,6 +408,8 @@ class BlockFSM:
             self.state_db.set_order_status(oid, 'RUNNING')
             self._set_state(PLANNING)
             self._stop_worker.clear()
+            # v3 B7: stale 협조 일시정지 플래그 정리 (이전 실행에서 잔존 가능)
+            self._pause_requested.clear()
 
         if blocking:
             self._run_order(oid)
@@ -414,10 +419,24 @@ class BlockFSM:
 
         return True, 200, {'ok': True, 'order_id': oid, 'fsm_state': self.state}
 
-    def pause_order(self) -> Tuple[bool, int, Dict[str, Any]]:
+    def pause_order(self, *, cooperative: bool = True) -> Tuple[bool, int, Dict[str, Any]]:
         with self._lock:
             if self.state not in ACTIVE_STATES:
                 return False, 409, {'ok': False, 'error': f'실행 중인 공정이 없습니다 (현재: {self.state})'}
+            # v3 B7 (협조적 블록 경계 정지): 파지·배치 구간(PICKING/REGRASPING/PLACING) 중에는
+            # 즉시 정지하지 않고 pause_requested를 설정해 현재 블록 완료(빈 그리퍼 + 안전 배치)
+            # 후 일시정지 진입시킨다. 즉시 정지가 필요하면 상단 1클릭 E-STOP(별도 메커니즘) 사용.
+            # VERIFYING/PLANNING은 즉시 일시정지(기존 동작 유지).
+            # 불변식: _stop_worker가 이미 설정됨(abort/cancel/shutdown)으면 협조를 무시하고
+            # 즉시 정지 — 안전 우선. cooperative=False는 lifecycle halt 등 명시적 즉시 정지용.
+            if cooperative and not self._stop_worker.is_set() and self.state in (PICKING, REGRASPING, PLACING):
+                self._pause_requested.set()
+                return True, 202, {
+                    'ok': True,
+                    'cooperative': True,
+                    'fsm_state': self.state,
+                    'message': '현재 블록 완료 후 일시정지 예정 (즉시 정지는 상단 E-STOP)',
+                }
             oid = self.active_order_id
             step = self.active_step
             self._stop_worker.set()
@@ -440,6 +459,22 @@ class BlockFSM:
             self.active_step = None
         self._set_state(IDLE, alert='작업자 일시정지')
         return True, 200, {'ok': True, 'fsm_state': self.state}
+
+    def _cooperative_pause(self, order_id: str) -> None:
+        """v3 B7: 협조 정지(현재 블록 완료) 후 일시정지 진입 — packml HELD + 주문 PAUSED + FSM IDLE.
+
+        워커 스레드가 블록 경계(스텝 COMPLETED + placed_blocks 반영)에서 호출한다.
+        현재 스텝은 리셋되지 않고 COMPLETED 유지 — 재개는 기존 작업자 일시정지와 동일한
+        경로(start_order → PAUSED 주문 → 아비터 RESUME)이며 수습 작업 없이 다음 블록으로 진행.
+        """
+        if self.gateway is not None:
+            self.gateway.transition(command='HOLD', reason='operator_pause', owner=self.owner)
+            self._release_lease_safely()
+        self.state_db.set_order_status(order_id, 'PAUSED', last_error='operator_pause')
+        with self._lock:
+            self.active_order_id = None
+            self.active_step = None
+        self._set_state(IDLE, alert='작업자 일시정지 (현재 블록 완료 후)')
 
     def resume_order(self, order_id: Optional[str] = None, *, blocking: bool = False) -> Tuple[bool, int, Dict[str, Any]]:
         with self._lock:
@@ -471,6 +506,8 @@ class BlockFSM:
             self.state_db.set_order_status(oid, 'RUNNING')
             self._set_state(PLANNING)
             self._stop_worker.clear()
+            # v3 B7: stale 협조 일시정지 플래그 정리 (예: 파지 중 요청 후 블록 실패→PAUSED_VERIFY→재개)
+            self._pause_requested.clear()
 
         if blocking:
             self._run_order(oid)
@@ -490,6 +527,8 @@ class BlockFSM:
             is_active = (oid == self.active_order_id)
             if is_active:
                 self._stop_worker.set()
+                # v3 B7: 취소된 주문의 협조 일시정지 요청 무효화
+                self._pause_requested.clear()
 
         if is_active and self._worker_thread is not None and self._worker_thread.is_alive():
             self._worker_thread.join(timeout=2.0)
@@ -738,6 +777,11 @@ class BlockFSM:
                     with self._lock:
                         self.placed_blocks.append(task)
                     self._notify_progress()
+                    # v3 B7: 파지 구간 일시정지 요청 → 블록 경계(현재 블록 완료·빈 그리퍼)에서 일시정지
+                    if self._pause_requested.is_set():
+                        self._pause_requested.clear()
+                        self._cooperative_pause(order_id)
+                        return
         finally:
             try:
                 skills.end()

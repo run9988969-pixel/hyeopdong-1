@@ -233,7 +233,8 @@ class BlockFsmLifecycleNode(LifecycleNode):
                 except Exception:
                     pass
             try:
-                self.fsm.pause_order()
+                # lifecycle halt(shutdown)는 즉시 정지 — 협조 대기 없음
+                self.fsm.pause_order(cooperative=False)
             except Exception:
                 pass
         elif self.adapter is not None and self.adapter.lease_token:
@@ -623,8 +624,9 @@ class BlockFsmLifecycleNode(LifecycleNode):
         return GoalResponse.ACCEPT
 
     def _on_run_order_cancel(self, goal_handle: Any) -> CancelResponse:
-        if self.fsm is not None:
-            self.fsm._stop_worker.set()
+        # v3 B7: 여기서 _stop_worker를 설정하지 않는다 — 정지 판정(협조/즉시)은 RunOrder 루프
+        # 분기의 pause_order()가 일임한다. 콜백은 executor 스레드에서 수락 handshake만 담당
+        # (블록 완료 대기는 루프 폴링에서 — executor 기아 방지).
         self._cancel_ev.set()
         return CancelResponse.ACCEPT
 
@@ -699,23 +701,39 @@ class BlockFsmLifecycleNode(LifecycleNode):
 
             _maybe_publish_fb()
 
+            cancel_pending = False
+
+            def _finalize_canceled(message: str) -> None:
+                goal_handle.canceled()
+                self.publish_status()
+                order = self.state_db.get_order(oid) if oid else None
+                res.ok = False
+                res.final_fsm_state = str(self.fsm.state)
+                res.completed_blocks = int(order['completed_count']) if order else 0
+                res.total_blocks = int(order['total_steps']) if order else 0
+                res.message = message
+
             while True:
                 worker = self.fsm._worker_thread
                 alive = worker is not None and worker.is_alive()
 
-                if goal_handle.is_cancel_requested:
-                    if self.adapter is not None:
-                        self.adapter.cancel_active_motion(timeout_sec=1.0)
-                    self.fsm.pause_order()
-                    goal_handle.canceled()
-                    self.publish_status()
-                    order = self.state_db.get_order(oid) if oid else None
-                    res.ok = False
-                    res.final_fsm_state = str(self.fsm.state)
-                    res.completed_blocks = int(order['completed_count']) if order else 0
-                    res.total_blocks = int(order['total_steps']) if order else 0
-                    res.message = 'Order canceled by client'
-                    return res
+                if goal_handle.is_cancel_requested and not cancel_pending:
+                    cancel_pending = True
+                    # v3 B7: pause_order가 협조/즉시를 판정 — 협조면 모션을 취소하지 않고
+                    # 폴링 루프에서 블록 경계 일시정지 완료 대기 후 finalize (goal은 그까지 CANCELING).
+                    _ok_p, _code_p, payload_p = self.fsm.pause_order()
+                    if not payload_p.get('cooperative'):
+                        if self.adapter is not None:
+                            self.adapter.cancel_active_motion(timeout_sec=1.0)
+                        _finalize_canceled('Order canceled by client')
+                        return res
+                    # 협조: 폴링으로 fall-through — 블록 경계 대기 (아래 cancel_pending 분기)
+
+                if cancel_pending:
+                    # v3 B7: 협조 일시정지 완료(워커 종료 또는 IDLE 도달) → finalize
+                    if (not alive) or str(self.fsm.state) == IDLE:
+                        _finalize_canceled('Order canceled by client (paused at block boundary)')
+                        return res
 
                 _maybe_publish_fb()
                 if not alive:
