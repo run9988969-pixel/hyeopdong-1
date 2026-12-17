@@ -1,5 +1,5 @@
 // 수동 제어·안전 복구 서브모듈: 상황별 복구 스텝퍼, E-STOP/리셋/SS1, 모드/속도, 후퇴/홈, 그리퍼.
-import { deriveStatusModel } from '/panels/status_model.js';
+import { getCellState } from '/panels/status_model.js';
 import { confirmDialog } from '/panels/confirm.js';
 
 const $ = id => document.getElementById(id);
@@ -21,6 +21,7 @@ export function initSafety(control, { onNote, onRender }) {
   let packmlState = 'IDLE';
   let safeHomeOk = true;
   let lastStepsKey = '';
+  let latestSnap = null;   // 최근 SSE 스냅샷 — getCellState(latestSnap)로 cell_state 소비 (renderButtons는 이벤트에서도 호출됨)
 
   const armChk = $('manual-arm');
   const armHint = $('manual-arm-hint');
@@ -40,7 +41,7 @@ export function initSafety(control, { onNote, onRender }) {
   if (recHazardChk) {
     recHazardChk.addEventListener('change', () => {
       hazardAck = Boolean(recHazardChk.checked);
-      render();
+      renderButtons();
     });
   }
   const recGripOpenBtn = $('manual-rec-grip-open');
@@ -51,6 +52,8 @@ export function initSafety(control, { onNote, onRender }) {
   const homeBtn = $('manual-home');
   const homeVelSel = $('manual-home-vel');
   const exitRecBtn = $('manual-exit-recovery');
+  const enterManualBtn = $('manual-enter-manual');
+  const stopAutoBtn = $('manual-stop-auto');
   const openBtn = $('manual-grip-open');
   const closeBtn = $('manual-grip-close');
   const modeNow = $('manual-mode-now');
@@ -112,15 +115,18 @@ export function initSafety(control, { onNote, onRender }) {
     return '';
   }
 
-  function renderRecoveryCard(model) {
+  // v3 S4: cell_state(status/recovery) 소비 — 구 deriveStatusModel 평면 출력 대체.
+  // recovery 버튼: grip_open/clear_estop/reset/exit_recovery + 신규 HELD 탈출 enter_manual/stop_auto.
+  function renderRecoveryCard(cs) {
+    const csStatus = cs.status;
     if (heroBox) {
-      heroBox.className = `hero-status ${model.level}`;
-      if (heroIcon) heroIcon.textContent = model.icon;
-      if (heroTitle) heroTitle.textContent = model.title;
-      if (heroSub) heroSub.textContent = model.subtitle;
+      heroBox.className = `hero-status ${csStatus.level}`;
+      if (heroIcon) heroIcon.textContent = csStatus.icon;
+      if (heroTitle) heroTitle.textContent = csStatus.title;
+      if (heroSub) heroSub.textContent = csStatus.subtitle;
     }
     if (!recCard) return;
-    const rec = model.recovery;
+    const rec = cs.recovery;
     if (!rec) {
       recCard.hidden = true;
       hazardAck = false;
@@ -130,19 +136,23 @@ export function initSafety(control, { onNote, onRender }) {
       clearEstopBtn.hidden = true;
       resetBtn.hidden = true;
       if (exitRecBtn) exitRecBtn.hidden = true;
+      if (enterManualBtn) enterManualBtn.hidden = true;
+      if (stopAutoBtn) stopAutoBtn.hidden = true;
       return;
     }
-    const needHazardAck = rec.kind === 'alarm_unresponsive';
+    const needHazardAck = Boolean(rec.need_hazard_ack);
     if (!needHazardAck) {
       hazardAck = false;
       if (recHazardChk) recHazardChk.checked = false;
     }
     if (recHazardWrap) recHazardWrap.hidden = !needHazardAck;
     recCard.hidden = false;
-    recCard.className = `recovery-card${model.level === 'stop' ? ' stop' : ''}`;
+    recCard.className = `recovery-card${csStatus.level === 'stop' ? ' stop' : ''}`;
     if (recHeading) recHeading.textContent = rec.heading;
+    const recButtons = rec.buttons || [];
     if (recCtrlHint) {
-      recCtrlHint.textContent = rec.needControlNote ? '먼저 상단 [제어권 획득] 필요' : '';
+      // 구 needControlNote 대체: 제어권 없이 쓸 수 버튼이 있을 때만 안내 (v3 — writable는 브라우저 로컬)
+      recCtrlHint.textContent = (!writable && recButtons.length > 0) ? '먼저 상단 [제어권 획득] 필요' : '';
     }
     const displaySteps = needHazardAck && hazardAck
       ? rec.steps.map((st, idx) => (idx === 0 ? { ...st, state: 'done' } : idx === 1 ? { ...st, state: 'now' } : st))
@@ -163,11 +173,13 @@ export function initSafety(control, { onNote, onRender }) {
       }));
     }
 
-    const showSet = new Set(rec.buttons || []);
+    const showSet = new Set(recButtons);
     const showGripOpen = showSet.has('grip_open');
     const showClear = showSet.has('clear_estop');
     const showReset = showSet.has('reset');
     const showExit = showSet.has('exit_recovery');
+    const showEnterManual = showSet.has('enter_manual');
+    const showStopAuto = showSet.has('stop_auto');
 
     if (recGripOpenBtn) {
       recGripOpenBtn.hidden = !showGripOpen;
@@ -178,15 +190,17 @@ export function initSafety(control, { onNote, onRender }) {
     clearEstopBtn.hidden = !showClear;
     resetBtn.hidden = !showReset;
     if (exitRecBtn) exitRecBtn.hidden = !showExit;
+    if (enterManualBtn) enterManualBtn.hidden = !showEnterManual;
+    if (stopAutoBtn) stopAutoBtn.hidden = !showStopAuto;
 
     const isHwEstop = lastState === 6;
     clearEstopBtn.disabled = !(writable && showClear && estopLatched && !busy);
-    clearEstopBtn.classList.toggle('danger-pulse', rec.primaryBtn === 'clear_estop' && !clearEstopBtn.disabled);
+    clearEstopBtn.classList.toggle('danger-pulse', rec.primary_btn === 'clear_estop' && !clearEstopBtn.disabled);
     clearEstopBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
       : busy ? '명령 완료 대기 중' : '클릭해 E-STOP 서버 잠금을 해제합니다';
 
     resetBtn.disabled = !(writable && showReset && !busy && !isHwEstop && (!needHazardAck || hazardAck));
-    resetBtn.classList.toggle('danger-pulse', rec.primaryBtn === 'reset' && !resetBtn.disabled);
+    resetBtn.classList.toggle('danger-pulse', rec.primary_btn === 'reset' && !resetBtn.disabled);
     resetBtn.title = isHwEstop ? '물리 E-STOP 버튼(제어박스·TP)을 먼저 돌려 해제하세요'
       : (needHazardAck && !hazardAck) ? '먼저 위 [1단계 완료 확인] 체크박스를 선택하세요'
       : !writable ? '상단 [제어권 획득] 후 사용 가능'
@@ -194,9 +208,22 @@ export function initSafety(control, { onNote, onRender }) {
 
     if (exitRecBtn) {
       exitRecBtn.disabled = !(writable && showExit && !busy);
-      exitRecBtn.classList.toggle('primary', rec.primaryBtn === 'exit_recovery' && !exitRecBtn.disabled);
+      exitRecBtn.classList.toggle('primary', rec.primary_btn === 'exit_recovery' && !exitRecBtn.disabled);
       exitRecBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
         : busy ? '명령 완료 대기 중' : '복구를 마치고 정상 대기(IDLE) 상태로 전환합니다';
+    }
+    // HELD 탈출 버튼 (v3 B6-4): 수동 복구 전환(ENTER_MANUAL) / 자동 공정 종료(STOP_AUTO)
+    if (enterManualBtn) {
+      enterManualBtn.disabled = !(writable && showEnterManual && !busy);
+      enterManualBtn.classList.toggle('primary', rec.primary_btn === 'enter_manual' && !enterManualBtn.disabled);
+      enterManualBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
+        : busy ? '명령 완료 대기 중' : '일시정지(HELD) 공정을 수동 복구(MANUAL_RECOVERY)로 전환합니다';
+    }
+    if (stopAutoBtn) {
+      stopAutoBtn.disabled = !(writable && showStopAuto && !busy);
+      stopAutoBtn.classList.toggle('primary', rec.primary_btn === 'stop_auto' && !stopAutoBtn.disabled);
+      stopAutoBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
+        : busy ? '명령 완료 대기 중' : '일시정지(HELD) 자동 공정을 종료(IDLE)합니다';
     }
   }
 
@@ -215,43 +242,34 @@ export function initSafety(control, { onNote, onRender }) {
 
   function renderButtons() {
     renderBadges();
-    const model = deriveStatusModel({
-      connected,
-      demo,
-      dsrState: lastState,
-      robotMode,
-      estopLatched,
-      estopReason,
-      driverUnresponsive,
-      opMode,
-      packmlState,
-      safeHomeOk,
-      writable,
-      moving,
-    });
-    renderRecoveryCard(model);
-    if (!model.recovery) setRecoveryFeedback('');
+    // v3 S4: 단일 해석기 출력 소비 — cell_state.status/recovery + gates.manual_motion(서버 권위 인터락).
+    const cs = getCellState(latestSnap);
+    const mm = cs.gates.manual_motion;
+    renderRecoveryCard(cs);
+    if (!cs.recovery) setRecoveryFeedback('');
 
-    const isSafeStopped = lastState === 3 || lastState === 5 || lastState === 6 || lastState === 9 || lastState === 10;
-    const blocked = estopLatched || opMode === 'auto' || isSafeStopped || packmlState === 'CLEARING';
-    armChk.disabled = !writable || blocked;
-    if (!writable || blocked) armed = false;
+    // 로컬 UI 상태(gates가 모름): 제어권·arm 체크·명령 진행·모드·이동. 시스템 차단 판정은 mm이 권위.
+    const armAllowed = writable && mm.allow_arm;
+    armChk.disabled = !armAllowed;
+    if (!armAllowed) armed = false;
     armChk.checked = armed;
 
-    const active = writable && armed && !busy && !blocked;
+    const active = writable && armed && !busy && mm.allowed && opMode !== 'auto';
 
     servoOffBtn.disabled = !writable;
     servoOffBtn.title = !writable ? '상단 [제어권 획득] 후 사용 가능'
       : '2단계 하드 차단(SS1): 급정지 후 서보 전원 차단';
 
     const motionOk = active && robotMode !== 0;
-    const mReason = isSafeStopped
-      ? '제어기 안전정지 중 → 위 복구 가이드의 [안전정지·서보 리셋] 필요'
+    const isSafeStopped = lastState === 3 || lastState === 5 || lastState === 6 || lastState === 9 || lastState === 10;
+    // 시스템 차단 사유는 mm.reason(서버)이 권위, 그 외(제어권/arm/busy/모드)는 로컬 사유
+    const mReason = !mm.allowed
+      ? (mm.reason || '수동 이동이 차단된 상태입니다')
       : motionBlockReason();
     const inDsrRecovery = lastState === 8;
     retractBtn.disabled = !motionOk;
-    homeBtn.disabled = !motionOk || inDsrRecovery;
-    if (homeVelSel) homeVelSel.disabled = !motionOk || inDsrRecovery;
+    homeBtn.disabled = !motionOk || !mm.allow_home;
+    if (homeVelSel) homeVelSel.disabled = !motionOk || !mm.allow_home;
     retractBtn.title = motionOk ? 'Base +Z 50mm 수직 후퇴' : `비활성: ${mReason}`;
     homeBtn.title = inDsrRecovery
       ? 'RECOVERY(8) 상태에서는 조그·수직 후퇴로 한계 영역 탈출 후 [✓ 복구 종료]를 먼저 실행하세요'
@@ -263,7 +281,7 @@ export function initSafety(control, { onNote, onRender }) {
       : opMode === 'auto' ? '자동 공정 실행 중'
       : !armed ? '[수동 제어 활성화] 체크 필요'
       : busy ? '명령 완료 대기 중' : '';
-    const canGripOpen = writable && !busy && opMode !== 'auto' && (armed || isSafeStopped || estopLatched);
+    const canGripOpen = writable && !busy && opMode !== 'auto' && (armed || mm.allow_grip_open_override);
     openBtn.disabled = !canGripOpen;
     closeBtn.disabled = !active;
     openBtn.title = canGripOpen
@@ -271,8 +289,8 @@ export function initSafety(control, { onNote, onRender }) {
       : `비활성: ${gripReason}`;
     closeBtn.title = active ? '그리퍼 닫기 (단축키 G)' : `비활성: ${gripReason}`;
 
-    modeManualBtn.disabled = !(active && robotMode !== 0 && !moving);
-    modeAutoBtn.disabled = !(active && robotMode !== 1);
+    modeManualBtn.disabled = !(active && robotMode !== 0 && !moving && mm.allow_direct_teach);
+    modeAutoBtn.disabled = !(active && robotMode !== 1 && mm.allow_pc_mode);
     modeManualBtn.classList.toggle('danger-pulse', robotMode === 0);
     modeNow.textContent = robotMode === 0 ? '직접교시 (손 조작)' : robotMode === 1 ? 'PC 원격제어' : '확인 중';
 
@@ -455,6 +473,43 @@ export function initSafety(control, { onNote, onRender }) {
     };
   }
 
+  // HELD 탈출 버튼 (v3 B6-4): 수동 복구 전환(ENTER_MANUAL) / 자동 공정 종료(STOP_AUTO)
+  async function sendTransition(command, loadingMsg, okMsg, failMsg) {
+    if (!writable || busy) return;
+    busy = true;
+    setRecoveryFeedback(`⏳ ${loadingMsg}`, 'info');
+    renderButtons();
+    try {
+      const r = await fetch('/api/transition', {
+        method: 'POST',
+        headers: control.headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ command }),
+      });
+      const res = await r.json();
+      const ok = Boolean(r.ok && res.ok);
+      const msg = res.message || res.error || (ok ? okMsg : failMsg);
+      setStatus(msg, !ok);
+      setRecoveryFeedback((ok ? '✓ ' : '✕ ') + msg, ok ? 'ok' : 'err');
+      onNote?.(msg, !ok);
+    } catch (e) {
+      const msg = `전이 요청 오류: ${e}`;
+      setStatus(msg, true);
+      setRecoveryFeedback('✕ ' + msg, 'err');
+    } finally {
+      busy = false;
+      renderButtons();
+    }
+  }
+
+  if (enterManualBtn) {
+    enterManualBtn.onclick = () => sendTransition(
+      'ENTER_MANUAL', '수동 복구 전환 요청 중...', '수동 복구 전환 (MANUAL_RECOVERY)', '수동 복구 전환 실패');
+  }
+  if (stopAutoBtn) {
+    stopAutoBtn.onclick = () => sendTransition(
+      'STOP_AUTO', '자동 공정 종료 요청 중...', '자동 공정 종료 (IDLE)', '자동 공정 종료 실패');
+  }
+
   retractBtn.onclick = () => {
     const vel = Number($('manual-vel')?.value) || 30.0;
     callManual('retract_z', { dz: 50.0, vel });
@@ -532,6 +587,7 @@ export function initSafety(control, { onNote, onRender }) {
 
   function update(s) {
     if (!s) return;
+    latestSnap = s;   // getCellState(latestSnap) 소비용 — 이벤트 기반 renderButtons()도 최근 스냅샷 사용
     const nextConnected = Boolean(s.connected);
     const nextDemo = Boolean(s.demo);
     const nextLatched = Boolean(s.operation?.estop_latched);

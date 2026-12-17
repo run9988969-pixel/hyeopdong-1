@@ -1,4 +1,7 @@
 // 공정 관리(Process/FSM) 패널: 상태 표시 · 주문 큐 · WAITING_PICKUP 수거 확인 · 비차단 개입/복구 카드.
+// v3 S4: FSM 배지/홈경고/수거카드/일시정지 게이팅은 서버 cell_state(fsm·gates.process)를 소비한다.
+import { getCellState } from '/panels/status_model.js';
+
 const $ = id => document.getElementById(id);
 
 function el(tag, text = '', cls = '') {
@@ -7,17 +10,6 @@ function el(tag, text = '', cls = '') {
   if (cls) e.className = cls;
   return e;
 }
-
-const FSM_BADGE_CLASS = {
-  IDLE: 'idle',
-  RUNNING: 'running',
-  PAUSED: 'warn',
-  PAUSED_REFILL: 'warn',
-  PAUSED_VERIFY: 'warn',
-  WAITING_PICKUP: 'pickup',
-  ABORTED: 'stop',
-  OFFLINE: 'offline',
-};
 
 export function initProcess({ switchTab, getToken, getPin, showNote, setToken }) {
   let latestProcess = null;
@@ -373,6 +365,11 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
     };
     latestProcess = proc;
 
+    // v3 S4: 서버 cell_state 소비 — fsm 배지/홈경고/수거카드 + gates.process 일시정지 게이팅.
+    const cs = getCellState(s);
+    const fsm = cs.fsm;
+    const pg = cs.gates.process;
+
     const fsmState = String(proc.fsm_state || 'OFFLINE');
     const connected = Boolean(proc.connected);
     if (connBadge) {
@@ -381,7 +378,8 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
     }
     if (fsmBadge) {
       fsmBadge.textContent = fsmState;
-      fsmBadge.className = `proc-badge ${FSM_BADGE_CLASS[fsmState] || 'idle'}`;
+      // v3 S4: 서버 fsm.badge_class 소비 (offline/stop/running/warn/pickup/idle 통일 기준)
+      fsmBadge.className = `proc-badge ${fsm.badge_class}`;
     }
     if (leftFsmBadge) {
       const lv = !connected ? 'dim'
@@ -415,21 +413,20 @@ export function initProcess({ switchTab, getToken, getPin, showNote, setToken })
       alertEl.textContent = msg;
     }
 
-    // safe_home_ok === false while IDLE
-    const safeHomeOk = s?.operation?.safe_home_ok !== false;
+    // safe_home_ok === false while IDLE — v3 S4: 서버 fsm.show_home_warn 소비
     if (homeWarn) {
-      homeWarn.hidden = !(connected && fsmState === 'IDLE' && !safeHomeOk);
+      homeWarn.hidden = !fsm.show_home_warn;
     }
 
-    // WAITING_PICKUP card
+    // WAITING_PICKUP card — v3 S4: 서버 fsm.show_pickup_card 소비
     if (pickupCard) {
-      const isPickup = connected && fsmState === 'WAITING_PICKUP';
-      pickupCard.hidden = !isPickup;
+      pickupCard.hidden = !fsm.show_pickup_card;
       if (pickupOrderEl) pickupOrderEl.textContent = proc.active_order_id ? `주문: ${proc.active_order_id}` : '';
     }
 
+    // v3 S4: gates.process.can_pause 소비 (ACTIVE_FSM 통일 기준 — 구 fsmState==='RUNNING' 단독 확장)
     if (pauseActiveBtn) {
-      pauseActiveBtn.disabled = !(connected && fsmState === 'RUNNING');
+      pauseActiveBtn.disabled = !pg.can_pause;
     }
 
     renderInterrupted(proc, s);

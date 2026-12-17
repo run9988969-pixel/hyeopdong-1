@@ -2,7 +2,7 @@
 import {initControl} from '/panels/control.js';
 import {initManual} from '/panels/manual.js';
 import {initProcess} from '/panels/process.js';
-import {deriveStatusModel} from '/panels/status_model.js';
+import {getCellState} from '/panels/status_model.js';
 
 const $ = id => document.getElementById(id);
 const C = {ok: '#5fd376', warn: '#e0a020', stop: '#ff7374', unknown: '#e0a020', lost: '#97a1a7', info: '#9cc7ff',
@@ -227,28 +227,16 @@ function refreshSafety(s) {
   head.robot.textContent = `${ICON[s.grade]} ${name}`;
   head.robot.style.color = C[s.grade];
 
-  const opDsr = s.operation && s.operation.dsr_state !== undefined ? s.operation.dsr_state : undefined;
-  const authDsrState = opDsr !== undefined ? opDsr : s.state;
-  const stModel = deriveStatusModel({
-    connected: Boolean(s.connected),
-    demo: Boolean(s.demo),
-    dsrState: authDsrState,
-    robotMode: s.info?.mode ?? null,
-    estopLatched: Boolean(s.operation?.estop_latched),
-    estopReason: String(s.operation?.estop_reason || ''),
-    driverUnresponsive: Boolean(s.operation?.driver_unresponsive),
-    opMode: s.operation?.op_mode || 'manual',
-    packmlState: s.operation?.packml_state || 'IDLE',
-    safeHomeOk: s.operation?.safe_home_ok !== false,
-    moving: Boolean(s.moving),
-  });
-  setSceneStatus(stModel.level, `${stModel.icon} ${stModel.pill}`);
+  // v3 S4: 서버가 계산한 단일 해석기 출력(cell_state)을 소비 — 구 deriveStatusModel 대체.
+  // status.{level,icon,pill} → 3D 뷰어 좌상단 배지, status.{banner,key,can_jump_manual} → 상단 배너.
+  const cs = getCellState(s);
+  setSceneStatus(cs.status.level, `${cs.status.icon} ${cs.status.pill}`);
 
   // 정지/알람 이상 시에만 좌측 1줄 멈춤 스냅샷 노출 (평소엔 숨김)
   const p = s.last_stop;
   const snapEl = $('stop-snapshot');
   if (snapEl) {
-    const showSnap = s.grade === 'stop' || stModel.level === 'stop';
+    const showSnap = s.grade === 'stop' || cs.status.level === 'stop';
     if (showSnap && (p || s.last_alarm)) {
       const parts = [];
       if (p) {
@@ -264,15 +252,16 @@ function refreshSafety(s) {
     }
   }
 
-  let b = stModel.banner;
-  let cls = stModel.level === 'stop' ? 'stop' : stModel.level === 'warn' ? 'warn' : '';
+  let b = cs.status.banner;
+  let cls = cs.status.level === 'stop' ? 'stop' : cs.status.level === 'warn' ? 'warn' : '';
   if (!b && s.grade === 'stop') {
     b = `■ ${s.state_ko}` + (p ? ` (${p.clock})` : '') + ' — 원인 제거 후 [안전정지·서보 리셋] 필요';
     cls = 'stop';
-  } else if (stModel.key === 'disconnected' && s.tcp) {
+  } else if (cs.status.key === 'disconnected' && s.tcp) {
     b = '○ 로봇과 연결되지 않음, 화면은 마지막으로 받은 값';
   }
-  setBanner(b, cls, Boolean(stModel.recovery));
+  // can_jump_manual(v3 §3.2): 배너 [복구·제어 화면 열기] 점프 버튼 노출 여부 — 구 Boolean(recovery) 대체.
+  setBanner(b, cls, Boolean(cs.status.can_jump_manual));
   document.body.classList.toggle('lost', !s.connected);
 }
 
