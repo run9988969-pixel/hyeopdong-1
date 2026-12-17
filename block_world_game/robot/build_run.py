@@ -736,6 +736,7 @@ class Builder:
         z, path, how = self.scene.route(a, (x, y), held, g)
         if z is None:
             raise Abort(f'이동 경로 없음: {how}')
+        z += max(0.0, self.plate_shift())   # 12/17 잰 판이 설정보다 높으면 놓인 블록도 그만큼 높음 → 이동 높이도 올림
         if len(path) > 1:
             self.rb.log(f'경로: {how}')
         return z, path

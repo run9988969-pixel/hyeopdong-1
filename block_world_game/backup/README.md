@@ -162,3 +162,5 @@
 - `robot_config.pre_y32basexm1.json` — 12/17 노랑 3x2 기본(C −59.7) 로봇 X −1 (2.04 → 1.04, 15번) 전
 - `build_run.pre_gapinside.py` — 12/17 틈 밀기 판정 3가지(기준 힘을 순응 제어 뒤에 재기, 틈 안에서 멈추면 열린 축으로만 다시, 막힌 축은 틈 밖에서만 옮기기) 고치기 전 (16번)
 - `robot_config.pre_y22basexp1.json` — 12/17 노랑 2x2 기본(C −59.7) 로봇 X +1 (0.0 → 1.0, 21번) 전
+- `path_plan.pre_clear50.py` — 12/17 이동 여유 CLEAR 30 → 50 mm 전 (46번 전 치고 지나감)
+- `build_run.pre_clear50.py` — 12/17 잰 판이 설정보다 높으면 이동 높이에 그 차이 더하기 전
