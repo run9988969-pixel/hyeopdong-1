@@ -114,3 +114,37 @@
 | robot_config.pre_r32xm1b.json | 3x2 빨강 긴 면 레인 보정 x −1 전 (5.24 → 4.24) |
 | index.pre_roofside.html | 지붕 잡기 후보를 [양옆, 앞뒤] 순서로 바꾸기 전 (전엔 항상 ['y','x']) |
 | build_run.pre_holdlow.py | 일반 3×2·2×2 잡은 채 누르기 힘 25→30→35 를 20→25→30 으로 낮추기 전 (12/16 4번째 블록 힘 초과 안전 정지) |
+| build_run.pre_gapfit.py | 양옆이 다 막힌 칸(비킴 0)도 밀어 넣기 경로로 틈 안까지 위치 제어로 내려가던 것 고치기 전 (12/17 2x2 노랑 걸림 안전 정지) |
+| robot_config.pre_b22xp1.json | 2x2 파랑 레인 보정 X +1 (1.05 → 2.05) 전 (12/17) |
+| build_run.pre_gapaxis.py | 양옆 막힌 틈에서 열린 축(±1.5)·회전(±1°)으로 흔들던 것을 막힌 축 ±0.5 로 바꾸기 전 (12/17) |
+| build_run.pre_fastpress.py | 가운데+양끝 누르기(통과하면 귀퉁이 생략)·공중 이동 속도(빈 손 200·든 손 130)·경유점 연결·레인 들기 10 mm만 천천히 넣기 전 (12/17) |
+| robot_config.pre_y32yp05.json | 3x2 노랑 레인 보정 Y +0.5 (3.00 → 3.50) 전 (12/17) |
+| build_run.pre_laneopen.py | 레인 블록 짚은 뒤 그리퍼 여는 높이 +2.5 → +10 mm 전 (12/17 집기 중 안전 정지) |
+| robot_config.pre_reset1217.json | 12/17 보정값(2x2 파랑 X+1, 3x2 노랑 Y+0.5) 되돌리기 전 |
+| robot_config.pre_readd1217.json | 12/17 보정 다시 넣기(2x2 파랑 X+0.5, 3x2 노랑 Y+0.5) 전 = main 과 같음 |
+| robot_config.pre_b22xp05b.json | 2x2 파랑 X +0.5 한 번 더 (1.55 → 2.05) 전 (12/17) |
+| robot_config.pre_y22xp1.json | 2x2 노랑 X +1 (-1.98 → -0.98) 전 (12/17) |
+| robot_config.pre_y22c30yp05.json | 2x2 노랑 손목 C 30.3(90° 돌려 넣기) 전용 보정 by_c 추가(Y +0.5) 전 (12/17) |
+| robot_config.pre_y22baseyp05.json | 2x2 노랑 C 30.3 전용 보정 지우고 기본(C -59.7) Y +0.5 (3.01 → 3.51) 하기 전 (12/17) |
+| robot_config.pre_y22baseyp05b.json | 2x2 노랑 기본 Y +0.5 한 번 더 (3.51 → 4.01) 전 (12/17) |
+| robot_config.pre_y22baseyp1.json | 2x2 노랑 기본 Y +1 (4.01 → 5.01) 전 (12/17) |
+| robot_config.pre_y22fixc30.json | 2x2 노랑 기본을 main 값으로 되돌리고 C 30.3 전용 Y +1 넣기 전 (12/17, 기본 Y 추가가 90° 블록에서 X 로 들어가던 것 바로잡기) |
+| robot_config.pre_y22c30yp05b.json | 2x2 노랑 C 30.3(90° 돌려 넣기) 로봇 Y +0.5 (1.98 → 2.48) 전 (12/17) |
+| robot_config.pre_y22basemove.json | 2x2 노랑 Y +0.5 를 C 30.3 에서 빼고 기본(C -59.7)으로 옮기기 전 (12/17) |
+| robot_config.pre_y22reset.json | 2x2 노랑 Y 추가(기본 +0.5, C 30.3 +1) 모두 지우기 전 (12/17) |
+| robot_config.pre_y22baseyp05c.json | 2x2 노랑 기본(C -59.7) 로봇 Y +0.5 (3.01 → 3.51) 전 (12/17) |
+| robot_config.pre_y22c30final.json | 2x2 노랑 기본 Y +0.5 빼고 C 30.3(돌려 넣기) 전용 절대 Y +0.5 넣기 전 (12/17) |
+| robot_config.pre_y22c30yp05d.json | 2x2 노랑 돌려 넣기(C 30.3) 절대 Y +0.5 더 (1.48 → 1.98) 전 (12/17) |
+| robot_config.pre_y22c30xm05.json | 2x2 노랑 돌려 넣기(C 30.3) 절대 X -0.5 (3.01 → 2.51) 전 (12/17) |
+| robot_config.pre_y32c30yp1.json | 3x2 노랑 돌려 넣기(C 30.3) 전용 보정 추가, 절대 Y +1 (-2.04 → -1.04) 전 (12/17) |
+| robot_config.pre_y32c30yp05.json | 3x2 노랑 돌려 넣기(C 30.3) 절대 Y +0.5 더 (-1.04 → -0.54) 전 (12/17) |
+| robot_config.pre_y32c30yp05b.json | 3x2 노랑 돌려 넣기(C 30.3) 절대 Y +0.5 더 (-0.54 → -0.04) 전 (12/17) |
+- `robot_config.pre_b22xp05c.json` — 12/17 파랑 2x2 로봇 X +0.5 (2.05 → 2.55) 전
+- `robot_config.pre_y32ym05.json` — 12/17 노랑 3x2 기본(C −59.7) 로봇 Y −0.5 (3.50 → 3.00) 전
+- `robot_config.pre_y22xm05.json` — 12/17 노랑 2x2 기본(C −59.7) 로봇 X −0.5 (−0.98 → −1.48) 전
+- `robot_config.pre_y22center.json` — 12/17 노랑 2x2 잡는 위치 가운데로 옮기기 (pick XY 235.35,-258.04 → 232.89,-259.61, 놓기 보정 → 고정 0.0,+0.5) 전
+- `build_run.pre_lanepush12.py` — 12/17 레인 누르기 8/6 N, 0.3 s → 12/9 N, 0.5 s 전
+- `build_run.pre_gapslide.py` — 12/17 양옆 막힌 틈: 위에서 흔들며 내려가기 → 열린 축 틈 밖에 내려가 옆으로 밀어 넣기(걸리면 막힌 축 0.25 mm 씩) 전
+- `robot_config.pre_r32xp1.json` — 12/17 빨강 3x2 기본(C −59.7) 로봇 X +1 (4.24 → 5.24), C 30.3 은 by_c 로 고정 전
+- `robot_config.pre_r32xm2.json` — 12/17 빨강 3x2 기본(C −59.7) 로봇 X −2 (5.24 → 3.24) 전
+- `robot_config.pre_r32xm05.json` — 12/17 빨강 3x2 기본(C −59.7) 로봇 X −0.5 (3.24 → 2.74) 전
