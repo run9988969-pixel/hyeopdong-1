@@ -248,7 +248,9 @@ class Ros2GatewayAdapter(GatewayAdapter):
                 req.op = ManageLease.Request.OP_RENEW
                 req.owner_id = cur_owner
                 req.role = 'AUTO'
-                req.auth_role = 'AUTO'
+                # v3 결함수정(결함 8): auth_role 규약은 'operator'|'admin'|'system'(lease.py:25).
+                # ros2_proxy.py acquire_auto_lease와 일치시켜 'system'으로 통일(기존 'AUTO'는 비규약).
+                req.auth_role = 'system'
                 req.token = cur_token
                 req.ttl_sec = float(ttl_sec)
                 req.touch = True
@@ -281,7 +283,8 @@ class Ros2GatewayAdapter(GatewayAdapter):
         req.op = ManageLease.Request.OP_ACQUIRE
         req.owner_id = who
         req.role = 'AUTO'
-        req.auth_role = 'AUTO'
+        # v3 결함수정(결함 8): auth_role 규약 통일 — 'system'(ros2_proxy.py와 일치).
+        req.auth_role = 'system'
         req.ttl_sec = ttl
         req.touch = True
 

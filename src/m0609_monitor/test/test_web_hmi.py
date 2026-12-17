@@ -224,7 +224,7 @@ def test_web_hmi_api_auth_station_manual_and_estop(tmp_path, robot):
 
         # 정적 모듈 파일 제공 확인
         for p in ('/panels/control.js', '/panels/manual.js', '/panels/status_model.js', '/panels/confirm.js',
-                  '/panels/manual/safety.js', '/panels/manual/jog.js', '/panels/manual/points.js'):
+                  '/panels/process.js', '/panels/manual/safety.js', '/panels/manual/jog.js', '/panels/manual/points.js'):
             st, _ = _http(f'{base}{p}')
             assert st == 200
 

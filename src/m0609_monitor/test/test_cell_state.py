@@ -156,6 +156,66 @@ def test_cell_state_schema_shape():
 
 
 # ---------------------------------------------------------------------------
+# gates/fsm 실제 불리언 값 (v3 §3.2 — 키 존재만이 아니라 값 검증, 결함 9 보강)
+# ---------------------------------------------------------------------------
+def _cell(robot_state=1, mode=2, dsr=1, estop=False, packml='IDLE', safe_home=True,
+          op_mode='manual', driver_unresp=False, proc_connected=True, fsm_state='IDLE',
+          unresolved=0, orders=None, ctrl_enabled=True, locked=False):
+    """derive_cell_state 입력 헬퍼 — 테스트 시나리오별 4개 딕셔너리 조립."""
+    return derive_cell_state(
+        {'connected': True, 'demo': False, 'state': robot_state, 'moving': False,
+         'info': {'mode': mode}},
+        {'dsr_state': dsr, 'estop_latched': estop, 'packml_state': packml,
+         'safe_home_ok': safe_home, 'op_mode': op_mode, 'driver_unresponsive': driver_unresp},
+        {'connected': proc_connected, 'fsm_state': fsm_state, 'active_order_id': '',
+         'unresolved_count': unresolved, 'orders': orders or []},
+        {'enabled': ctrl_enabled, 'locked': locked, 'owner': 'op', 'lease_role': 'HMI_MANUAL'},
+    )
+
+
+def test_cell_state_gates_values():
+    # 정상 IDLE — 게이트 개방, 시작 가능, 일시정지 불가(비활성), 재개 불가
+    r = _cell()
+    assert r['gates']['estop']['allowed'] is True
+    assert r['gates']['manual_motion']['allowed'] is True
+    assert r['gates']['manual_motion']['allow_arm'] is True
+    assert r['gates']['process']['can_start_new'] is True
+    assert r['gates']['process']['can_pause'] is False
+    assert r['gates']['process']['can_resume_paused'] is False
+    assert r['fsm']['is_active'] is False
+    assert r['fsm']['connected'] is True
+
+    # FSM 실행 중(PICKING) — 신규 시작 불가, 일시정지 가능, is_active
+    r = _cell(fsm_state='PICKING')
+    assert r['gates']['process']['can_start_new'] is False
+    assert r['gates']['process']['can_pause'] is True
+    assert r['fsm']['is_active'] is True
+
+    # HELD + PAUSED 주문 — 재개 가능 (safe_home 면제와 짝)
+    r = _cell(packml='HELD', fsm_state='PAUSED',
+              orders=[{'order_id': 'o1', 'status': 'PAUSED'}])
+    assert r['gates']['process']['can_resume_paused'] is True
+
+    # 제어 비활성 — estop 게이트 닫힘, 수동 이동 차단
+    r = _cell(ctrl_enabled=False)
+    assert r['gates']['estop']['allowed'] is False
+    assert r['gates']['manual_motion']['allowed'] is False
+
+    # safe_home 미충족 — 신규 시작 불가 (자문 게이트)
+    r = _cell(safe_home=False)
+    assert r['gates']['process']['can_start_new'] is False
+
+
+def test_cell_state_fsm_badge_values():
+    # fsm 배지 클래스 — 상태별 통일 기준 (offline/idle/running/pickup/stop)
+    assert _cell(fsm_state='OFFLINE', proc_connected=False)['fsm']['badge_class'] == 'offline'
+    assert _cell(fsm_state='IDLE')['fsm']['badge_class'] == 'idle'
+    assert _cell(fsm_state='PICKING')['fsm']['badge_class'] == 'running'
+    assert _cell(fsm_state='WAITING_PICKUP')['fsm']['badge_class'] == 'pickup'
+    assert _cell(fsm_state='ABORTED')['fsm']['badge_class'] == 'stop'
+
+
+# ---------------------------------------------------------------------------
 # check_start_preflight (S2 — /api/process/start lease 반납 선행 검사)
 # ---------------------------------------------------------------------------
 def test_check_start_preflight():

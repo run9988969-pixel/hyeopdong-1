@@ -213,12 +213,16 @@ def _classify(i: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[Dict[str, Any
             'key': 'dsr_recovery_latched', 'level': 'stop', 'icon': '■',
             'title': '비상정지 잠금 + 드라이버 복구 모드 (RECOVERY)',
             'subtitle': f'안전정지 래치와 드라이버 복구 모드(RECOVERY)가 동시에 감지되었습니다{why} — 탈출 조그 후 [복구 종료]가 필요합니다.',
-            'banner': f'■ 비상정지 잠금 + RECOVERY(8){why} — 탈출 조그 후 [안전정지·서보 리셋]·[복구 종료] 필요',
+            # v3 결함수정(결함 3·chg2 문구): 노출 버튼은 clear_estop([비상정지 해제])이므로
+            # 안내 문구도 [비상정지 해제]를 참조해야 한다(구 [안전정지·서보 리셋]은 reset 버튼
+            # 명명이나 이 분기는 reset을 노출하지 않음). 순서도 스텝(해제→조그→복구 종료)과
+            # 일치시켜 배너의 뒤바뀐 "탈출 조그 후 해제" 서술을 교정한다.
+            'banner': f'■ 비상정지 잠금 + RECOVERY(8){why} — [비상정지 해제] → 탈출 조그 → [복구 종료] 순서 필요',
             'pill': '잠금 + 복구 모드', 'can_jump_manual': True,
         }, {
             'kind': 'dsr_recovery_latched', 'heading': '비상정지 + 복구 모드 동시 해제 순서', 'need_hazard_ack': False,
             'steps': [
-                {'state': 'now', 'text': '원인 확인 후 [안전정지·서보 리셋]으로 래치를 해제하세요 (드라이버 RECOVERY 유지)'},
+                {'state': 'now', 'text': '원인 확인 후 [비상정지 해제]로 래치를 해제하세요 (드라이버 RECOVERY 유지)'},
                 {'state': 'next', 'text': '[수동 제어 활성화] 후 조그·[+50mm 수직 후퇴]로 한계 영역을 탈출하세요'},
                 {'state': 'next', 'text': '탈출 완료 후 [✓ 복구 종료 (IDLE)] 클릭'},
             ],

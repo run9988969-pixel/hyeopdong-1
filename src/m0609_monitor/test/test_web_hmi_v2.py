@@ -81,8 +81,9 @@ def test_rbac_read_filtering_on_state_and_stream_and_http11(tmp_path, robot):
         assert resp.getheader('Content-Length') is not None
         conn.close()
 
-        # 2) viewer(미인증): 내부 HMI 텔레메트리(force/ext_torque/comm/reach/events) 기본 개방,
-        #    관리자 전용 민감 필드(audit/programs/node_events) 및 rec 비노출
+        # 2) viewer(미인증): 내부 HMI 텔레메트리(force/ext_torque/comm/reach/events/rec) 기본 개방,
+        #    관리자 전용 민감 필드(audit/programs/node_events)만 비노출
+        #    (rec는 공개 텔레메트리 — 아래 단언 is not None 및 operator 테스트 "rec 유지"와 일치)
         d_viewer = json.loads(raw_v)
         assert d_viewer['connected'] is True
         assert d_viewer['force'] == [3.0, 4.0, 0.0, 0.0, 0.0, 0.0]
