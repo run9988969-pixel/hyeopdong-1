@@ -124,6 +124,72 @@ def test_start_auto_failure_immediately_releases_lease():
     db.close()
 
 
+def test_start_other_order_from_held_stops_auto_then_starts():
+    """v3 B6-3: PackML이 HELD일 때 다른(QUEUED·재개 아님) 주문을 시작하면
+    STOP_AUTO → IDLE → START_AUTO로 분기해야 한다 (수정 전: START_AUTO 409로 교착)."""
+    db = StateDB(':memory:')
+    gw = RobotGateway(MockBackend())
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw)
+
+    # HELD 생성: EXECUTE → HOLD → HELD (AUTO lease는 반납)
+    gw.acquire_auto_lease(owner='block_fsm')  # 안전조건 충족 → EXECUTE 동기 전이
+    gw.transition(owner='block_fsm', command='HOLD', reason='test')
+    gw.release_auto_lease(owner='block_fsm')  # HELD 유지 + lease 반납
+    assert gw.packml_state == 'HELD'
+    assert fsm.state == IDLE
+
+    # 다른 주문(QUEUED) 제출 후 시작
+    ok, code, res = fsm.submit_order({'blocks': []})
+    assert ok
+    oid_b = res['order']['order_id']
+    ok_s, code_s, err = fsm.start_order(oid_b, blocking=True)
+    # 수정 전에는 HELD 위 START_AUTO가 409 → 이제 STOP_AUTO→IDLE→START_AUTO로 성공
+    assert ok_s, f'start_order 실패: {code_s} {err}'
+    assert gw.packml_state != 'HELD'
+    assert fsm.state == WAITING_PICKUP  # 주문이 정상 완주
+    db.close()
+
+
+def test_cancel_or_delete_paused_order_stops_auto_when_none_remain():
+    """v3 B6-2: PAUSED 주문 취소/삭제 후 남은 일시정지 주문이 없으면 HELD → IDLE,
+    잔존하면 HELD 유지 (재개 가능)."""
+    db = StateDB(':memory:')
+    gw = RobotGateway(MockBackend())
+    fsm = BlockFSM(db, planner=_StubPlanner(), gateway=gw)
+
+    def _make_held():
+        gw.acquire_auto_lease(owner='block_fsm')
+        gw.transition(owner='block_fsm', command='HOLD', reason='test')
+        gw.release_auto_lease(owner='block_fsm')
+        assert gw.packml_state == 'HELD'
+
+    def _new_paused_order():
+        ok, code, res = fsm.submit_order({'blocks': []})
+        assert ok
+        oid = res['order']['order_id']
+        db.set_order_status(oid, 'PAUSED', last_error='operator_pause')
+        return oid
+
+    # 1) 일시정지 주문 잔존 → 하나 취소해도 HELD 유지
+    _make_held()
+    oid1 = _new_paused_order()
+    _new_paused_order()
+    fsm.cancel_order(oid1)
+    assert gw.packml_state == 'HELD'  # 다른 PAUSED 주문 존재 → HELD 유지
+
+    # 2) 마지막 일시정지 주문 취소 → HELD → IDLE
+    oid2 = db.list_orders(status='PAUSED', limit=1)[0]['order_id']
+    fsm.cancel_order(oid2)
+    assert gw.packml_state == 'IDLE'
+
+    # 3) 삭제 경로: PAUSED 주문 삭제 → 남은 것 없음 → HELD → IDLE
+    _make_held()
+    oid3 = _new_paused_order()
+    fsm.delete_order(oid3)
+    assert gw.packml_state == 'IDLE'
+    db.close()
+
+
 def test_full_run_waiting_pickup_and_confirm_pickup():
     db = StateDB(':memory:')
     gw = RobotGateway(MockBackend())

@@ -187,6 +187,16 @@ class BlockFSM:
         if self.gateway is None:
             return True, 200, 'OK'
 
+        # v3 B6-3 (타 주문 시작 분기): HELD 상태에서 동일 일시정지 주문 재개가 아니면
+        # STOP_AUTO → IDLE 선행 후 START_AUTO (START_AUTO는 IDLE에서만 허용).
+        # STOP_AUTO가 보유 AUTO lease도 반납하므로 lease 획득 전에 실행해야 한다.
+        st0 = self.gateway.status()
+        pstate0 = str(st0.get('packml_state') or 'IDLE').upper()
+        if pstate0 == 'HELD' and not prefer_resume:
+            res_stop = self.gateway.transition(command='STOP_AUTO', reason='order_switch', owner=self.owner)
+            if not res_stop.ok:
+                return False, 423, f'STOP_AUTO 거부: {res_stop.message}'
+
         lease = self.gateway.acquire_auto_lease(owner=self.owner)
         if not lease.ok:
             return False, 423, f'AUTO Lease 획득 실패: {lease.message}'
@@ -211,6 +221,24 @@ class BlockFSM:
                 self.gateway.release_auto_lease(owner=self.owner)
             except Exception:
                 pass
+
+    def _stop_auto_if_no_paused(self) -> None:
+        """v3 B6-2: PAUSED 주문 취소/삭제 후 남은 일시정지 주문이 없으면 HELD → IDLE (STOP_AUTO).
+
+        재개할 주문이 없는데 PackML이 HELD에 영구 정체되는 데드락을 방지한다.
+        best-effort — 실패 시 HELD 유지 (작업자는 주문 재개/취소 또는 HELD 탈출 수단으로 처리 가능).
+        """
+        if self.gateway is None:
+            return
+        try:
+            if self.state_db.list_orders(status='PAUSED', limit=1):
+                return  # 일시정지 주문 잔존 — HELD 유지 (재개 가능)
+            st = self.gateway.status()
+            if str(st.get('packml_state') or '').upper() != 'HELD':
+                return
+            self.gateway.transition(command='STOP_AUTO', reason='paused_order_removed', owner=self.owner)
+        except Exception:
+            pass
 
     # ---- 5 Hz 감시 스레드 ---------------------------------------------------
     def poll_once(self) -> Dict[str, Any]:
@@ -471,6 +499,8 @@ class BlockFSM:
             self._release_lease_safely()
 
         self.state_db.set_order_status(oid, 'CANCELLED', last_error='operator_cancel')
+        # v3 B6-2: PAUSED 주문이 취소되어 남은 일시정지 주문이 없으면 HELD → IDLE 동기화
+        self._stop_auto_if_no_paused()
         remaining_interrupted = self.state_db.unresolved_interrupted_count()
         if is_active:
             with self._lock:
@@ -504,6 +534,8 @@ class BlockFSM:
         if not deleted:
             return False, 409, {'ok': False, 'error': f'주문 삭제 실패: {oid}'}
 
+        # v3 B6-2: PAUSED 주문이 삭제되어 남은 일시정지 주문이 없으면 HELD → IDLE 동기화
+        self._stop_auto_if_no_paused()
         remaining = self.state_db.unresolved_interrupted_count()
         with self._lock:
             if self.active_order_id == oid:

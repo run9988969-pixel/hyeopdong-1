@@ -96,7 +96,9 @@ class RobotGateway:
     def op_mode(self) -> str:
         with self._state_lock:
             rec = self.leases.current
-            if self.packml.state in (PackMLState.EXECUTE, PackMLState.HELD):
+            # v3 B6-1 (HELD 보호): HELD는 'auto'로 주장하지 않는다 — EXECUTE만 auto.
+            # (HELD + AUTO lease 보유 시에는 아래 lease 검사로 'auto' 유지)
+            if self.packml.state == PackMLState.EXECUTE:
                 return 'auto'
             if rec is not None and rec.role == 'AUTO':
                 return 'auto'
@@ -375,8 +377,11 @@ class RobotGateway:
                     if new_dsr is not None:
                         self.packml.dsr_state = int(new_dsr)
                     self.packml.complete_clearing(True)
-                    # 복구 진행용 HMI_MANUAL Lease 선점 부여
-                    self.leases.acquire(owner_id=owner, role='HMI_MANUAL', auth_role='system', preempt=True)
+                    # 복구 진행용 HMI_MANUAL Lease 보존 (v3 S3):
+                    # 호출자가 이미 유효한 HMI_MANUAL lease를 보유 중이면 새 토큰으로 덮어쓰지 않고 유지.
+                    cur_lease = self.leases.current
+                    if cur_lease is None or cur_lease.role != 'HMI_MANUAL':
+                        self.leases.acquire(owner_id=owner, role='HMI_MANUAL', auth_role='system', preempt=True)
                 else:
                     self.packml.complete_clearing(False, res.message)
             if res.ok:
@@ -404,9 +409,9 @@ class RobotGateway:
                         self.packml.dsr_state = int(new_dsr)
             with self._state_lock:
                 ok2, code2, msg2 = self.packml.transition('EXIT_RECOVERY', moving=moving)
-                if ok2 and self.leases.current is not None and self.leases.current.role == 'HMI_MANUAL':
-                    self.leases.release_by_owner(self.leases.current.owner_id, role='HMI_MANUAL')
-                elif (not ok2) and need_exit_dsr:
+                # v3 S3: 복구 종료 시 HMI_MANUAL Lease를 강제 반납하지 않는다 —
+                # 작업자가 바로 홈 복귀·조그를 이어갈 수 있게 유지.
+                if (not ok2) and need_exit_dsr:
                     # 하드웨어 RECOVERY(8) -> STANDBY(1) 탈출은 성공했으나 공정 복구 조건(홈/DB)이 남은 경우:
                     # 순환 교착 없이 안전 홈 복귀가 가능하도록 STANDBY + MANUAL_RECOVERY로 안내한다.
                     ok2 = True
@@ -500,7 +505,9 @@ class RobotGateway:
             if cur is not None and cur.role == 'AUTO' and cur.owner_id not in (None, owner):
                 return self._record(owner, 'auto_release', CommandResult(
                     False, f'권한 소유자({cur.owner_id})가 아닙니다'))
-            if self.packml.state in (PackMLState.EXECUTE, PackMLState.HELD):
+            # v3 B6-1 (이중 해제 경로 일치): AUTO lease 해제 시 EXECUTE만 IDLE로 전이하고
+            # HELD는 유지한다 (routes_arbiter /api/lease/release와 동일 계약).
+            if self.packml.state == PackMLState.EXECUTE:
                 self.packml.state = PackMLState.IDLE
             if keep_manual and token is not None and cur is not None and cur.token == token:
                 self.leases.upgrade_role(token, 'HMI_MANUAL')

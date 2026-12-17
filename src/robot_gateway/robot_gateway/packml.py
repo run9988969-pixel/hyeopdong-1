@@ -233,7 +233,12 @@ class PackMLMachine:
         return self.state
 
     def clear_soft_latch(self) -> Tuple[bool, int, str]:
-        """단순 SW E-STOP 래치 해제 (드라이버가 정상 상태일 때 ABORTED -> IDLE)."""
+        """단순 SW E-STOP 래치 해제 (드라이버가 정상 상태일 때 ABORTED -> IDLE).
+
+        드라이버가 RECOVERY(8)이면 IDLE이 아니라 MANUAL_RECOVERY로 전이한다.
+        RECOVERY(8)는 탈출 조그 전용 상태이므로 IDLE로 보내면 EXIT_RECOVERY가
+        MANUAL_RECOVERY 전용 검증에 막혀 복구 교착이 발생하기 때문.
+        """
         if self.state not in (PackMLState.ABORTING, PackMLState.ABORTED):
             return True, 200, '이미 비상정지 잠금이 해제되어 있습니다'
         if self.dsr_state in ABORT_TRIGGER_STATES:
@@ -248,6 +253,10 @@ class PackMLMachine:
                 409,
                 '드라이버 응답이 없거나 안전 알람 상태가 아직 확인되지 않았습니다 — 메인 PC 브링업·TP 알람을 확인하고 [안전정지·서보 리셋]을 실행하세요',
             )
+        if self.dsr_state == int(DsrState.RECOVERY):
+            self.state = PackMLState.MANUAL_RECOVERY
+            self.abort_reason = None
+            return True, 200, '비상정지(E-STOP) 잠금 해제 완료 — 드라이버 복구 모드(RECOVERY) 유지, 탈출 조그 후 [복구 종료] 필요'
         self.state = PackMLState.IDLE
         self.abort_reason = None
         return True, 200, '비상정지(E-STOP) 잠금 해제 완료'

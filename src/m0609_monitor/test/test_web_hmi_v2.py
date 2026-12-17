@@ -172,9 +172,13 @@ def test_transition_ignores_client_safety_flags_and_enforces_server_guards(tmp_p
         st, _, _ = _req(f'{base}/api/transition', method='POST', body={'command': 'CLEAR_FAULT'}, headers=hdr)
         assert st == 200
         assert hub.cmd.gateway.packml_state == 'MANUAL_RECOVERY'
+        # v3 S3: CLEAR_FAULT는 호출자 HMI_MANUAL lease를 보존 (system 토큰으로 덮어쓰지 않음)
+        cur_lease = hub.cmd.gateway.leases.current
+        assert cur_lease is not None and cur_lease.role == 'HMI_MANUAL'
+        assert cur_lease.owner_id == 'op1' and cur_lease.token == tok
 
         # 클라이언트가 가짜 safe_home_ok/db_synced/scene_synced=True를 보내도 절대 우회 불가 (409)!
-        # (CLEAR_FAULT가 system Lease를 선점했으므로 operator 재획득)
+        # (CLEAR_FAULT가 op1의 HMI_MANUAL lease를 보존했으므로 관리자가 preempt로 재획득)
         st, raw2, _ = _req(
             f'{base}/api/lease/acquire', method='POST',
             body={'pin': '9999', 'client_id': 'adm', 'auth_role': 'admin', 'lease_role': 'HMI_MANUAL', 'preempt': True},

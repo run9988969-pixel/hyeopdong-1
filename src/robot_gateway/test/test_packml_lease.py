@@ -45,6 +45,98 @@ def test_packml_transitions_and_emergency_stop_guard():
     assert gw.packml_state == 'IDLE'
 
 
+def test_clear_estop_in_recovery_mode_goes_to_manual_recovery_not_idle():
+    """ABORTED + DsrState=8(RECOVERY)에서 clear_estop은 IDLE이 아니라 MANUAL_RECOVERY로 보내야 한다.
+
+    IDLE로 보내면 EXIT_RECOVERY가 MANUAL_RECOVERY 전용 검증에 막혀
+    탈출 조그 후 복구 종료 자체가 불가해지는 교착이 발생한다.
+    """
+    backend = FaultInjectableMockBackend()
+    gw = RobotGateway(backend)
+
+    # 1) SAFE_STOP2(9) 주입 → ABORTED (래치)
+    backend.inject_dsr_state(DsrState.SAFE_STOP2)
+    assert gw.packml_state == 'ABORTED'
+    assert gw.estop_latched is True
+
+    # 2) 드라이버를 RECOVERY(8)로 천이 — FSM은 ABORTED 유지 (8은 abort 트리거 아님)
+    backend.inject_dsr_state(DsrState.RECOVERY)
+    assert gw.packml.dsr_state == int(DsrState.RECOVERY)
+    assert gw.packml_state == 'ABORTED'
+    assert gw.estop_latched is True
+
+    # 3) clear_estop → MANUAL_RECOVERY로 전이 (IDLE 아님!)
+    r_clr = gw.clear_estop(owner='op1')
+    assert r_clr.ok is True
+    assert gw.packml_state == 'MANUAL_RECOVERY'
+    assert gw.estop_latched is False
+
+    # 4) RECOVERY 모드에서 탈출 조그는 허용
+    assert gw.step_jog(owner='op1', dz=10.0).ok is True
+
+    # 5) EXIT_RECOVERY 정상 동작 (교착 없음) → IDLE
+    r_exit = gw.transition(owner='op1', command='EXIT_RECOVERY')
+    assert r_exit.ok is True
+    assert gw.packml_state == 'IDLE'
+
+
+def test_clear_fault_and_exit_recovery_preserve_hmi_manual_lease():
+    """v3 S3: CLEAR_FAULT는 호출자의 기존 HMI_MANUAL lease를 보존(새 토큰 overwrite 금지),
+    EXIT_RECOVERY는 복구 종료 시 HMI_MANUAL lease를 강제 반납하지 않는다."""
+    backend = FaultInjectableMockBackend()
+    gw = RobotGateway(backend)
+
+    # SAFE_STOP2(9) → ABORTED (비공정 IDLE에서 발생 → db/scene sync 유지)
+    backend.inject_dsr_state(DsrState.SAFE_STOP2)
+    assert gw.packml_state == 'ABORTED'
+
+    # 작업자 HMI_MANUAL lease 획득
+    _, ok_l, rec, _ = gw.leases.acquire('op1', role='HMI_MANUAL', auth_role='operator')
+    assert ok_l is True
+    token_before = rec.token
+
+    # CLEAR_FAULT → MANUAL_RECOVERY(dsr=8), lease는 보존 (동일 토큰)
+    assert gw.transition(owner='op1', command='CLEAR_FAULT').ok is True
+    assert gw.packml_state == 'MANUAL_RECOVERY'
+    cur = gw.leases.current
+    assert cur is not None and cur.role == 'HMI_MANUAL'
+    assert cur.owner_id == 'op1'
+    assert cur.token == token_before  # system 선점으로 덮어쓰지 않음
+
+    # EXIT_RECOVERY → IDLE (dsr 8→1), HMI_MANUAL lease는 여전히 보존
+    assert gw.transition(owner='op1', command='EXIT_RECOVERY').ok is True
+    assert gw.packml_state == 'IDLE'
+    cur2 = gw.leases.current
+    assert cur2 is not None and cur2.role == 'HMI_MANUAL'
+    assert cur2.token == token_before  # 강제 반납되지 않음
+
+
+def test_release_auto_lease_preserves_held_and_op_mode():
+    """v3 B6-1: HELD 중 AUTO lease 해제 시 PackML은 HELD 유지(IDLE 전이 아님),
+    op_mode는 AUTO lease 없으면 'auto'를 주장하지 않는다."""
+    backend = FaultInjectableMockBackend()
+    gw = RobotGateway(backend)
+
+    # EXECUTE 진입 → HOLD → HELD
+    # (acquire_auto_lease는 안전조건 충족 시 IDLE→EXECUTE로 동기 전이시킨다)
+    assert gw.acquire_auto_lease(owner='fsm').ok is True
+    assert gw.packml_state == 'EXECUTE'
+    assert gw.transition(owner='op1', command='HOLD', reason='일시정지').ok is True
+    assert gw.packml_state == 'HELD'
+
+    # HELD 중 AUTO lease 해제 → HELD 유지 (IDLE 아님)
+    assert gw.release_auto_lease(owner='fsm').ok is True
+    assert gw.packml_state == 'HELD'
+
+    # op_mode: AUTO lease 없는 HELD는 'auto' 주장 안 함
+    assert gw.op_mode == 'manual'
+
+    # HELD 유지 → AUTO lease 재획득 후 RESUME 가능 (데드락 없음)
+    assert gw.acquire_auto_lease(owner='fsm').ok is True
+    assert gw.transition(owner='fsm', command='RESUME').ok is True
+    assert gw.packml_state == 'EXECUTE'
+
+
 def test_non_process_estop_invariant_and_server_computed_safe_home():
     backend = FaultInjectableMockBackend()
     gw = RobotGateway(backend)
@@ -63,6 +155,8 @@ def test_non_process_estop_invariant_and_server_computed_safe_home():
     assert gw.transition(owner='op1', command='CLEAR_FAULT').ok is True
     assert gw.transition(owner='op1', command='EXIT_RECOVERY').ok is True
     assert gw.packml_state == 'IDLE'
+    # v3 S3: EXIT_RECOVERY는 HMI_MANUAL lease를 보존한다 — AUTO 시작 전 작업자가 반납(인수인계)
+    assert gw.leases.release_by_owner('op1', role='HMI_MANUAL') is True
 
     # AUTO Lease 획득 후에도 홈 오차 > 2° 이면 START_AUTO 거부
     _, ok_l, _, _ = gw.leases.acquire('fsm', role='AUTO', auth_role='system')

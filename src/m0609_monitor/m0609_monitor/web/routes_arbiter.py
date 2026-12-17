@@ -56,7 +56,9 @@ def handle_arbiter_post(handler, path, token, is_local):
         if ok and hub.cmd is not None:
             gw = hub.cmd.gateway
             gw.release_force_if_active()
-            if rec is not None and rec.role == 'AUTO' and gw.packml_state in ('EXECUTE', 'HELD'):
+            # v3 B6-1 (이중 해제 경로 일치): AUTO lease 해제 시 EXECUTE만 STOP_AUTO로 전이하고
+            # HELD는 유지한다 (gateway.release_auto_lease와 동일 계약).
+            if rec is not None and rec.role == 'AUTO' and gw.packml_state == 'EXECUTE':
                 gw.transition(owner=rec.owner_id, command='STOP_AUTO')
             hub.tick(send=True)
         handler._reply_json(200 if ok else 403, {'ok': ok, 'seq': seq, 'message': msg})
