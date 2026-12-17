@@ -386,3 +386,78 @@ def test_ros_bridge_falls_back_when_service_never_answers():
         rclpy.try_shutdown(context=ctx)
         for th in threads:
             th.join(timeout=3.0)
+
+
+def test_pick_view_order_prefers_active_then_latest_with_blocks_on_board():
+    from client_web.web_server import _pick_view_order
+    orders = [
+        {'order_id': 'a', 'status': 'DONE', 'updated_at': '2026-12-17T10:00'},
+        {'order_id': 'b', 'status': 'ABORTED', 'updated_at': '2026-12-17T11:00'},
+        {'order_id': 'c', 'status': 'QUEUED', 'updated_at': '2026-12-17T12:00'},
+        {'order_id': 'd', 'status': 'CANCELLED', 'updated_at': '2026-12-17T13:00'},
+    ]
+    assert _pick_view_order('c', orders) == ('c', 'QUEUED')         # 진행 중이면 그 주문
+    assert _pick_view_order('', orders) == ('b', 'ABORTED')         # 없으면 판에 블록이 남은 최근 주문
+    orders.append({'order_id': 'e', 'status': 'WAITING_PICKUP', 'updated_at': '2026-12-17T14:00'})
+    assert _pick_view_order('', orders) == ('e', 'WAITING_PICKUP')
+    assert _pick_view_order('', [{'order_id': 'x', 'status': 'DONE'}]) == ('', '')
+
+
+def test_ros_bridge_shows_aborted_order_when_idle():
+    """주문이 중단돼 진행 중 주문이 없어도, 판 위에 남은 그 주문 블록을 서비스로 받아 보여 준다."""
+    ctx = Context()
+    rclpy.init(args=None, context=ctx)
+    calls: list[str] = []
+
+    class MockFsm(Node):
+        def __init__(self) -> None:
+            super().__init__('mock_fsm_aborted_for_watch3d', context=ctx)
+            self.srv = self.create_service(GetOrderSteps, '/cell/fsm/get_order_steps', self._on_steps)
+            self.fsm_pub = self.create_publisher(FsmStatus, '/cell/fsm/status', STATUS_QOS)
+
+        def _on_steps(self, req, resp):
+            calls.append(req.order_id)
+            if req.order_id != 'ord-ab':
+                resp.ok = False
+                resp.message = 'no active order'
+                return resp
+            resp.ok = True
+            resp.order_id = 'ord-ab'
+            resp.steps_json = json.dumps([
+                {'step_order': 1, 'block_id': '1', 'status': 'COMPLETED', 'substep': 'IDLE', 'block': B1},
+                {'step_order': 2, 'block_id': '2', 'status': 'UNKNOWN_INTERRUPTED', 'substep': 'VERIFYING', 'block': B2},
+            ])
+            return resp
+
+        def publish(self) -> None:
+            m = FsmStatus()
+            m.fsm_state = 'ABORTED'
+            m.active_order_id = ''
+            m.orders_summary_json = json.dumps([
+                {'order_id': 'ord-old', 'status': 'DONE', 'updated_at': '2026-12-17T01:00'},
+                {'order_id': 'ord-ab', 'status': 'ABORTED', 'updated_at': '2026-12-17T02:00'},
+                {'order_id': 'ord-q', 'status': 'QUEUED', 'updated_at': '2026-12-17T03:00'},
+            ])
+            self.fsm_pub.publish(m)
+
+    mock = MockFsm()
+    bridge = ClientRosBridge(context=ctx, geometry=SceneGeometry(use_station_loader=False))
+    ex = SingleThreadedExecutor(context=ctx)
+    ex.add_node(mock)
+    ex.add_node(bridge)
+    spin = threading.Thread(target=ex.spin, daemon=True)
+    spin.start()
+    try:
+        assert _wait(lambda: bridge._steps_client.service_is_ready())
+        mock.publish()
+        assert _wait(lambda: bridge.get_scene()[1]['source'] == 'service')
+        sc = bridge.get_scene()[1]
+        assert sc['order_id'] == 'ord-ab' and sc['order_status'] == 'ABORTED'
+        assert [s['status'] for s in sc['steps']] == ['COMPLETED', 'UNKNOWN_INTERRUPTED']
+        assert 'ord-ab' in calls
+    finally:
+        ex.shutdown()
+        bridge.destroy_node()
+        mock.destroy_node()
+        rclpy.try_shutdown(context=ctx)
+        spin.join(timeout=3.0)

@@ -39,6 +39,7 @@ class SceneTracker:
         self._order_id = ''
         self._source = 'none'
         self._steps: list[dict[str, Any]] = []
+        self._order_status = ''
         # fallback 기록: 단계 번호 → 블록
         self._fb_order = ''
         self._fb_blocks: dict[int, dict[str, Any]] = {}
@@ -142,6 +143,10 @@ class SceneTracker:
             self._source = 'fallback' if order_id else 'none'
             self._steps = boxes if order_id else []
 
+    def set_order_status(self, status: str) -> None:
+        with self._lock:
+            self._order_status = str(status or '')[:24]
+
     def clear(self) -> None:
         with self._lock:
             self._order_id, self._source, self._steps = '', 'none', []
@@ -151,6 +156,7 @@ class SceneTracker:
         with self._lock:
             return {
                 'order_id': self._order_id,
+                'order_status': self._order_status if self._order_id else '',
                 'source': self._source,
                 'board_version': self.geometry.version,
                 'steps': [dict(s) for s in self._steps],

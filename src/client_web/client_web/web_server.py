@@ -110,6 +110,26 @@ def _parse_sanitized_orders(orders_summary_json: str) -> list[dict[str, Any]]:
     return result
 
 
+# 진행 중 주문이 없을 때 관전 화면에 보여 줄 주문 상태 (판 위에 블록이 남아 있는 상태들).
+# DONE(완성품 가져감)·CANCELLED·QUEUED 는 판이 비었거나 아직 시작 전이라 제외.
+VIEW_ORDER_STATUSES = ('RUNNING', 'PAUSED', 'WAITING_PICKUP', 'ABORTED')
+
+
+def _pick_view_order(active_order_id: str, orders: list[dict[str, Any]]) -> tuple[str, str]:
+    """관전 화면에 그릴 주문 (order_id, status). 진행 중이면 그 주문, 없으면 가장 최근에 바뀐 주문."""
+    if active_order_id:
+        st = next((str(o.get('status', '')) for o in orders if o.get('order_id') == active_order_id), 'RUNNING')
+        return active_order_id, st
+    cands = [o for o in orders if str(o.get('status', '')) in VIEW_ORDER_STATUSES]
+    if not cands:
+        return '', ''
+    best = max(
+        enumerate(cands),
+        key=lambda t: (str(t[1].get('updated_at') or t[1].get('created_at') or ''), t[0]),
+    )[1]
+    return str(best['order_id']), str(best.get('status', ''))
+
+
 def _inject_overlay_script(html: str) -> str:
     """Inject order_overlay.js right before </body> without modifying disk files."""
     if OVERLAY_SCRIPT_TAG in html:
@@ -672,8 +692,11 @@ class ClientRosBridge(Node):  # type: ignore[misc]
             queued_count=int(msg.queued_count),
             orders=sanitized_orders,
         )
+        view_id, view_status = _pick_view_order(str(msg.active_order_id), sanitized_orders)
+        self.tracker.set_order_status(view_status)
         self._last_fsm = {
-            'order_id': str(msg.active_order_id),
+            # 관전 화면에 그릴 주문: 진행 중 주문, 없으면 판에 블록이 남아 있을 최근 주문(중단 포함)
+            'order_id': view_id,
             'completed_blocks': int(msg.completed_blocks),
             'current_step_order': int(msg.current_step_order),
             'fsm_state': str(msg.fsm_state),

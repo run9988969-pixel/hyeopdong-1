@@ -134,7 +134,10 @@ createWatch3D(document.getElementById('view3d'), {
 });
 
 function renderScene(sc) {
-  sceneSourceEl.textContent = SOURCE_TEXT[sc?.source] || SOURCE_TEXT.none;
+  const STATUS_TEXT = {ABORTED: '중단된 주문', PAUSED: '일시정지된 주문', WAITING_PICKUP: '완성품 대기 주문'};
+  const st = STATUS_TEXT[sc?.order_status];
+  sceneSourceEl.textContent = (SOURCE_TEXT[sc?.source] || SOURCE_TEXT.none) +
+    (st && sc?.source !== 'none' ? ` · ${st} (${sc.order_id}) 의 판 위 블록` : '');
   if (w3d) w3d.setScene(sc);
   else pendingScene = sc;
 }
