@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_run import apply_place_map, apply_lane_off, lane_off_user, shift_task, path_check, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate, wrap180, STUD_H  # noqa: E402
+from build_run import plate_init, apply_place_map, apply_lane_off, lane_off_user, shift_task, path_check, ROOT, Abort, DryRobot, DsrRobot, Builder, convert, validate, wrap180, STUD_H  # noqa: E402
 from press_jig import use_jig, jig_press, jig_c  # noqa: E402
 from convert_to_robot import short_3x2  # noqa: E402  (build_run 이 tools 경로를 넣음)
 from test_roof_regrasp import (regrasp_90, place_on_studs, SEAT_PUSH, MIN_TIP_ABOVE_BOTTOM,  # noqa: E402
@@ -106,6 +106,7 @@ def main():
     ap.add_argument('--no-lane-off', action='store_true', help='레인별 놓기 보정(place_off)을 쓰지 않음')
     ap.add_argument('--no-path-check', action='store_true', help='실행 전 경로·그리퍼 간섭 검사를 건너뜀')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (지붕 높이 판정도 약해짐)')
+    ap.add_argument('--recalib', action='store_true', help='이어 하기(--start>1)여도 저장된 판 높이를 쓰지 않고 다시 잼')
     ap.add_argument('--shallow-depth', type=float, default=28.0,
                     help='앞뒤 잡기 지붕인데 깊이 --depth 면 손가락이 아래층 블록에 닿을 때 쓰는 다시 잡기 깊이 (기본 28, 12/16 실기)')
     ap.add_argument('--press-only', action='store_true',
@@ -202,8 +203,8 @@ def main():
     try:
         if a.press_only:     # 터치 자리에 이미 지붕이 있음 → 판 높이 측정 안 함 (설정 판 높이로 판단)
             rb.log('--press-only: 판 높이 측정 건너뜀 (그 자리에 지붕이 이미 있음)')
-        elif not a.no_calib and run:
-            bd.calibrate(run[0])
+        else:
+            plate_init(bd, a, run, cfg, a.dry)
         for t in run:
             bd.pause(f"순서 {t['order']} {t['type']} {t['color']}")
             rb.log(f"===== 순서 {t['order']}/{len(tasks)} {t['type']} {t['color']} =====")

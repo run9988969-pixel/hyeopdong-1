@@ -164,3 +164,5 @@
 - `robot_config.pre_y22basexp1.json` — 12/17 노랑 2x2 기본(C −59.7) 로봇 X +1 (0.0 → 1.0, 21번) 전
 - `path_plan.pre_clear50.py` — 12/17 이동 여유 CLEAR 30 → 50 mm 전 (46번 전 치고 지나감)
 - `build_run.pre_clear50.py` — 12/17 잰 판이 설정보다 높으면 이동 높이에 그 차이 더하기 전
+- `robot_config.pre_slopeyellow_rg149xp2.json` — 12/18 노랑 지붕 앞뒤 다시 잡기 손목 C −149.7(순서 12) by_c 로봇 X +2 넣기 전
+- `build_run.pre_platesave.py`, `build_with_roof.pre_platesave.py` — 12/18 판 높이 저장·이어 하기 때 저장값 쓰기 (plate_init, --recalib) 넣기 전

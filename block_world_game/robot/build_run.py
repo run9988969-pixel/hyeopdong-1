@@ -144,6 +144,64 @@ class Abort(Exception):
     pass
 
 
+# 12/18 판 높이 저장: 처음 시작(--start 1 등)에 잰 판 돌기 높이를 주문(게임 JSON 파일 이름)별로 저장하고,
+# 실패 뒤 이어 하기(--start N>1)는 저장값을 읽어 판 터치를 건너뜀 (끼움 높이 확인·이동 높이 보정은 그대로 살아 있음)
+PLATE_DIR = Path.home() / '.local' / 'share' / 'hyeopdong1' / 'plate_meas'
+PLATE_MAX_AGE_H = 12.0                 # 이보다 오래된 저장값은 안 씀 (판을 옮겼을 수 있음, 가정)
+
+
+def plate_meas_path(game_json):
+    return PLATE_DIR / (Path(game_json).stem + '.json')
+
+
+def plate_load(game_json, cfg):
+    """(contact0, 설명) — 쓸 수 없으면 (None, 이유)"""
+    p = plate_meas_path(game_json)
+    if not p.exists():
+        return None, f'저장값 없음 ({p})'
+    try:
+        d = json.loads(p.read_text(encoding='utf-8'))
+        age_h = (time.time() - float(d['time'])) / 3600.0
+        if age_h > PLATE_MAX_AGE_H:
+            return None, f'저장값이 {age_h:.1f}시간 지남 (> {PLATE_MAX_AGE_H:g})'
+        if abs(float(d['plate_top_z_cfg']) - cfg['plate_top_z']) > 1e-6 or \
+                abs(float(d['tip']) - cfg.get('finger_tip_below_tcp_mm', 3.0)) > 1e-6:
+            return None, '설정 판 높이·손가락 끝 값이 저장 때와 다름'
+        return float(d['contact0']), f"{p.name} ({d.get('when', '')}, 순서 {d.get('order')}에서 잼, {age_h:.1f}시간 전)"
+    except Exception as e:      # 파일이 깨졌으면 다시 잼
+        return None, f'저장값 읽기 실패: {e}'
+
+
+def plate_save(game_json, cfg, contact0, order):
+    p = plate_meas_path(game_json)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({
+        'contact0': round(float(contact0), 3), 'order': order, 'time': time.time(),
+        'when': time.strftime('%Y-%m-%d %H:%M:%S'), 'plate_top_z_cfg': cfg['plate_top_z'],
+        'tip': cfg.get('finger_tip_below_tcp_mm', 3.0), 'game_json': str(Path(game_json).resolve()),
+    }, ensure_ascii=False, indent=1), encoding='utf-8')
+    return p
+
+
+def plate_init(b, a, run, cfg, dry):
+    """판 높이: --no-calib 이면 안 잼 / 이어 하기(--start>1, --recalib 아님)이고 저장값이 있으면 그 값 / 아니면 재고 저장"""
+    if a.no_calib or not run:
+        return
+    rb = b.rb
+    if a.start > 1 and not a.recalib:
+        c0, why = plate_load(a.game_json, cfg)
+        if c0 is not None:
+            b.contact0 = c0
+            rb.log(f'판 높이 측정 건너뜀 (이어 하기): 저장값 판 돌기 z={c0:.2f} → 판 윗면 {c0 - STUD_H - b.tip:.2f} '
+                   f'(설정 {cfg["plate_top_z"]}) — {why}')
+            return
+        rb.log(f'이어 하기지만 저장된 판 높이를 못 씀 ({why}) → 다시 잼')
+    b.calibrate(run[0])
+    if b.contact0 is not None and not dry:
+        p = plate_save(a.game_json, cfg, b.contact0, run[0]['order'])
+        rb.log(f'판 높이 저장: {p}')
+
+
 def vertical_abc(posx, yaw_off=0.0):
     """교시 자세의 손가락 방향만 남기고 툴을 정확히 아래로: (a, b, c) = (0, 180, c)"""
     m = R.from_euler('ZYZ', posx[3:6], degrees=True).as_matrix()
@@ -1414,6 +1472,7 @@ def main():
     ap.add_argument('--roof-press', type=float, default=ROOF_GRIP_PRESS,
                     help=f'지붕을 잡은 채로 누르는 힘 N (기본 {ROOF_GRIP_PRESS:g}, 0 이면 안 함)')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (끼움 높이 확인도 안 함)')
+    ap.add_argument('--recalib', action='store_true', help='이어 하기(--start>1)여도 저장된 판 높이를 쓰지 않고 다시 잼')
     ap.add_argument('--no-map', action='store_true', help='9점 보정 지도(place_map)를 쓰지 않음')
     ap.add_argument('--no-lane-off', action='store_true', help='레인별 놓기 보정(place_off)을 쓰지 않음')
     a = ap.parse_args()
@@ -1453,8 +1512,7 @@ def main():
         if t['order'] < a.start:
             b.mark_placed(t)
     try:
-        if not a.no_calib and run:
-            b.calibrate(run[0])
+        plate_init(b, a, run, cfg, a.dry)
         for t in run:
             C = t['place'][5]
             b.pause(f"순서 {t['order']} {t['type']} {t['color']}")
