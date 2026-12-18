@@ -166,3 +166,6 @@
 - `build_run.pre_clear50.py` — 12/17 잰 판이 설정보다 높으면 이동 높이에 그 차이 더하기 전
 - `robot_config.pre_slopeyellow_rg149xp2.json` — 12/18 노랑 지붕 앞뒤 다시 잡기 손목 C −149.7(순서 12) by_c 로봇 X +2 넣기 전
 - `build_run.pre_platesave.py`, `build_with_roof.pre_platesave.py` — 12/18 판 높이 저장·이어 하기 때 저장값 쓰기 (plate_init, --recalib) 넣기 전
+- `robot_config.pre_slopeyellow_rg149yp2.json` — 12/18 노랑 지붕 앞뒤 다시 잡기 C −149.7(순서 12) by_c 로봇 Y +2 (−1.47 → +0.53) 전
+- `test_roof_regrasp.pre_seatmin05.py` — 12/18 옆 블록 있는 지붕: 흔들며 꽂기 0.5 mm 넘게 꽂혔으면 놓고 누르기로 이어 가기(SEAT_MIN_OK) 넣기 전 (12번 0.71 mm에서 중단)
+- `robot_config.pre_slopeblue_rg149xp2.json` — 12/18 파랑 지붕 앞뒤 다시 잡기 C −149.7(순서 13) by_c 로봇 X +2 (−3.00 → −1.00) 전
