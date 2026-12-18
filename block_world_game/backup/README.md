@@ -169,3 +169,5 @@
 - `robot_config.pre_slopeyellow_rg149yp2.json` — 12/18 노랑 지붕 앞뒤 다시 잡기 C −149.7(순서 12) by_c 로봇 Y +2 (−1.47 → +0.53) 전
 - `test_roof_regrasp.pre_seatmin05.py` — 12/18 옆 블록 있는 지붕: 흔들며 꽂기 0.5 mm 넘게 꽂혔으면 놓고 누르기로 이어 가기(SEAT_MIN_OK) 넣기 전 (12번 0.71 mm에서 중단)
 - `robot_config.pre_slopeblue_rg149xp2.json` — 12/18 파랑 지붕 앞뒤 다시 잡기 C −149.7(순서 13) by_c 로봇 X +2 (−3.00 → −1.00) 전
+- `robot_config.pre_y22lane_move.json` — 12/18 노랑 2x2 레인을 지붕 레인 옆(685.38, −111.22, 49.21, A 32.88 B −179.97 C −26.75)으로 옮기고 놓기 보정을 고정 오차 (0.0, +0.5)만 남기기 전
+- `test_roof_regrasp.pre_jigloose.py` — 12/18 누름판 지붕(받침 4/4)·옆 블록 있음: 돌기 윗면 + 1.0 mm 안에 얹혔으면 잡은 채 누르기 건너뛰고 놓은 뒤 누름판(SEAT_JIG_LOOSE) 넣기 전 (12번 두 번째 실패, 0.37 mm)
