@@ -1,7 +1,7 @@
-# 통합 인터페이스 명세서 (JSON 스키마 · HTTP/SSE API · ROS 2 `dsr_msgs2`)
+# 통합 인터페이스 명세서 (JSON 스키마 · HTTP/SSE API · ROS 2 `dsr_msgs2`+`hyeopdong_interfaces` · State DB)
 
-> **문서 성격**: 본 프로젝트의 **단일 인터페이스 원본(Single Source of Truth)** — 데이터 스키마, HTTP/SSE API, `dsr_msgs2` 토픽·서비스 명세  
-> **작성일**: 2026-12-15  
+> **문서 성격**: 본 프로젝트의 **단일 인터페이스 원본(Single Source of Truth)** — 데이터 스키마, HTTP/SSE API, `dsr_msgs2`(드라이버) 토픽·서비스, **프로젝트 커스텀 ROS 인터페이스(`hyeopdong_interfaces`, 노드간 API)**, **State DB 스키마** 명세  
+> **작성일**: 2026-12-15 · **rev.2 (2026-12-18)**: §4 커스텀 ROS 인터페이스·§5 State DB 스키마 추가, §1.4·§1.5 드리프트 주석  
 > **상위 문서**: [문서 목차](../README.md) · [시스템 아키텍처 v2.0](../architecture.md) · [상세 구현 설계서](./v2_detailed_design.md)
 
 ---
@@ -107,6 +107,8 @@ points:
     note: "방향 전환용 재파지 스테이션"
 ```
 
+> **⚠️ 드리프트 주석 (2026-12-18 대조 검증)**: 위 예시는 12/14 기준. 현재 `config/station.yaml`(12-17 교시)과의 차이 — ① `board_frame.calib_method: 4point` 필드 추가(예시 미포함, p_xy 4점 교시), ② feeder 메타가 `top_z_range: [min, max]`(예시는 `top_z_min`/`top_z_max`), ③ 기준점 좌표·셀 재교시(p00 원점 cell (0,0)). **실제 파일이 원본**이며 예시는 포맷 참고용. 교시 점 분석은 `stop_recovery_scenarios.md` §1 및 2026-12-18 세션 리포트 참조.
+
 ### 1.5 `config/assembly_rules.json` (판·블록·규칙 단일 설정)
 ```json
 {
@@ -121,6 +123,8 @@ points:
   "enabled_rules": ["bounds", "max_height", "level_match", "support", "grip_clearance"]
 }
 ```
+
+> **⚠️ 드리프트 주석 (2026-12-18 대조 검증)**: 위 예시는 `schema_version: 1`. 현재 `config/assembly_rules.json`은 **`schema_version: 2`** — `board`에 `stud_height_mm(4.6)/plate_thickness_mm(1.3)/plate_top_z_mm(-4.33)/max_layers(7)/max_height_mm(133)/user_frame(id 101, origin_cell [0,22], flip_y)` 추가, `block_types`→**`blocks`** 개편(`footprint_cells/body_height_mm/layer_step_mm/stud_total_mm/grasp_from_top_mm/stackable_top/colors`, slope는 `low_lip_height_mm/stud_cells/regrasp_depth_mm/needs_regrasp_for_adjacent` 추가). **실제 파일이 원본.**
 
 ---
 
@@ -229,3 +233,112 @@ points:
 | `force/release_force` | `ReleaseForce` | 기본 그룹 | E-STOP 및 힘제어 해제 시 호출 |
 | `force/release_compliance_ctrl` | `ReleaseComplianceCtrl` | 기본 그룹 | E-STOP 및 순응제어 해제 시 호출 |
 | `io/set_ctrl_box_digital_output` | `SetCtrlBoxDigitalOutput` | 기본 그룹 | `index(1=RG2 닫기, 2=RG2 열기)`, `value(0/1)`. 안전 시퀀스: `DO1=0, DO2=0 → 0.2s → 목표=1` |
+
+---
+
+## 4. 프로젝트 커스텀 ROS 인터페이스 (`hyeopdong_interfaces`) — 노드간 API
+
+> **성격**: 프로젝트 노드(arbiter·block_fsm·station_tf·monitor·client_web) **간의** 통신 인터페이스. §3의 `dsr_msgs2`(두산 드라이버 `/dsr01/*`)와 별개이며 전부 **`/cell/*` 네임스페이스**를 사용한다.
+> **출처**: `src/hyeopdong_interfaces/` — msg 4종 · srv 12종 · action 2종 = **18종**. 2026-12-18 코드 대조 검증.
+> **QoS**: 상태 메시지는 `STATUS_QOS`(transient_local + keep_last) — 지체 합류 구독어도 최근 상태 수신.
+
+### 4.1 메시지 (4종)
+
+| 메시지 | 토픽(엔드포인트) | 발행주체 → 구독 | 주요 필드 |
+|---|---|---|---|
+| `ArbiterStatus` | `/cell/arbiter/status` | arbiter → monitor·client_web·ros2_proxy | `packml_state`·`dsr_state`·`estop_latched`/`estop_reason`·`safe_home_ok`/`db_synced`/`scene_synced`·`abort_epoch`·`lease_*`(locked/owner/role/auth_role/seq/dev_enabled/ttl_remaining)·`joint_deg`/`tcp_pose_mm_deg`/`tcp_pose_valid`·`force_xyz_n`/`force_mag_n`/`ext_torque_nm`·`gripper_rad`/`gripper_fresh`·`active_cmd_json`/`recent_cmds_json` |
+| `FsmStatus` | `/cell/fsm/status` | block_fsm → monitor·client_web | `fsm_state`·`active_order_id`·`current_step_order`·`completed_blocks`/`total_blocks`·`active_block_id`·`substep`·`holding_block_json`·`placed_count`/`queued_count`/`unresolved_count`·`interrupted_steps_json`·`orders_summary_json`·`station_version`·`alert` |
+| `JogCommand` | `/cell/arbiter/jog_cmd` | ros2_proxy(수동) → arbiter | `lease_token`·`owner_id`·`session_key`·`axis`·`coord_ref`·`speed_pct`·`deadman_pressed`·`seq` (250 ms 워치독 하트비트) |
+| `StationConfig` | `/cell/station/config` | station_tf → block_fsm | `station_version`·`plate_top_z_mm`·`board_frame_mode`·`station_yaml_json` |
+
+### 4.2 서비스 (12종)
+
+| 서비스 | 엔드포인트 (서버 노드) | 클라이언트 | 주요 요청 → 응답 |
+|---|---|---|---|
+| `ManageLease` | `/cell/arbiter/lease` (arbiter) | ros2_proxy | op(ACQUIRE/RENEW/RELEASE/VALIDATE/UPGRADE/SET_DEV_MODE)·owner·role·auth_role·token·ttl_sec·preempt → token·role·seq·ttl·locked·record_json |
+| `Transition` | `/cell/arbiter/transition` (arbiter) | ros2_proxy | command(CLEAR_FAULT/ENTER_MANUAL/EXIT_RECOVERY/START_AUTO/HOLD/RESUME/SOFT_STOP/SERVO_OFF)·reason·moving → packml_state·data_json |
+| `Estop` | `/cell/arbiter/estop` (arbiter) | ros2_proxy | action(QSTOP/SERVO_OFF)·owner·reason → ok·message |
+| `SystemCommand` | `/cell/arbiter/system_cmd` (arbiter) | ros2_proxy | cmd(CLEAR_ESTOP/RESET_SAFETY/RESET_DEMO_ESTOP/SET_ROBOT_MODE/SET_SPEED/RELEASE_FORCE/GET_AUDIT)·owner·lease_token → ok·message·payload_json |
+| `SyncStatus` | `/cell/arbiter/sync_status` (arbiter) | ros2_proxy | db_synced·scene_synced·interrupted_block_json → ok·message |
+| `SetForceControl` | `/cell/arbiter/set_force_control` (arbiter) | ros2_proxy | enable·f_target[6]·f_dir[6]·stiffness[6]·coord_ref·user_coord_id·mod → ok·message |
+| `SetGripper` | `/cell/arbiter/set_gripper` (arbiter) | ros2_proxy | action(OPEN/CLOSE/WIDTH)·width_mm·force_n → finger_rad·gripper_fresh |
+| `SubmitOrder` | `/cell/fsm/submit_order` (block_fsm) | monitor·client_web | map_design_json·requester → order_id·total_blocks·order_json·violations_json |
+| `BrickDecision` | `/cell/fsm/brick_decision` (block_fsm) | monitor | order_id·decision·step_order·gripper_cleared·regrasp_station_cleared·gripper_open_verified → new_fsm_state·new_order_status·unresolved_count |
+| `CancelOrder` | `/cell/fsm/cancel_order` (block_fsm) | monitor | order_id·reason → new_order_status |
+| `ConfirmPickup` | `/cell/fsm/confirm_pickup` (block_fsm) | monitor | order_id·operator_id → new_fsm_state |
+| `SaveCalibration` | `/cell/station/save_calibration` (station_tf) | monitor | filename·station_yaml_json → station_version |
+
+### 4.3 액션 (2종)
+
+| 액션 | 엔드포인트 (서버) | 클라이언트 | Goal → Result / Feedback |
+|---|---|---|---|
+| `ExecuteMotion` | `/cell/arbiter/execute_motion` (arbiter) | ros2_proxy·ros2_adapter(block_fsm) | **Goal**: motion_type(MOVE_LINE/JOINT/JOINT_PATH/HOME/RETRACT_Z/STEP_JOG/FORCE_DOWN/WIGGLE_PLACE/SLIDE_TO)·lease_token·owner_id·target_pose[6]·waypoints_flat·vel·acc·coord_ref·user_coord_id·mode·safe_z·force_push_n/threshold_n/hold_sec/timeout_sec·min_travel_mm·periodic_*·stiffness[6] → **Result**: ok·http_equiv_code·error_code·final_pose[6]·condition_met·contact_z_mm·travel_mm / **Feedback**: elapsed_sec·current_pose[6]·progress_ratio |
+| `RunOrder` | `/cell/fsm/run_order` (block_fsm) | monitor(fsm_bridge) | **Goal**: order_id → **Result**: ok·final_fsm_state·completed_blocks·total_blocks·message / **Feedback**: fsm_state·current_step_order·completed_blocks·total_blocks·active_block_id·substep |
+
+### 4.4 노드간 통신 맵
+
+| 노드 | 발행 | 구독 | 서비스(서버) | 서비스(클라이언트) | 액션 |
+|---|---|---|---|---|---|
+| **arbiter** | ArbiterStatus | JogCommand; /dsr01 JointState·RobotError·RobotDisconnection | lease·transition·estop·system_cmd·sync_status·set_force_control·set_gripper | /dsr01 GetRobotState 등 | **서버** ExecuteMotion |
+| **block_fsm** | FsmStatus | StationConfig | submit_order·brick_decision·confirm_pickup·cancel_order | — | **서버** RunOrder · **클라이언트** ExecuteMotion(ros2_adapter) |
+| **station_tf** | StationConfig | — | save_calibration | — | — |
+| **monitor** | —(HTTP/SSE 출력) | JointState·RobotError·ArbiterStatus·FsmStatus | — | fsm 4종·station save_calibration | **클라이언트** RunOrder |
+| **client_web** | —(HTTP 출력) | FsmStatus·ArbiterStatus | — | fsm submit_order | — |
+| **ros2_proxy**(GatewayClient) | JogCommand | ArbiterStatus | — | arbiter 7종(estop·lease·transition·system_cmd·sync_status·set_force_control·set_gripper) | **클라이언트** ExecuteMotion |
+
+> **핵심**: arbiter가 **유일한 모션·안전 허브** — 모든 모션(ExecuteMotion)·lease·transition·E-STOP가 arbiter를 경유. block_fsm은 **공정 오케스트레이션**(주문→스텝→서브스텝)을 하고 ros2_adapter로 arbiter ExecuteMotion을 호출. monitor/client_web는 **읽기 + 명령 진입점**(HTTP/SSE ↔ ROS 브리지).
+
+---
+
+## 5. State DB 스키마 (SQLite)
+
+> **출처**: `src/block_control/block_control/state_db.py` · 기본 경로 `~/.local/share/hyeopdong1/assembly_state.db` · 2026-12-18 검증.
+> **PRAGMA**: `journal_mode=WAL` · `synchronous=NORMAL` · `foreign_keys=ON`.
+> **역할**: 공정 상태의 **지속화 단일 진실 공급원** — orders(주문) + brick_steps(블록 스텝). 중단(UNKNOWN_INTERRUPTED)·재기동 복구의 근거.
+
+### 5.1 `orders` 테이블 (주문 단위)
+
+| 컬럼 | 타입 | 제약 | 의미 |
+|---|---|---|---|
+| `order_id` | TEXT | **PRIMARY KEY** | 주문 ID (`ORD-YYYYMMDD-HHMMSS-<hash>`) |
+| `status` | TEXT | **CHECK** `QUEUED`/`RUNNING`/`PAUSED`/`WAITING_PICKUP`/`DONE`/`CANCELLED`/`ABORTED` | 주문 상태 |
+| `map_json` | TEXT | NOT NULL | MapDesign JSON (§1.1) |
+| `plan_json` | TEXT | NOT NULL | AssemblyPlan JSON (§1.2) |
+| `total_steps` | INTEGER | DEFAULT 0 | 전체 스텝 수 |
+| `created_at`/`updated_at` | TEXT | NOT NULL | 생성/갱신 (UTC ISO) |
+| `last_error` | TEXT | — | 마지막 오류 메시지 (예: force_down 접촉 타임아웃) |
+
+### 5.2 `brick_steps` 테이블 (블록 스텝 단위)
+
+| 컬럼 | 타입 | 제약 | 의미 |
+|---|---|---|---|
+| `order_id` | TEXT | **FK → orders** `ON DELETE CASCADE` | 상위 주문 |
+| `step_order` | INTEGER | **PK (order_id, step_order)** | 스텝 순번 |
+| `block_id` | TEXT | NOT NULL | 블록 ID |
+| `block_json` | TEXT | NOT NULL | 블록 상세 (type/color/x/y/layer…) |
+| `status` | TEXT | **CHECK** `PENDING`/`IN_PROGRESS`/`COMPLETED`/`UNKNOWN_INTERRUPTED`/`SKIPPED` | 스텝 상태 |
+| `substep` | TEXT | **CHECK** `IDLE`/`PICKING`/`REGRASPING`/`TRANSPORT`/`PLACING`/`VERIFYING` | 서브스텝 (status와 병행 기록) |
+| `attempts` | INTEGER | DEFAULT 0 | 시도 횟수 |
+| `reason` | TEXT | — | 중단/실패 사유 |
+| `updated_at` | TEXT | NOT NULL | 갱신 시각 |
+
+### 5.3 인덱스
+- `idx_orders_status` ON `orders(status)`
+- `idx_steps_status` ON `brick_steps(order_id, status)`
+
+### 5.4 상태 라이프사이클 · 복구 로직
+- **스텝 전이**: `PENDING` →(mark_step_in_progress) `IN_PROGRESS` →(mark_step_completed) `COMPLETED`; 중단 시(mark_active_interrupted) **`UNKNOWN_INTERRUPTED`**; 스킵 결정 시 `SKIPPED`.
+- **중단 해결**: `apply_decision`(BrickDecision RETRY/SKIP) → `UNKNOWN_INTERRUPTED`를 `PENDING`(재시도) 또는 `SKIPPED`로. **`unresolved_interrupted_count()==0`이어야 재개 가능**.
+- **재기동 복구**: `recover_on_startup` — `IN_PROGRESS` 잔존 스텝 → `UNKNOWN_INTERRUPTED`; unresolved>0 → FSM `ABORTED`("재기동 복구 필요").
+- **주문 전이**: `_maybe_transition_aborted_to_paused` — 미해결 스텝 조건부 ABORTED→PAUSED.
+- **정리**: `prune_orders`(CANCELLED/DONE 삭제)·`delete_order`(CASCADE).
+
+### 5.5 데이터 흐름 (쓰기/읽기 주체)
+
+| 주체 | 쓰기 | 읽기 |
+|---|---|---|
+| **block_fsm** (StateDB 소유) | orders·brick_steps 전체 CRUD (create_order·mark_*·apply_decision·reset_step_for_pause) | get_order·list_orders·get_interrupted_steps·get_next_pending_step·get_placed_blocks·unresolved_interrupted_count |
+| **monitor** (HTTP/SSE) | — | fsm_bridge 경유 읽기 전용 (orders_summary·interrupted_steps → FsmStatus/SSE 투영) |
+| **client_web** | — | SubmitOrder 응답·FsmStatus 읽기 전용 |
+
+> **불변식**: `UNKNOWN_INTERRUPTED` 잔존 시 `db_synced=True` 보고 절대 금지 (`block_fsm.py:169`) — DB 중단 상태가 아비터 복구 불변식과 직접 연동.
