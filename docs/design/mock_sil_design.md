@@ -72,7 +72,7 @@
 
 ### 5.1 PhysicsMockBackend (상황인지 힘 주입)
 - `FaultInjectableMockBackend`을 상속하고 `force_down`/`wiggle_place`/`slide_to`를 상황별로 오버라이드한다.
-- **상황 판정**: 호출 컨텍스트(pick/press/place) 또는 월드 상태(블록 위치)로 판정한다.
+- **상황 판정(확정)**: `force_down` 파라미터로 추론한다 — `min_travel_mm>0`→접촉 감지(pick/calibrate), `min_travel_mm=0`→힘 램프(press), `wiggle_place`/`slide_to`→place. 레인 재고 조회는 `WorldState.active_lane`(게이트웨이 스킬이 pick 전 설정)로 한다. 인터페이스 수정 없음, fragile함은 테스트로 파라미터 규칙을 고정해 방어한다.
 - **힘 프로파일 예**:
   - pick: `exp_contact` 부근에서 접촉 감지(임계힘 도달) → `contact_z_mm` 반환 → `delta_z`로 REFILL/ABORT 판정이 가능하게.
   - press: 목표힘(20/25/30/35 N)까지 램프 → 도달 성공.

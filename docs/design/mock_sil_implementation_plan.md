@@ -45,11 +45,12 @@
 ### 단계 2 — `PhysicsMockBackend` (`robot_gateway/backends`)
 - **신규**: `src/robot_gateway/robot_gateway/backends/physics_mock_backend.py`
 - **내용**: `FaultInjectableMockBackend` 상속.
+  - **상황 판정(확정)**: `force_down` 파라미터 추론 — `min_travel_mm>0`→접촉 감지(pick/calibrate), `min_travel_mm=0`→힘 램프(press), `wiggle_place`/`slide_to`→place. 인터페이스 수정 없음.
   - `force_down`/`wiggle_place`/`slide_to`를 **상황인지** 오버라이드:
     - pick: `exp_contact` 부근 접촉 감지(임계힘 도달) → `contact_z_mm` 반환, `delta_z`로 REFILL/ABORT 판정 가능하게.
     - press: 목표힘(`push_n`)까지 램프 → 도달 성공.
     - place: wiggle/slide 접촉 시뮬레이션.
-  - **월드 상태 연동**: `WorldState` 참조("레인 비었음→REFILL")·갱신("잡았다/놓았다").
+  - **월드 상태 연동**: `WorldState.active_lane` 조회 → 레인 재고로 접촉/레인 빔 판정("레인 비었음→REFILL"). 백엔드는 *읽기*만 하며, 파지·배치 갱신(`pick_block`/`place_block`)은 조립 라이프사이클을 아는 `GatewaySkills`(단계 3)가 주도한다.
   - **기존 결함 훅 유지**: `force_down_z_override`·`force_down_bias_n`·`force_down_timeout`·`wiggle_engaged`·`slide_hit`·`inject_dsr_state`·`motion_delay_sec`.
 - **검증**: 단위 테스트(결함 주입 + 정상 프로파일, L2).
 
@@ -84,7 +85,7 @@
 
 ## 6. 리스크·구현 시 확인 항목
 
-1. **상황 판정 메커니즘**: `PhysicsMockBackend`가 pick/press/place를 어떻게 판정할까 — (a) 호출 컨텍스트 hint, (b) `force_down` 파라미터(`push_n`·`min_travel_mm`) 추론, (c) FSM 상태 참조. **구현 시 확인** — (b)가 무수정 가장 가볍지만 fragile, (a)가 명시적.
+1. **상황 판정 메커니즘**: **확정 — (b) 파라미터 추론 + `WorldState.active_lane`**. `force_down`의 `min_travel_mm>0`→접촉 감지(pick/calibrate), `min_travel_mm=0`→힘 램프(press), `wiggle_place`/`slide_to`→place. 레인 재고 조회는 `WorldState.active_lane`(게이트웨이 스킬이 pick 전 설정)로 한다. 인터페이스 수정 없음, fragile함은 테스트로 파라미터 규칙을 고정해 방어.
 2. **`WorldState` 스키마**: 레인 키 형식(`2x2/red` 등)·블록 식별자·개수 표현을 `station.yaml`/`robot_config.json` 레인 메타와 일치시킬지. **구현 시 확인**(N4 레인 메타 버그와 연동 주의).
 3. **`BlockWorld` 공존**: kinematics/RViz용 `BlockWorld`와 공유 `WorldState`의 역할 경계(이번엔 별건, 추후 통합 후보).
 4. **기존 `mock:=true` 동작 보존**: `PhysicsMockBackend` 도입이 기존 `MockBackend` 기반 테스트(163개)를 깨지 않도록 기본값 유지.
