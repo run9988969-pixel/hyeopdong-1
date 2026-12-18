@@ -1,0 +1,12 @@
+%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
+flowchart TD
+  A([힘 프리미티브 호출]) --> B[순응 제어 활성화]
+  B --> C{프리미티브 종류}
+  C -->|force_down| D[하강 가압 → 접촉 힘 임계 도달 시 정지]
+  C -->|wiggle_place| E[가압 + 주기 진동 → 목표 Z 도달 시 정지]
+  C -->|slide_to| F[가압 유지 + 저속 이동 → 측면 힘 감지 시 정지]
+  D --> G[유지 → 접촉 좌표 측정]
+  E --> G
+  F --> G
+  G --> H[힘 해제 — 항상 실행]
+  H --> I([결과 반환])

@@ -1,0 +1,9 @@
+%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
+flowchart TD
+  A([설계도 입력]) --> B[블록 정규화<br/>종류·위치·층]
+  B --> C[조립 순서 계산]
+  C --> D[규칙 검증<br/>경계·높이·지지·파지 간섭]
+  D --> E{통과?}
+  E -->|아니오| F([위반 목록 반환])
+  E -->|예| G[파지 축·재파지 선정]
+  G --> H([조립 계획 출력 — 순서된 스텝])

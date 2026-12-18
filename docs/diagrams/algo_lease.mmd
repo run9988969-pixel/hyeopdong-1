@@ -1,0 +1,12 @@
+%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
+flowchart TD
+  A([제어권 요청]) --> B{현재 보유자?}
+  B -->|보유·관리자 아님| C[거부 — 반납 대기 또는 비상 회수]
+  B -->|보유·관리자 선점| D[비상 회수 후 획득]
+  B -->|없음| E[토큰 발급 — 역할별 TTL]
+  D --> E
+  E --> F{보유자 동작}
+  F -->|갱신·검증| G[만료 연장]
+  F -->|반납| H[Release]
+  F -->|TTL 초과| I[자동 회수]
+  G --> F

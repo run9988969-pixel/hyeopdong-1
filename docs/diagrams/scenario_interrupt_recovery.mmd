@@ -1,0 +1,10 @@
+%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
+flowchart TD
+  A([단계 중단 발생]) --> B[해당 스텝을<br/>UNKNOWN_INTERRUPTED로 표시]
+  B --> C{작업자 결정}
+  C -->|다시 시도| D[스텝을 PENDING으로 되돌림]
+  C -->|건너뛰기| E[스텝을 SKIPPED로 표시]
+  D --> F{미해결 중단이<br/>남았나?}
+  E --> F
+  F -->|예| C
+  F -->|아니오| G([공정 재개])

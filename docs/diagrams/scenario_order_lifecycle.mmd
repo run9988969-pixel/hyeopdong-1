@@ -1,0 +1,13 @@
+%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
+flowchart TD
+  A([주문 제출]) --> B[QUEUED 대기]
+  B --> C[RUNNING 조립 진행]
+  C --> D{사건}
+  D -->|일시정지·블록 소진| E[PAUSED 정지]
+  D -->|수동 보급 필요| F[WAITING_PICKUP 보급 대기]
+  D -->|전 스텝 완료| G([DONE 완료])
+  D -->|실패·안전정지| H[ABORTED 중단]
+  D -->|작업자 취소| I([CANCELLED 취소])
+  E -->|재개| C
+  F -->|보급 확인| C
+  H -->|복구 결정 후| E

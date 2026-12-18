@@ -1,0 +1,9 @@
+%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
+flowchart TD
+  A([수동 조그 요청]) --> B[제어권 획득 — HMI_MANUAL]
+  B --> C[키 누름 → 연속 속도 명령]
+  C --> D{정지 조건}
+  D -->|키 뗌| E[즉시 정지]
+  D -->|하트비트 끊김 250ms| F[워치독 정지]
+  E --> G([조그 종료])
+  F --> G

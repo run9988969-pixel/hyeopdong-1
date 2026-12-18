@@ -1,0 +1,11 @@
+%%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
+flowchart TD
+  A([운반 계획 요청]) --> B[안전 높이 계산<br/>레인 높이 역전 방지]
+  B --> C{천장 한계 초과?}
+  C -->|예| D[경로 조정·거부]
+  C -->|아니오| E[그리퍼 충돌 검사]
+  E --> F{기배치 블록 간섭?}
+  F -->|예| G[격자 우회 경로]
+  F -->|아니오| H[직교 경로]
+  G --> H
+  H --> I([3점 경로 출력 — lift·transit·approach])
