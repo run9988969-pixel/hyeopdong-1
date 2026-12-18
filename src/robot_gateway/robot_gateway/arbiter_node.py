@@ -38,6 +38,7 @@ from hyeopdong_interfaces.srv import (
 from .arbiter_server import ARM_JOINTS, DEFAULT_ERROR_LOG_PATH, ErrorLogWriter, _rec_dict
 from .backend import CommandResult, RobotBackend
 from .backends.mock_backend import FaultInjectableMockBackend
+from .backends.physics_mock_backend import PhysicsMockBackend
 from .gateway import RobotGateway
 from .packml import PackMLState
 
@@ -76,6 +77,7 @@ class ArbiterLifecycleNode(LifecycleNode):
         node_name: str = 'm0609_arbiter_node',
         *,
         mock: bool = False,
+        physics_mock: bool = False,
         ns: str = 'dsr01',
         controller: str = 'dsr_controller2',
         debug: bool = False,
@@ -86,6 +88,7 @@ class ArbiterLifecycleNode(LifecycleNode):
     ):
         super().__init__(node_name, context=context)
         self._mock = bool(mock)
+        self._physics_mock = bool(physics_mock)
         self._ns = str(ns or 'dsr01').strip('/')
         self._controller = str(controller or 'dsr_controller2').strip('/')
         self._debug = bool(debug)
@@ -486,7 +489,9 @@ class ArbiterLifecycleNode(LifecycleNode):
         elif self._injected_backend is not None:
             self.gateway = RobotGateway(self._injected_backend)
         elif self._mock:
-            self.gateway = RobotGateway(FaultInjectableMockBackend())
+            # physics_mock:=true → 상황인지 물리 힘 주입(목업/SIL), 기본 → 명령 레벨 결함 주입 목업.
+            backend = PhysicsMockBackend() if self._physics_mock else FaultInjectableMockBackend()
+            self.gateway = RobotGateway(backend)
             self.gateway.on_robot_state_sample(self.gateway.backend.get_robot_state())
         else:
             self.gateway = self._start_dsr_io()
@@ -1322,6 +1327,7 @@ class ArbiterLifecycleNode(LifecycleNode):
 def main(argv=None):
     ap = argparse.ArgumentParser(description='m0609_arbiter_node ROS 2 Native Lifecycle Arbiter')
     ap.add_argument('--mock', action='store_true', help='FaultInjectableMockBackend로 실행')
+    ap.add_argument('--physics-mock', action='store_true', help='--mock과 함께: PhysicsMockBackend(상황인지 물리 힘 주입)로 실행')
     ap.add_argument('--ns', default='dsr01', help='로봇 네임스페이스 (기본 dsr01)')
     ap.add_argument('--controller', default='dsr_controller2', help='컨트롤러 이름 (기본 dsr_controller2)')
     ap.add_argument('--debug', action='store_true', help='디버그 모드: /<ns>/error JSONL 로그 기록')
@@ -1339,6 +1345,7 @@ def main(argv=None):
     node = ArbiterLifecycleNode(
         'm0609_arbiter_node',
         mock=args.mock,
+        physics_mock=args.physics_mock,
         ns=args.ns,
         controller=args.controller,
         debug=args.debug,

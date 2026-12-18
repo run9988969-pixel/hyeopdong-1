@@ -17,10 +17,14 @@ from launch_ros.actions import Node
 
 def _build_arbiter_node(context):
     mock_val = LaunchConfiguration('mock').perform(context).strip().lower()
+    physics_val = LaunchConfiguration('physics_mock').perform(context).strip().lower()
     ns_val = LaunchConfiguration('ns').perform(context).strip()
     args = ['--no-auto-activate', '--ns', ns_val]
     if mock_val in ('true', '1', 'yes', 'on'):
         args.append('--mock')
+        # mock 일 때만 물리 프로필 선택: physics_mock → 상황인지 힘 주입(목업/SIL).
+        if physics_val in ('true', '1', 'yes', 'on'):
+            args.append('--physics-mock')
     return [
         Node(
             package='robot_gateway',
@@ -70,6 +74,11 @@ def generate_launch_description() -> LaunchDescription:
         'mock',
         default_value='false',
         description='Run m0609_arbiter_node with mock robot backend',
+    )
+    physics_mock_arg = DeclareLaunchArgument(
+        'physics_mock',
+        default_value='false',
+        description='When mock:=true, use PhysicsMockBackend (situation-aware physics force injection) instead of FaultInjectableMockBackend',
     )
     ns_arg = DeclareLaunchArgument(
         'ns',
@@ -188,6 +197,7 @@ def generate_launch_description() -> LaunchDescription:
         skills_arg,
         script_dry_arg,
         mock_arg,
+        physics_mock_arg,
         ns_arg,
         enable_client_web_arg,
         hmi_host_arg,

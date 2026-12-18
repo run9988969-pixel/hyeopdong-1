@@ -10,6 +10,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from robot_gateway.backend import CommandResult
+from robot_gateway.sim_world_state import WorldState
 from .scene_plan import STUD_H, side_shift_plan
 from .skills import ABORT, OK, REFILL, VERIFY_FAIL, AssemblySkills, SkillResult
 from .station_loader import StationLoader, normalize_zyz_pose
@@ -286,6 +287,7 @@ class GatewaySkills(AssemblySkills):
         use_force_skills: bool = True,
         calibrate_first: bool = False,
         strict_force_check: Optional[bool] = None,
+        world_state: Optional[WorldState] = None,
     ):
         self.station = station_loader if station_loader is not None else StationLoader()
         self.transport_planner: TransportPlanner = (
@@ -302,6 +304,7 @@ class GatewaySkills(AssemblySkills):
         self.use_force_skills = bool(use_force_skills)
         self.calibrate_first = bool(calibrate_first)
         self.strict_force_check = strict_force_check
+        self.world_state = world_state   # 물리 월드 공유(레인 재고·파지·배치) — 목업/SIL 전용, 실물 경로는 None
         self.adapter: Optional[GatewayAdapter] = None
         self.holding: Optional[Dict[str, Any]] = None
         self.last_target_base: Optional[List[float]] = None
@@ -622,6 +625,8 @@ class GatewaySkills(AssemblySkills):
 
         btype = str(task.get('type', '2x2'))
         color = str(task.get('color', 'red'))
+        if self.world_state is not None:
+            self.world_state.active_lane = f'{btype}/{color}'   # PhysicsMockBackend 레인 재고 조회 컨텍스트
         pick_pose = self.station.get_lane_pick_pose(btype, color)
         if pick_pose is None:
             return SkillResult.fail(ABORT, f'공급 레인 좌표를 찾을 수 없습니다: {btype}/{color}')
@@ -742,6 +747,8 @@ class GatewaySkills(AssemblySkills):
                 return SkillResult.fail(ABORT, f'pick 출입점 진출 실패: {res_out.message}')
 
         self.holding = {'order': task.get('order'), 'id': task.get('id'), 'type': btype, 'color': color}
+        if self.world_state is not None:
+            self.world_state.pick_block(f'{btype}/{color}')   # 레인 감소 + 파지 갱신
         return SkillResult.success(f'레인 {btype}/{color} 집기 완료', pick_pose=grip_pose)
 
     def regrasp(self, task: Dict[str, Any]) -> SkillResult:
@@ -944,6 +951,8 @@ class GatewaySkills(AssemblySkills):
             return SkillResult.fail(ABORT, f'place 상승 실패: {up_res.message}')
 
         self.holding = None
+        if self.world_state is not None:
+            self.world_state.place_block()   # 파지 → 판 배치 갱신
         return SkillResult.success('내려놓기 완료', target_pose=dst_pose)
 
     def _press_target_poses(self, task: Dict[str, Any], fallback_pose: Sequence[float]) -> List[List[float]]:
