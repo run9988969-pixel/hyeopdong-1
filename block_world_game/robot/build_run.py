@@ -1387,6 +1387,8 @@ class Builder:
         if t['type'] == 'slope':
             exp = None      # 지붕 높이(28.5)는 가정이라 확인하지 않고 누르기만
         press = t['press']
+        centers = []        # 12/18 3×2: 귀퉁이 뒤 가운데를 한 번 더 누를 자리
+        recenter = False
         if t['type'] != 'slope' and press:
             # 한 귀퉁이부터 누르면 반대쪽이 들려 덜 끼워짐(12/15 칸 1 +1.5 mm) → 가운데 먼저, 그다음 네 귀퉁이
             # 12/16 가운데 = 누를 칸(받침 칸)들의 가운데. 다 받쳐진 블록은 블록 가운데와 같고, 걸친 블록은 받쳐진 쪽 가운데
@@ -1403,6 +1405,7 @@ class Builder:
                     rb.log(f'가운데 누르기 {CENTER_PRESS:g} N: z={zc:.2f} (돌기 사이 윗면이면 끼웠을 때 약 '
                            f'{exp - STUD_H:.2f})' if exp is not None else f'가운데 누르기: z={zc:.2f}')
                 rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW)
+                centers.append((cx, cy, name))
             # 12/17 가운데 + 양끝: 잡은 채로 끝까지 넣었으면 손가락 축과 직각인 축의 양끝 변 가운데(돌기 2개 사이)만 눌러
             #  두 끝 높이가 같고(손가락 축 둘레로 안 기욺) 목표 안이면 귀퉁이 누르기 생략. 아니면 아래 귀퉁이 누르기
             if hold_ok and full and exp is not None and len(press_groups(press, self.cfg['pitch_mm'])) == 1:
@@ -1417,6 +1420,9 @@ class Builder:
                 # 대각 순서: 한쪽을 누른 뒤 반대쪽
                 corners.sort(key=lambda q: (q[0] > (min(xs) + max(xs)) / 2, q[1] > (min(ys) + max(ys)) / 2))
                 press = [corners[0], corners[3], corners[1], corners[2]]
+                # 12/18 3×2: 길어서 귀퉁이를 누르면 반대쪽이 들려 귀퉁이마다 잰 높이가 안 맞음
+                #  → 가운데 → 네 귀퉁이 → 가운데, 높이 판정은 마지막 가운데 누르기 뒤 덜 들어간 칸만 다시 눌러서
+                recenter = t['type'] == '3x2' and len(centers) == 1
         def press_cell(name, px, py, top, steps):
             px, py = px + self.dx, py + self.dy
             rb.move([px, py, top + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW, f'누를 칸 {name}')
@@ -1435,6 +1441,16 @@ class Builder:
         rb.grip()
         # 1회차: 귀퉁이를 다 눌러 봄 (한 칸 실패해도 멈추지 않음, 12/15)
         bad = [i for i, (px, py, top) in enumerate(press, 1) if not press_cell(i, px, py, top, PRESS_STEPS)]
+        if recenter:
+            cx, cy, name = centers[0]
+            if bad:
+                rb.log(f'3×2 귀퉁이 {bad} 높이 안 맞음 → 가운데 다시 누른 뒤 그 칸만 다시 판정')
+            rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW, '3×2 ' + name + ' 한 번 더')
+            zc = rb.force_down('user', CENTER_PRESS, CENTER_PRESS * 0.75, PRESS_HOLD, label=f'가운데 다시 누르기 {CENTER_PRESS:g} N')
+            if zc is not None:
+                rb.log(f'가운데 다시 누르기 {CENTER_PRESS:g} N: z={zc:.2f}')
+            rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW)
+            bad = [i for i in bad if not press_cell(f'{i} 다시', *press[i - 1], PRESS_STEPS)]
         if bad and exp is not None:
             # 2회차: 덜 들어간 칸이 있으면 누를 칸 전부를 한 번씩 세게 → 덜 들어간 칸만 힘 올려 다시
             rb.log(f'⚠ 덜 들어간 칸 {bad} → 누를 칸 전체 {PRESS_ALL:g} N 한 번씩 누른 뒤 그 칸 다시')
