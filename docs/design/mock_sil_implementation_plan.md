@@ -56,7 +56,7 @@
 
 ### 단계 3 — 게이트웨이 경로 연동 (`block_control`)
 - **수정**: `src/block_control/block_control/gateway_skills.py`
-  - `GatewaySkills`가 내부 `holding`/`last_placed` 대신 공유 `WorldState` 사용(참조·갱신).
+  - `GatewaySkills`에 `world_state` 선택 인자 추가(목업/SIL 전용, 실물 경로는 `None`). 내부 `holding`/`last_placed`(조립 메타: order/id/기하)는 유지하고, 공유 `WorldState`(물리 월드: 레인 재고·파지/배치 식별)는 상보적으로 참조·갱신 — pick 전 `active_lane` 설정, pick/place 성공 시 갱신.
 - **수정**: `src/block_control/launch/cell_bringup.launch.py`
   - 목업 물리 프로필 선택 옵션(예: `physics_mock:=true`) 추가 — `mock:=true`일 때 `PhysicsMockBackend` 사용.
 - **검증**: 기동 확인 + 단일 블록 조립 목업 실행.

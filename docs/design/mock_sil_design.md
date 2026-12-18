@@ -61,7 +61,7 @@
 
 ### 결정 3 상세 (확정)
 - "월드 상태" = 블록/사물의 **상태 데이터 모델**(레인 재고·파지 여부·판 배치). 힘 주입 그 자체가 아니다.
-- 힘 주입자(`PhysicsMockBackend`)는 월드 상태를 **참조**("이 레인에 블록 있나? → 접촉 감지 여부")하고 **갱신**("잡았다")한다.
+- 힘 주입자(`PhysicsMockBackend`)는 월드 상태를 **참조**만 한다("이 레인에 블록 있나? → 접촉 감지 여부"). 파지·배치 갱신(`pick_block`/`place_block`)은 조립 라이프사이클을 아는 `GatewaySkills`가 주도한다(read/write 책임 분리).
 - 현재 분산 문제: `BlockWorld`(`sim_world.py:60`, `KinematicSkills`+RViz 종속) vs `GatewaySkills.holding/last_placed`(스킬 내부) vs `MockBackend`(pose만). 단일 권위 소스가 없어 불일치가 가능하다.
 - 확정: `BlockWorld`를 일반화한 공유 모듈로 통일한다.
 
