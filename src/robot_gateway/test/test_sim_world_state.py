@@ -80,6 +80,7 @@ def test_full_lifecycle_snapshot():
         "lanes": {"2x2/red": 1},
         "held": "3x2/blue",
         "placed": ["2x2/red"],
+        "active_lane": None,
     }
 
 
@@ -88,7 +89,21 @@ def test_reset_clears_state():
     ws.spawn_lane("2x2/red", 3)
     ws.pick_block("2x2/red")
     ws.reset()
-    assert ws.snapshot() == {"lanes": {}, "held": None, "placed": []}
+    assert ws.snapshot() == {"lanes": {}, "held": None, "placed": [], "active_lane": None}
+
+
+def test_active_lane_context():
+    """게이트웨이 스킬이 pick 전 설정하는 현재 작업 레인 컨텍스트."""
+    ws = WorldState()
+    assert ws.active_lane is None
+    ws.active_lane = "2x2/red"
+    assert ws.active_lane == "2x2/red"
+    assert ws.snapshot()["active_lane"] == "2x2/red"   # 스냅샷에 반영
+    ws.active_lane = None
+    assert ws.active_lane is None
+    ws.active_lane = "3x2/blue"
+    ws.reset()
+    assert ws.active_lane is None                       # reset 시 초기화
 
 
 def test_lane_keys_only_nonempty():

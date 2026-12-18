@@ -57,6 +57,7 @@ class WorldState:
         self._lanes: Dict[str, int] = {}        # 레인 키 → 블록 개수
         self._held: Optional[BlockRef] = None   # 그리퍼 파지 블록
         self._placed: List[BlockRef] = []       # 판에 놓인 블록
+        self._active_lane: Optional[str] = None  # 현재 작업 레인 (게이트웨이 스킬이 설정)
 
     # ---- 레인 재고 ----
     def spawn_lane(self, lane_key: str, count: int = 1) -> None:
@@ -121,6 +122,18 @@ class WorldState:
         with self._lock:
             return list(self._placed)
 
+    # ---- 작업 컨텍스트 ----
+    @property
+    def active_lane(self) -> Optional[str]:
+        """현재 작업 레인 키. 게이트웨이 스킬이 pick 전 설정, ``PhysicsMockBackend``가 재고 조회에 사용."""
+        with self._lock:
+            return self._active_lane
+
+    @active_lane.setter
+    def active_lane(self, lane_key: Optional[str]) -> None:
+        with self._lock:
+            self._active_lane = lane_key
+
     # ---- 스냅샷·리셋 ----
     def snapshot(self) -> dict:
         """상태 스냅샷(HMI·테스트·로그용). 레인 키 → 개수, held/placed는 키 문자열."""
@@ -129,6 +142,7 @@ class WorldState:
                 "lanes": dict(self._lanes),
                 "held": self._held.key if self._held else None,
                 "placed": [b.key for b in self._placed],
+                "active_lane": self._active_lane,
             }
 
     def reset(self) -> None:
@@ -137,3 +151,4 @@ class WorldState:
             self._lanes.clear()
             self._held = None
             self._placed.clear()
+            self._active_lane = None
