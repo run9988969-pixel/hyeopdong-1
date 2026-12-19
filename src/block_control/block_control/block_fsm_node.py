@@ -16,6 +16,7 @@
   * /cell/fsm/brick_decision (BrickDecision, auto_resume=False)
   * /cell/fsm/confirm_pickup (ConfirmPickup)
   * /cell/fsm/cancel_order (CancelOrder)
+  * /cell/fsm/get_order_steps (GetOrderSteps, 읽기 전용 — 관전 화면 블록 표시용)
 - Provides ActionServer:
   * /cell/fsm/run_order (RunOrder)
 """
@@ -42,6 +43,7 @@ from hyeopdong_interfaces.srv import (
     BrickDecision,
     CancelOrder,
     ConfirmPickup,
+    GetOrderSteps,
     SubmitOrder,
 )
 from robot_gateway.board_transform import compute_board_transform
@@ -195,6 +197,13 @@ class BlockFsmLifecycleNode(LifecycleNode):
                 self._handle_cancel_order,
                 callback_group=self._io_cb_group,
             )
+            # 읽기 전용: 관전 화면이 블록 쌓이는 모습을 그리도록 주문 단계 목록만 돌려준다.
+            self._steps_srv = self.create_service(
+                GetOrderSteps,
+                '/cell/fsm/get_order_steps',
+                self._handle_get_order_steps,
+                callback_group=self._io_cb_group,
+            )
             self._run_order_server = ActionServer(
                 self,
                 RunOrder,
@@ -254,7 +263,7 @@ class BlockFsmLifecycleNode(LifecycleNode):
             except Exception:
                 pass
             self._run_order_server = None
-        for attr in ('_submit_srv', '_decision_srv', '_pickup_srv', '_cancel_srv'):
+        for attr in ('_submit_srv', '_decision_srv', '_pickup_srv', '_cancel_srv', '_steps_srv'):
             srv = getattr(self, attr, None)
             if srv is not None:
                 try:
@@ -487,6 +496,58 @@ class BlockFsmLifecycleNode(LifecycleNode):
             resp.order_json = ''
             resp.violations_json = json.dumps(res.get('violations') or [], ensure_ascii=False)
             resp.message = str(res.get('error') or 'submit_order failed')
+        return resp
+
+    def _handle_get_order_steps(
+        self,
+        req: GetOrderSteps.Request,
+        resp: GetOrderSteps.Response,
+    ) -> GetOrderSteps.Response:
+        """주문의 블록 단계 목록을 읽기 전용으로 돌려준다 (DB 조회만, 상태 변경 없음)."""
+        resp.steps_json = '[]'
+        if not self._active or self.fsm is None or self.state_db is None:
+            resp.ok = False
+            resp.message = 'block_fsm_node is not active'
+            return resp
+        resp.fsm_state = str(self.fsm.state)
+        oid = (req.order_id or '').strip() or str(self.fsm.active_order_id or '')
+        if not oid:
+            # 진행 중 주문이 없으면 완성품 대기·일시정지·실행 중인 가장 최근 주문을 보여준다.
+            for status in ('RUNNING', 'PAUSED', 'WAITING_PICKUP'):
+                rows = self.state_db.list_orders(status=status, limit=100)
+                if rows:
+                    oid = str(rows[-1]['order_id'])
+                    break
+        if not oid:
+            resp.ok = False
+            resp.message = 'no active order'
+            return resp
+        try:
+            order = self.state_db.get_order(oid)
+        except Exception as exc:
+            resp.ok = False
+            resp.order_id = oid
+            resp.message = f'get_order failed: {exc}'
+            return resp
+        if order is None:
+            resp.ok = False
+            resp.order_id = oid
+            resp.message = 'order not found'
+            return resp
+        steps = [
+            {
+                'step_order': int(st['step_order']),
+                'block_id': str(st['block_id']),
+                'status': str(st['status']),
+                'substep': str(st['substep']),
+                'block': st['block'],
+            }
+            for st in order.get('steps') or []
+        ]
+        resp.ok = True
+        resp.order_id = oid
+        resp.steps_json = json.dumps(steps, ensure_ascii=False)
+        resp.message = 'OK'
         return resp
 
     def _resolve_decision_target(self, req_order_id: str, req_step_order: int) -> tuple[str, Optional[int]]:

@@ -27,6 +27,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/ConfirmPickup.srv"
   "srv/CancelOrder.srv"
   "srv/SaveCalibration.srv"
+  "srv/GetOrderSteps.srv"
   "action/ExecuteMotion.action"
   "action/RunOrder.action"
   DEPENDENCIES builtin_interfaces action_msgs

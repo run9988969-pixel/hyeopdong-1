@@ -36,6 +36,7 @@ from hyeopdong_interfaces.srv import (  # noqa: E402
     CancelOrder,
     ConfirmPickup,
     Estop,
+    GetOrderSteps,
     ManageLease,
     SubmitOrder,
     Transition,
@@ -183,6 +184,9 @@ class _CellHarness:
         )
         self.cancel_cli = self.client_node.create_client(
             CancelOrder, '/cell/fsm/cancel_order', callback_group=self.cb_group
+        )
+        self.steps_cli = self.client_node.create_client(
+            GetOrderSteps, '/cell/fsm/get_order_steps', callback_group=self.cb_group
         )
         self.run_order_cli = ActionClient(
             self.client_node,
@@ -394,6 +398,60 @@ def test_scenario1_submit_run_feedback_waiting_pickup_and_confirm(tmp_path):
             lambda: harness.latest_fsm_status is not None
             and harness.latest_fsm_status.fsm_state == IDLE
         )
+    finally:
+        harness.shutdown()
+
+
+def test_get_order_steps_read_only_progress(tmp_path):
+    """관전 화면용 읽기 전용 서비스: 주문 전 → 없음, 제출 후 → PENDING, 완료 후 → COMPLETED."""
+    harness = _CellHarness(skills_factory=lambda _st, _sp: MockSkills(), tmp_path=tmp_path)
+    try:
+        req = GetOrderSteps.Request()
+        resp = _call_srv(harness.steps_cli, req)
+        assert resp.ok is False
+        assert resp.message == 'no active order'
+        assert json.loads(resp.steps_json) == []
+
+        sub = harness.submit_order()
+        assert sub.ok is True
+        oid = sub.order_id
+
+        req = GetOrderSteps.Request()
+        req.order_id = oid
+        resp = _call_srv(harness.steps_cli, req)
+        assert resp.ok is True
+        assert resp.order_id == oid
+        steps = json.loads(resp.steps_json)
+        assert [s['step_order'] for s in steps] == list(range(1, len(steps) + 1))
+        assert len(steps) == sub.total_blocks
+        assert all(s['status'] == 'PENDING' for s in steps)
+        assert all(isinstance(s['block'], dict) and s['block_id'] for s in steps)
+
+        state_before = harness.fsm_node.fsm.state
+        gh = harness.send_run_order(order_id=oid)
+        assert gh.accepted is True
+        status, res = harness.wait_result(gh, timeout_sec=10.0)
+        assert status == GoalStatus.STATUS_SUCCEEDED
+        assert res.final_fsm_state == WAITING_PICKUP
+
+        # order_id 비우면 완성품 대기(WAITING_PICKUP) 중인 주문을 돌려준다.
+        resp = _call_srv(harness.steps_cli, GetOrderSteps.Request())
+        assert resp.ok is True
+        assert resp.order_id == oid
+        assert resp.fsm_state == WAITING_PICKUP
+        steps = json.loads(resp.steps_json)
+        assert len(steps) == sub.total_blocks
+        assert all(s['status'] == 'COMPLETED' for s in steps)
+
+        # 읽기만 하므로 조회 전후 FSM 상태가 바뀌지 않는다.
+        assert state_before == IDLE
+        assert harness.fsm_node.fsm.state == WAITING_PICKUP
+
+        req = GetOrderSteps.Request()
+        req.order_id = 'ord-does-not-exist'
+        resp = _call_srv(harness.steps_cli, req)
+        assert resp.ok is False
+        assert resp.message == 'order not found'
     finally:
         harness.shutdown()
 

@@ -44,6 +44,8 @@ MID_PRESS_STEPS = [25.0, 30.0, 35.0]   # (12/16 부터 안 씀) 중간 높이에
 FLAT_STEPS = [25.0, 30.0, 35.0]        # 12/16: 평평한 면(받쳐진 돌기 줄)만 누르기, 끼움 높이까지 힘을 올림
 SEAT_AMP = [1.0, 1.0, 0.0, 0.0, 0.0, 1.5]   # 흔들며 꽂기 크기 (mm, mm, -, -, -, °): 손가락이 옆 칸 돌기에 스칠 수 있어 2×2(1.5, 2°)보다 작게 (가정)
 SEAT_INSERT = 1.0                  # 흔들며 꽂기 목표: 블록 바닥이 돌기 윗면보다 이만큼 아래
+SEAT_MIN_OK = 0.5                  # 12/18 옆 블록 있는 자리: 목표(1.0)에 못 가도 이만큼 넘게 꽂혔으면 돌기는 맞은 것 → 놓고 누르기로 끼움 (12번 0.71 mm에서 멈춤, 가정)
+SEAT_JIG_LOOSE = 1.0               # 12/18 누름판 지붕(받침 4/4)·옆 블록 있음: 블록 바닥이 돌기 윗면 + 이만큼 안이면 돌기 위에 얹힌 것 → 놓고 누름판 (12번 두 번 모두 TCP −2.4에서 멈춤, 손가락 끝 간섭 추정, 가정)
 SEAT_TIMEOUT = 5.0
 SEAT_PUSH = 12.0                   # 4단계: 잡은 채로 힘 제어로 내려가 돌기에 살짝 꽂는 힘 (12/15 떨어뜨리는 문제)
 SEAT_MAX_DOWN = 8.0                # 얹는 높이에서 이만큼 넘게 내려가면 중단 (블록이 빠졌거나 미끄러짐)
@@ -157,9 +159,19 @@ def place_on_studs(b, t, C, g, gap, mid_depth, seat=SEAT_PUSH, pause=lambda m: N
                 rb.log(f'⚠ 흔들며 꽂기: {SEAT_TIMEOUT:g} s 안에 목표 높이 못 감 → 그 자리에서 놓음')
             else:
                 zc = rb.cur_z('user')
-                rb.move([X, Y, Z + 40.0, 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
-                raise Abort(f"순서 {t['order']} 지붕: 밀어 넣은 뒤에도 못 내려감 (z={zc}, 목표 ≤ {z_ok:.2f}) "
-                            f"→ 블록은 그리퍼에 잡혀 있음")
+                ins = None if zc is None else stud_top - (zc - (h - g))    # 블록 바닥이 돌기 윗면 아래로 들어간 깊이
+                if ins is not None and not flat and ins >= -SEAT_JIG_LOOSE:
+                    # 누름판으로 누를 지붕: 잡은 채 더 눌러도 손가락이 막힐 수 있음 → 잡은 채 누르기 건너뛰고 놓은 뒤 누름판
+                    rb.log(f'⚠ 흔들며 꽂기: 목표 {SEAT_INSERT:g} mm 에 못 감 (꽂힌 깊이 {ins:+.2f} mm, z={zc:.2f}, 목표 ≤ {z_ok:.2f}) '
+                           f'→ 돌기 위에 얹힘 (돌기 윗면 + {SEAT_JIG_LOOSE:g} mm 안), 잡은 채 누르기 건너뛰고 놓은 뒤 누름판으로 끼움')
+                    shallow = True
+                elif ins is not None and ins >= SEAT_MIN_OK:
+                    rb.log(f'⚠ 흔들며 꽂기: 목표 {SEAT_INSERT:g} mm 에 못 가고 {ins:.2f} mm 꽂힘 (z={zc:.2f}, 목표 ≤ {z_ok:.2f}) '
+                           f'→ {SEAT_MIN_OK:g} mm 넘게 꽂혀 돌기는 맞음, 그대로 이어서 눌러 끼움')
+                else:
+                    rb.move([X, Y, Z + 40.0, 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
+                    raise Abort(f"순서 {t['order']} 지붕: 밀어 넣은 뒤에도 못 내려감 (z={zc}, 목표 ≤ {z_ok:.2f}, "
+                                f"꽂힌 깊이 {'?' if ins is None else f'{ins:.2f}'} < {SEAT_MIN_OK:g} mm) → 블록은 그리퍼에 잡혀 있음")
         zs = rb.cur_z('user')
         if zs is not None:
             down = Z - zs

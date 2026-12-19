@@ -225,11 +225,11 @@ def test_ros2_bridge_least_privilege_orders_and_sanitization():
     http_thread.start()
 
     try:
-        # 1. Least-privilege check: ONLY /cell/fsm/submit_order client & 2 status subs
-        client_names = [c.srv_name for c in bridge.clients]
+        # 1. Least-privilege check: 주문 제출 1개 + 읽기 전용 단계 조회 client, 상태 구독 3개만
+        client_names = sorted(c.srv_name for c in bridge.clients)
         sub_names = sorted(s.topic_name for s in bridge.subscriptions)
-        assert client_names == ['/cell/fsm/submit_order']
-        assert sub_names == ['/cell/arbiter/status', '/cell/fsm/status']
+        assert client_names == ['/cell/fsm/get_order_steps', '/cell/fsm/submit_order']
+        assert sub_names == ['/cell/arbiter/status', '/cell/fsm/status', '/cell/station/config']
 
         # Wait for service discovery
         deadline = time.monotonic() + 5.0
@@ -404,3 +404,38 @@ def test_post_orders_returns_503_when_fsm_unavailable():
         http_thread.join(timeout=3.0)
         bridge.destroy_node()
         rclpy.try_shutdown(context=ctx)
+
+
+def test_post_designs_saves_json_and_sqlite_db(tmp_path):
+    srv = create_server('127.0.0.1', 0, standalone=True, design_root=tmp_path)
+    port = srv.server_address[1]
+    http_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    http_thread.start()
+    try:
+        # 1) Valid design -> 201 + folder containing JSON and block_world.db
+        sample_text = SAMPLE_HOUSE_PATH.read_text(encoding='utf-8')
+        body = json.dumps({'filename': 'sample.json', 'name': '테스트 집', 'game_json': sample_text}).encode('utf-8')
+        st, _hdrs, raw = _http_request(port, 'POST', '/api/designs', body=body)
+        assert st == 201
+        res = json.loads(raw.decode('utf-8'))
+        assert res['ok'] is True
+        assert res['design_id'].startswith('DSN-')
+        assert (tmp_path / res['folder'].split('/')[-1] / 'sample.json').is_file()
+        assert (tmp_path / res['folder'].split('/')[-1] / 'block_world.db').is_file()
+
+        # 2) Invalid game_json -> 422 (no extra folder created)
+        before_dirs = list(tmp_path.iterdir())
+        bad_body = json.dumps({'game_json': '{"blocks": []}'}).encode('utf-8')
+        st, _hdrs, raw = _http_request(port, 'POST', '/api/designs', body=bad_body)
+        assert st == 422
+        assert json.loads(raw.decode('utf-8'))['ok'] is False
+        assert list(tmp_path.iterdir()) == before_dirs
+
+        # 3) Missing game_json -> 400
+        st, _hdrs, raw = _http_request(port, 'POST', '/api/designs', body=b'{"nope": 1}')
+        assert st == 400
+        assert json.loads(raw.decode('utf-8'))['ok'] is False
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        http_thread.join(timeout=3.0)

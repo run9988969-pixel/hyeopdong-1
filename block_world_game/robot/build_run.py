@@ -45,6 +45,11 @@ TOOL_NAME, TCP_NAME = "Tool Weight", "GripperDA_v2"     # 펜던트에서 켜져
 V_FAST, A_FAST = 80, 80
 V_SLOW, A_SLOW = 25, 25
 V_CREEP = 10
+# 12/17 공정 시간 줄이기: 이동 높이 위 공중 이동만 빠르게 (도착 자세는 같아 위치 오차는 그대로). 값은 가정
+V_AIR_EMPTY, A_AIR_EMPTY = 200, 150     # 빈 손 (레인으로 갈 때 등)
+V_AIR_HELD, A_AIR_HELD = 130, 80        # 블록 든 손: 가속은 예전(80) 그대로 낮게 → 손 안에서 안 밀리게
+BLEND_R = 10.0                          # 공중 경유점(들어 올림 끝·이동 끝)에서 멈추지 않고 이어 가는 반경 mm (그만큼 모서리를 안쪽으로 질러감)
+LANE_EXIT = 10.0                        # 레인에서 잡고 이만큼(레인 벽 빠져나올 때)만 천천히 올림
 # 손목 나눠 돌리기 (12/16): 손목 C 가 크게 바뀌는 이동은 '그 자리에서 조인트 6만 천천히' 돌린 뒤 자세 고정 직선 이동
 # (지붕 높은 쪽 +180° 를 이동과 한 번에 하면 조인트 4~5 가 순간적으로 빨라짐). 값은 가정
 WRIST_TURN_MIN = 120.0     # 이보다 크게 바뀔 때만 나눔 (°). 일반 블록 레인↔판 ~90° 는 그대로 (7층 탑 문제 없었음)
@@ -63,24 +68,28 @@ SAFE_ABOVE_TOP = 40.0    # 지금까지 쌓인 가장 높은 윗면 + 이만큼 
 LANE_ABOVE = 40.0        # 레인 블록 (돌기) 윗면 위 대기 높이 - 가정 (레인 벽 높이 미정)
 LANE_LIFT = 50.0         # 잡은 뒤 들어 올리는 높이 - 가정
 PRESS_LIFT = 2.5         # 누른 뒤 열기 전에 올라가는 높이
+LANE_OPEN_LIFT = 10.0    # 12/17 레인 블록 짚은 뒤 이만큼 올라가서 그리퍼 벌림 (2.5 에서 벌리다 안전 정지, 가정)
 PLACE_START = 6.0        # 놓기: 계산한 높이 + 이만큼에서 흔들기 시작 (pick_place 와 같음, 12/14 10→6)
 ENGAGE_MARGIN = 3.0      # 흔들기: 놓기 높이 + 이만큼까지 내려가면 맞물린 것으로 봄
 
 # ---------- 힘 ----------
-LANE_PUSH, LANE_TH = 8.0, 6.0          # 레인 블록 살짝 누르기 (N) - 가정 5~10 N
+LANE_PUSH, LANE_TH = 12.0, 9.0         # 레인 블록 누르기 (N). 12/17 8/6 → 12/9 (블록을 레인 바닥에 더 확실히 앉힘)
+LANE_HOLD = 0.5                        # 레인 누른 채 머무는 시간 (s). 12/17 0.3 → 0.5
 LANE_EMPTY_MM = 8.0                    # 예상보다 이만큼 더 내려가면 레인이 빈 것
 LANE_HIGH_MM = 4.0                     # 예상보다 이만큼 높으면 블록이 걸쳐 있음 → 경고
 LANE_Z_TOL = 10.0                      # 레인 블록 윗면이 예상과 이만큼 넘게 다르면 중단 (좌표 Z 오류)
 TOUCH_PUSH, TOUCH_TH = 15.0, 10.0      # 판 높이 측정
-PRESS_STEPS = [20.0, 25.0, 30.0, 35.0] # 끼우기 (pick_place 와 같음)
+PRESS_STEPS = [20.0, 25.0, 30.0]       # 놓은 뒤 끼우기 (양끝·귀퉁이). 12/18 35 N 양끝 누르기 중 로봇 안전 정지 → 30 N까지 (30→35 N에 0.24 mm만 내려감)
 PRESS_HOLD = 1.0
+END_LEVEL_TOL = 1.0      # 12/17 양끝 누르기: 두 끝 높이 차가 이 안이면 손가락 축 둘레로 안 기울어진 것 (가정)
 HOLD_PRESS_STEPS = [25.0, 30.0, 35.0]   # 12/16: 걸친 블록·지붕은 놓기 전에 잡은 채로 이 힘으로 눌러 끼움 (가정)
+HOLD_ALL_STEPS = [20.0, 25.0, 30.0]     # 12/16: 다 받쳐진 3×2·2×2 잡은 채 누르기 (35 N 에서 힘 초과 안전 정지 → 낮춤, 가정)
 HOLD_TOL = 1.0                          # 블록 바닥이 끝까지 끼운 높이에서 이 안이면 끼운 것 (TCP 높이로 판단, 가정)
 WEAK_AMP = [0.5, 0.5, 0.0, 0.0, 0.0, 0.0]   # 12/16: 받침 약한 블록(걸침·지붕 위)은 판 X·Y ±0.5 mm, 회전 없이 흔듦 (가정)
 HOLD_SLIP = 3.0                         # 끝까지 끼운 높이보다 이만큼 더 내려가면 손가락이 미끄러진 것 → 그만 누름 (가정)
 PRESS_ANYWAY = 3.0       # 12/15: 밀어 넣고도 못 맞물렸을 때, 블록 바닥이 돌기 윗면 + 이만큼 안이면 그냥 놓고 누르기로 끼움
-PRESS_ALL = 35.0         # 12/15: 덜 들어간 칸이 있으면 누를 칸 전체를 이 힘으로 한 번씩
-PRESS_RETRY = [35.0, 40.0, 45.0]   # 그다음 덜 들어간 칸만 이 힘으로 다시 (가정)
+PRESS_ALL = 30.0         # 12/15: 덜 들어간 칸이 있으면 누를 칸 전체를 이 힘으로 한 번씩. 12/18 35 → 30 (안전 정지)
+PRESS_RETRY = [35.0]               # 그다음 덜 들어간 칸만 이 힘으로 다시 (가정). 12/18 35·40·45 → 35 하나 (35 N 넘으면 안전 정지 위험)
 CENTER_PRESS = 30.0      # 12/15: 끼우기 처음에 블록 가운데(돌기 사이 윗면)를 한 번 누름 (가정). 높이 판정은 안 함
 ROOF_GRIP_PRESS = 30.0   # 12/15 20→30. 지붕: 흔들어 놓은 뒤 잡은 채로 누르는 힘 (N). 한쪽만 누르면 낮은 쪽이 덜 꽂혀서 가운데로 누름. --roof-press 로 바꿈
 TOL_UP, TOL_DOWN = 1.0, 4.0            # 끼운 높이 허용 (목표보다 높으면 덜 들어감)
@@ -105,12 +114,24 @@ SLIDE_FLIM = 5.0                       # 옆 힘이 이만큼 늘면 멈춤 (옆
 SLIDE_V = 5.0                          # 미는 속도 mm/s
 SLIDE_OVER = 1.0                       # 원래 자리보다 이웃 쪽으로 이만큼까지 밂
 SLIDE_TIMEOUT = 8.0
-SIDE_WIGGLE = 1.5                      # 이웃이 있을 때 이웃 없는 축으로만 흔드는 크기 mm (판 좌표)
+GAP_ABOVE = 2.0                        # 12/17 양옆이 다 막힌 틈: 블록 바닥이 옆 블록 윗면 + 이만큼일 때까지만 위치 제어로 내려감
+GAP_AMP = 0.5                          # 12/17 양옆 막힌 틈: 막힌 축으로만 이만큼 흔들어 양쪽 벽 사이 가운데로 (회전 없음, 가정)
+GAP_TIMEOUT = 15.0                     # 그 아래는 순응 제어로 흔들며 내려감 (틈 깊이 ~20 mm, 가정)
+GAP_CLEAR = 5.0                        # 12/17 양옆 막힌 틈: 열린 축으로 옆 블록 끝보다 이만큼 더 비켜(틈 밖) 내려감 (2 → 5)
+GAP_SLIDE_LIFT = 1.5                   # 그 자리에서 블록 바닥 = 아래 돌기 윗면 + 이만큼 (밀 때 돌기에 안 걸리게 아래로 안 누름)
+GAP_SLIDE_MAX = 40.0                   # 비키는 거리가 이보다 길면 옆에서 밀어 넣기 안 함 (위에서 흔들며 내려가기)
+GAP_HIT_REST = 1.0                     # 밀다가 닿아 멈췄을 때 자리까지 이만큼 넘게 남으면 옆 블록 끝에 걸린 것
+GAP_BACK = 1.5                         # 걸리면 이만큼 뒤로 물러난 뒤 막힌 축으로 조금 옮겨 다시 밂
+GAP_STEPS = [0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1.0, -1.0, 1.25, -1.25, 1.5, -1.5]   # 다시 밀 때 막힌 축 위치 (자리 기준 mm, 가정) · 12/17 ±1.0 → ±1.5
+GAP_INSIDE_RETRY = 3                   # 12/17 틈 안에 들어간 뒤 멈추면 막힌 축은 그대로 열린 축으로만 다시 미는 횟수 (가정)
+SIDE_WIGGLE = 1.5                     # 이웃이 있을 때 이웃 없는 축으로만 흔드는 크기 mm (판 좌표)
 SEARCH_ON = False                      # 12/15: 옮겨 가며 흔들기 끔 → 못 맞물리면 그 자리에서 놓고 바로 누르기. True 면 다시 켬
 SEARCH_STEPS = [1.0, -1.0, 2.0, -2.0]  # 밀어 넣고도 못 내려가면 이웃 없는 축으로 이만큼 옮겨 다시 (12/15 -Y 어긋남)
 SEARCH_LIFT = 2.0                      # 옮기기 전에 들어 올리는 높이
 SEARCH_TIMEOUT = 3.0
 STX_SLIDE = [3000.0, 3000.0, 300.0, 200.0, 200.0, 200.0]   # 옆은 단단히(위치 제어), 위아래만 부드럽게
+STX_GAP_SLIDE = [3000.0, 3000.0, 3000.0, 200.0, 200.0, 200.0]   # 12/17 틈으로 밀기: 위아래도 단단히, 힘 제어 없음
+#   (0 N 힘 제어로 밀었더니 힘 센서 치우침을 없애려고 3.6 mm 떠올라 순서 24 못 내려감)
 SETTLE_TIME = 0.5
 STX_HARD = [3000.0, 3000.0, 500.0, 300.0, 300.0, 300.0]
 STX_SOFT = [1000.0, 1000.0, 500.0, 200.0, 200.0, 200.0]
@@ -121,6 +142,64 @@ GRIP_TIME, RESET_TIME = 1.0, 0.2
 
 class Abort(Exception):
     pass
+
+
+# 12/18 판 높이 저장: 처음 시작(--start 1 등)에 잰 판 돌기 높이를 주문(게임 JSON 파일 이름)별로 저장하고,
+# 실패 뒤 이어 하기(--start N>1)는 저장값을 읽어 판 터치를 건너뜀 (끼움 높이 확인·이동 높이 보정은 그대로 살아 있음)
+PLATE_DIR = Path.home() / '.local' / 'share' / 'hyeopdong1' / 'plate_meas'
+PLATE_MAX_AGE_H = 12.0                 # 이보다 오래된 저장값은 안 씀 (판을 옮겼을 수 있음, 가정)
+
+
+def plate_meas_path(game_json):
+    return PLATE_DIR / (Path(game_json).stem + '.json')
+
+
+def plate_load(game_json, cfg):
+    """(contact0, 설명) — 쓸 수 없으면 (None, 이유)"""
+    p = plate_meas_path(game_json)
+    if not p.exists():
+        return None, f'저장값 없음 ({p})'
+    try:
+        d = json.loads(p.read_text(encoding='utf-8'))
+        age_h = (time.time() - float(d['time'])) / 3600.0
+        if age_h > PLATE_MAX_AGE_H:
+            return None, f'저장값이 {age_h:.1f}시간 지남 (> {PLATE_MAX_AGE_H:g})'
+        if abs(float(d['plate_top_z_cfg']) - cfg['plate_top_z']) > 1e-6 or \
+                abs(float(d['tip']) - cfg.get('finger_tip_below_tcp_mm', 3.0)) > 1e-6:
+            return None, '설정 판 높이·손가락 끝 값이 저장 때와 다름'
+        return float(d['contact0']), f"{p.name} ({d.get('when', '')}, 순서 {d.get('order')}에서 잼, {age_h:.1f}시간 전)"
+    except Exception as e:      # 파일이 깨졌으면 다시 잼
+        return None, f'저장값 읽기 실패: {e}'
+
+
+def plate_save(game_json, cfg, contact0, order):
+    p = plate_meas_path(game_json)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({
+        'contact0': round(float(contact0), 3), 'order': order, 'time': time.time(),
+        'when': time.strftime('%Y-%m-%d %H:%M:%S'), 'plate_top_z_cfg': cfg['plate_top_z'],
+        'tip': cfg.get('finger_tip_below_tcp_mm', 3.0), 'game_json': str(Path(game_json).resolve()),
+    }, ensure_ascii=False, indent=1), encoding='utf-8')
+    return p
+
+
+def plate_init(b, a, run, cfg, dry):
+    """판 높이: --no-calib 이면 안 잼 / 이어 하기(--start>1, --recalib 아님)이고 저장값이 있으면 그 값 / 아니면 재고 저장"""
+    if a.no_calib or not run:
+        return
+    rb = b.rb
+    if a.start > 1 and not a.recalib:
+        c0, why = plate_load(a.game_json, cfg)
+        if c0 is not None:
+            b.contact0 = c0
+            rb.log(f'판 높이 측정 건너뜀 (이어 하기): 저장값 판 돌기 z={c0:.2f} → 판 윗면 {c0 - STUD_H - b.tip:.2f} '
+                   f'(설정 {cfg["plate_top_z"]}) — {why}')
+            return
+        rb.log(f'이어 하기지만 저장된 판 높이를 못 씀 ({why}) → 다시 잼')
+    b.calibrate(run[0])
+    if b.contact0 is not None and not dry:
+        p = plate_save(a.game_json, cfg, b.contact0, run[0]['order'])
+        rb.log(f'판 높이 저장: {p}')
 
 
 def vertical_abc(posx, yaw_off=0.0):
@@ -301,8 +380,9 @@ class DryRobot:
     def tool_yaw_b(self, p, frame):
         return wrap180(180.0 - p[5] + (self.user_yaw if frame == 'user' else 0.0))
 
-    def move(self, p, frame, v, label=''):
-        self.log(f"movel {frame:4} [{', '.join(f'{x:8.2f}' for x in p)}] v={v} {label}")
+    def move(self, p, frame, v, label='', a=None, r=0.0):
+        self.log(f"movel {frame:4} [{', '.join(f'{x:8.2f}' for x in p)}] v={v}" + (f" a={a}" if a else '') +
+                 (f" 이어 가기 r={r:g}" if r else '') + f" {label}")
         self.yaw_b = self.tool_yaw_b(p, frame)
         self.last = (list(p), frame)
 
@@ -351,8 +431,9 @@ class DryRobot:
         self.log(f'흔들며 내려놓기 {push:g} N, {ref} 기준 X ±{a[0]:g} Y ±{a[1]:g} mm ±{a[5]:g}° (사용자 z ≤ {z_ok:.2f} 이면 맞물림)')
         return True
 
-    def slide_to(self, p, v, f_lim, push, label=''):
-        self.log(f"옆으로 밀기 → user [{p[0]:.2f}, {p[1]:.2f}] v={v} 아래 {push:g} N, 옆 힘 {f_lim:g} N 늘면 멈춤 {label}")
+    def slide_to(self, p, v, f_lim, push, label='', timeout=None, stx=None):
+        self.log(f"옆으로 밀기 → user [{p[0]:.2f}, {p[1]:.2f}] v={v} " +
+                 (f'아래 {push:g} N' if push else '위아래 힘 제어 없음(높이 고정)') + f", 옆 힘 {f_lim:g} N 늘면 멈춤 {label}")
         return p[0], p[1], False
 
     def cur_z(self, frame):
@@ -424,10 +505,13 @@ class DsrRobot:
         except Exception as e:
             return None, f'{type(e).__name__}: {e}'
 
-    def move(self, p, frame, v, label=''):
+    def move(self, p, frame, v, label='', a=None, r=0.0):
         if label:   # 실물에서도 어느 동작에서 멈췄는지 알 수 있게
             self.log(f"→ {label} ({frame} z={p[2]:.2f})")
-        self.D.movel(self.posx(*p), v=v, a=v, ref=self.ref(frame))
+        if r:       # 12/17 공중 경유점: 반경 r 에 들어서면 다음 이동으로 이어 감 (멈추지 않음)
+            self.D.movel(self.posx(*p), v=v, a=a or v, radius=r, ref=self.ref(frame))
+        else:
+            self.D.movel(self.posx(*p), v=v, a=a or v, ref=self.ref(frame))
 
     def _target_rot(self, p, frame):
         D = self.D
@@ -594,14 +678,18 @@ class DsrRobot:
         f = self.D.get_tool_force(ref=self.D.DR_BASE)
         return float(f[0]), float(f[1])
 
-    def slide_to(self, p, v, f_lim, push, label=''):
+    def slide_to(self, p, v, f_lim, push, label='', timeout=None, stx=None):
         """위아래는 push N 으로 누르며 user p(x, y, z) 쪽으로 천천히 옆 이동. 옆 힘이 f_lim 늘면 멈춤.
-        (멈춘 x, y, 닿아서 멈췄는지) 반환"""
+        push 가 0 이면 힘 제어를 켜지 않음 (순응 제어 stx 만, 12/17 틈으로 밀기). (멈춘 x, y, 닿아서 멈췄는지) 반환"""
         D = self.D
-        fx0, fy0 = self.tool_fxy()
-        D.task_compliance_ctrl(STX_SLIDE)
+        D.task_compliance_ctrl(stx or STX_SLIDE)
         D.wait(0.5)
-        D.set_desired_force([0.0, 0.0, -push, 0.0, 0.0, 0.0], dir=F_DIR_Z)
+        if push:
+            D.set_desired_force([0.0, 0.0, -push, 0.0, 0.0, 0.0], dir=F_DIR_Z)
+            D.wait(0.3)
+        # 12/17 기준 옆 힘은 순응·힘 제어를 켠 뒤에 잼. 켜기 전에 재면 블록이 옆 벽을 누르던 힘(16번 Y 24.6 N)이
+        # 순응 제어로 풀리면서 5 N 넘게 변해, 움직이자마자 '닿음'으로 멈췄음
+        fx0, fy0 = self.tool_fxy()
         self.log(f'옆으로 밀기 시작 {label}: 목표 user ({p[0]:.2f}, {p[1]:.2f}), 시작 옆 힘 ({fx0:.1f}, {fy0:.1f}) N')
         D.amovel(self.posx(*p), v=v, a=v * 2, ref=self.USER)
         t0, hit = time.time(), False
@@ -615,7 +703,7 @@ class DsrRobot:
                     break
                 if D.check_motion() == 0:          # 0 = 멈춤 (목표 도착)
                     break
-                if time.time() - t0 > SLIDE_TIMEOUT:
+                if time.time() - t0 > (timeout or SLIDE_TIMEOUT):
                     self.stop_motion()
                     break
                 D.wait(0.01)
@@ -706,6 +794,7 @@ class Builder:
         z, path, how = self.scene.route(a, (x, y), held, g)
         if z is None:
             raise Abort(f'이동 경로 없음: {how}')
+        z += max(0.0, self.plate_shift())   # 12/17 잰 판이 설정보다 높으면 놓인 블록도 그만큼 높음 → 이동 높이도 올림
         if len(path) > 1:
             self.rb.log(f'경로: {how}')
         return z, path
@@ -715,14 +804,21 @@ class Builder:
         """지붕 든 채 우회 경유점 없는 직선 경로(레인→판, 레인→방향 바꾸기 자리)는 관절 이동 (12/16 실기: 직선 이동이면 관절 부하)"""
         return bool(held) and held.get('type') == 'slope' and len(path) == 1
 
-    def travel(self, p, frame, v, label, joint):
+    @staticmethod
+    def air(held):
+        """공중 이동 속도·가속 (12/17): 빈 손은 빠르게, 블록 든 손은 가속 낮게"""
+        if held and held.get('type') == 'slope':
+            return V_FAST, A_FAST           # 지붕 든 손은 예전 그대로 (12/16 삐걱임)
+        return (V_AIR_HELD, A_AIR_HELD) if held else (V_AIR_EMPTY, A_AIR_EMPTY)
+
+    def travel(self, p, frame, v, label, joint, a=None, r=0.0):
         """이동 높이에서 목표 위로: joint 면 관절 이동(movej, 높이 미리 확인), 안 되면 직선 이동"""
         if joint:
             ok, why = self.rb.move_joint(p, frame, label)
             if ok:
                 return
             self.rb.log(f'관절 이동 안 함 ({why}) → 직선 이동')
-        self.rb.move(p, frame, v, label)
+        self.rb.move(p, frame, v, label, a=a, r=r)
 
     def go_user(self, x, y, C, held=None, g=None, label='', v=None):
         """판 위 (x, y) 위로 장애물을 피해 이동. 이동 높이(사용자 z) 반환"""
@@ -731,25 +827,29 @@ class Builder:
         # 손목이 WRIST_TURN_MIN 넘게 바뀌면(지붕 높은 쪽 +180° 등) 손목은 그대로 둔 채 이동하고
         # 도착한 자리 위 공중(이동 높이)에서 조인트 6만 돌림 (12/16: 멀리 뻗은 레인 자세에서 돌리면 관절 부하)
         big = self.rb.need_turn([0, 0, 0, 0, 180, C], 'user')
+        va, aa = self.air(held)
+        if v is not None:
+            va, aa = v, None
         if big:
             c0 = round(self.rb.cur_c_user(), 3)
             self.rb.rise(z, self.O_z + z, '이동 높이로 수직 상승 (손목은 그대로)')
         for i, (wx, wy) in enumerate(path[:-1], 1):
             p = [wx, wy, z, 0, 180, c0]
             self.check_reach(p, 'user', f'우회 경유점 {i}')
-            self.rb.move(p, 'user', v or V_FAST, f'우회 경유점 {i}')
+            self.rb.move(p, 'user', va, f'우회 경유점 {i}', a=aa, r=BLEND_R)
         p = [x, y, z, 0, 180, C]
         joint = self.roof_joint(held, path)
         if big:
             pc = [x, y, z, 0, 180, c0]
             self.check_reach(pc, 'user', label or '이동')
-            self.travel(pc, 'user', v or V_FAST, (label + ' (손목 그대로)').strip(), joint)
+            self.travel(pc, 'user', va, (label + ' (손목 그대로)').strip(), joint, a=aa)
             if not self.rb.turn_wrist(p, 'user', '(놓을 자리 위 공중에서 손목 맞추기)'):
                 self.check_reach(p, 'user', label or '이동')
                 self.rb.move(p, 'user', V_SLOW, '손목 맞추기 (제자리 직선 이동)')
         else:
             self.check_reach(p, 'user', label or '이동')
-            self.travel(p, 'user', v or V_FAST, label, joint)
+            # 이동 끝(놓을 자리 위)은 이어 가기: 바로 다음이 같은 자리 수직 접근이라 모서리만 안쪽으로 질러감
+            self.travel(p, 'user', va, label, joint, a=aa, r=BLEND_R)
         self.pos, self.C = (x, y), C
         return z
 
@@ -758,6 +858,7 @@ class Builder:
         u = path_plan.base_to_user(self.cfg, bx, by)
         z, path = self.leg(*u, held, g)
         c0 = self.C if self.C is not None else 0.0
+        va, aa = self.air(held)
         if self.rb.need_turn([0, 0, 0, *abc], 'base'):
             self.rb.rise(z, self.O_z + z, '손목 돌리기 전 이동 높이로 수직 상승')
         if self.rb.turn_wrist([0, 0, 0, *abc], 'base', '(이동 전 손목 맞추기)'):
@@ -765,11 +866,11 @@ class Builder:
         for i, (wx, wy) in enumerate(path[:-1], 1):
             p = [wx, wy, z, 0, 180, c0]
             self.check_reach(p, 'user', f'우회 경유점 {i}')
-            self.rb.move(p, 'user', V_FAST, f'우회 경유점 {i}')
+            self.rb.move(p, 'user', va, f'우회 경유점 {i}', a=aa, r=BLEND_R)
         zb = max(z_min_b, self.O_z + z)
         p = [bx, by, zb, *abc]
         self.check_reach(p, 'base', label or '이동')
-        self.travel(p, 'base', V_FAST, label, self.roof_joint(held, path))
+        self.travel(p, 'base', va, label, self.roof_joint(held, path), a=aa, r=BLEND_R)
         self.pos, self.C = u, None
         return zb
 
@@ -821,6 +922,107 @@ class Builder:
         return sx, sy, amp, (f"옆 블록 {','.join(sorted(nb))} → 반대로 ({sx:+.1f}, {sy:+.1f}) mm 비켜 내려감, "
                              f"판 {free}±{SIDE_WIGGLE:g} mm 와 회전 ±{NEIGHBOR_AMP[5]:g}° 만 흔들기")
 
+    def _box(self, u):
+        P = self.cfg['pitch_mm']
+        w, d = u['size_cells']
+        x, y = u.get('place_nom', u['place'][:2])
+        return (x - w * P / 2, x + w * P / 2, y - d * P / 2, y + d * P / 2)
+
+    def gap_slide_plan(self, t, X, Y, Zc):
+        """12/17 양옆 막힌 틈: 열린 축 쪽 틈 밖(옆 블록 끝 + GAP_CLEAR)으로 비킬 (sx, sy, 열린 축 0/1, 문구). 못 하면 None.
+        한 축 양쪽이 막히고 다른 축은 비어 있을 때만. 비킨 자리·미는 길에 블록이 있거나 그리퍼가 닿으면 반대쪽, 둘 다 안 되면 None"""
+        nb = self.neighbours(t)
+        if {'+X', '-X'} <= nb and not nb & {'+Y', '-Y'}:
+            ax = 1                      # 열린 축 Y 로 밀어 넣음
+        elif {'+Y', '-Y'} <= nb and not nb & {'+X', '-X'}:
+            ax = 0
+        else:
+            return None
+        x0, x1, y0, y1 = self._box(t)
+        lo, hi = ((x0, x1), (y0, y1))[ax]             # 열린 축 구간
+        blo, bhi = ((x0, x1), (y0, y1))[1 - ax]       # 막힌 축 구간
+        bottom = t['base_mm'] + STUD_H + GAP_SLIDE_LIFT   # 밀 때 블록 바닥 (판 기준)
+        obst = []
+        for o in self.placed:
+            if o['base_mm'] + o['height_mm'] <= bottom + 0.2 or o['base_mm'] >= t['base_mm'] + t['height_mm']:
+                continue                # 아래층(받침) · 더 위 블록은 밀 때 안 닿음
+            b = self._box(o)
+            obst.append(((b[0], b[1]), (b[2], b[3]))[ax] + ((b[0], b[1]), (b[2], b[3]))[1 - ax])
+        walls = [o for o in obst if o[2] < bhi + 0.5 and o[3] > blo - 0.5]   # 막힌 축으로 붙어 있거나 겹침
+        cands = []
+        for d in (1.0, -1.0):
+            s = max([(o[1] - lo) if d > 0 else (hi - o[0]) for o in walls] + [0.0]) + GAP_CLEAR
+            if s > GAP_SLIDE_MAX:
+                continue
+            a0, a1 = (lo, hi + s) if d > 0 else (lo - s, hi)            # 미는 길 (열린 축)
+            if any(o[0] < a1 - 0.2 and o[1] > a0 + 0.2 and o[2] < bhi - 0.2 and o[3] > blo + 0.2 for o in obst):
+                continue                # 미는 길·비킨 자리에 블록
+            sx, sy = (d * s, 0.0) if ax == 0 else (0.0, d * s)
+            if self.scene.descent_hits(t, X + sx, Y + sy, Zc + STUD_H + GAP_SLIDE_LIFT, t.get('grip', 'y')):
+                continue                # 비킨 자리로 내려가면 그리퍼가 닿음
+            cands.append((s, sx, sy))
+        if not cands:
+            return None
+        s, sx, sy = min(cands)
+        axn = 'XY'[ax]
+        return sx, sy, ax, (f"양옆 막힘 ({','.join(sorted(nb))}) → 열린 축 {axn} 로 {sx + sy:+.1f} mm 틈 밖에 내려가 "
+                            f"{axn} 로 밀어 넣음 (블록 바닥 = 돌기 위 {GAP_SLIDE_LIFT:g} mm, 걸리면 막힌 축으로 "
+                            f"{GAP_STEPS[0]:g} mm 씩 옮겨 다시)")
+
+    def gap_slide_in(self, t, X, Y, Zs, C, sx, sy, ax):
+        """틈 밖 (X+sx, Y+sy, Zs) 에서 자리 (X, Y) 로 밂 (열린 축 ax). 옆 블록 끝에 걸리면 GAP_BACK 물러나
+        막힌 축으로 GAP_STEPS 위치로 조금씩 옮겨 다시 밂. (들어간 x, y) 또는 None(전부 걸림)
+        12/17 (16번): 블록 앞이 이미 옆 블록 사이에 들어간 뒤 멈추면(틈 안 마찰 추정) 막힌 축은 옮기지 않고
+        (옮기면 양옆 벽만 누름) 열린 축으로만 GAP_INSIDE_RETRY 번 다시 밂. 그래도 안 되면 틈 밖으로 빼낸 뒤에
+        막힌 축을 옮김"""
+        rb = self.rb
+        s = abs(sx + sy)
+        e = (sx / s, sy / s)                          # 틈 밖 쪽 단위 방향
+        entry = s - GAP_CLEAR                         # 자리까지 이보다 덜 남으면 블록 앞이 옆 블록 사이에 들어간 것
+        offs = [0.0] + GAP_STEPS
+        rem = s                                       # 지금 자리에서 밀 거리 (제한 시간용)
+        k, tries = 0, 0
+        while True:
+            off = offs[k]
+            tx, ty = (X, Y + off) if ax == 0 else (X + off, Y)   # 막힌 축으로 옮긴 자리
+            x, y, hit = rb.slide_to([tx, ty, Zs, 0, 180, C], SLIDE_V, SLIDE_FLIM, 0.0, stx=STX_GAP_SLIDE,
+                                    timeout=rem / SLIDE_V + 4.0,
+                                    label=f"순서 {t['order']} 틈으로" + (f" (막힌 축 {'YX'[ax]} {off:+.2f})" if k else '') +
+                                          (f" (틈 안 다시 {tries}/{GAP_INSIDE_RETRY})" if tries else ''))
+            rest = (x - tx) * e[0] + (y - ty) * e[1]  # 자리까지 남은 거리 (틈 밖 쪽 +)
+            zn = rb.cur_z('user')
+            rb.log(f"틈으로 밀기: {'닿아서 멈춤' if hit else '끝까지 감'} user ({x:.2f}, {y:.2f}), 자리까지 {rest:+.2f} mm" +
+                   (f", 높이 z={zn:.2f} (밀기 높이 {Zs:.2f}에서 {zn - Zs:+.2f})" if zn is not None else ''))
+            if rest <= GAP_HIT_REST:
+                return x, y
+            inside = rest < entry - 0.5
+            if inside and tries < GAP_INSIDE_RETRY:
+                # 틈 안에서 멈춤 → 막힌 축은 그대로, 조금 물러나 열린 축으로만 다시
+                tries += 1
+                rb.log(f"틈 안으로 {entry - rest:.1f} mm 들어간 뒤 멈춤 (옆 블록 사이 마찰 추정) → 막힌 축 {'YX'[ax]} {off:+.2f} 그대로, "
+                       f"{GAP_BACK:g} mm 물러나 열린 축으로만 다시 밂 {tries}/{GAP_INSIDE_RETRY}")
+                rb.move([x + e[0] * GAP_BACK, y + e[1] * GAP_BACK, Zs, 0, 180, C], 'user', V_CREEP, '걸림 → 뒤로 물러남')
+                rem = rest + GAP_BACK
+                continue
+            k += 1
+            if k >= len(offs):
+                return None
+            tries = 0
+            n = offs[k]
+            if inside:
+                # 막힌 축은 틈 밖에서만 옮김 (틈 안에서 옮기면 양옆 벽을 누름)
+                bx, by = tx + e[0] * s, ty + e[1] * s
+                rb.move([bx, by, Zs, 0, 180, C], 'user', V_CREEP, '틈 밖으로 빼냄 (막힌 축 옮기기 전)')
+                rem = s
+            else:
+                # 옆 블록 끝(입구)에 걸림 (또는 제한 시간) → 뒤로 물러나 막힌 축으로 다음 위치만큼 옮겨 다시
+                bx, by = x + e[0] * GAP_BACK, y + e[1] * GAP_BACK
+                rb.move([bx, by, Zs, 0, 180, C], 'user', V_CREEP, '걸림 → 뒤로 물러남')
+                rem = rest + GAP_BACK
+            rb.log(f"다시 밀기 {k}/{len(GAP_STEPS)}: 막힌 축 {'YX'[ax]} {n:+.2f} mm 로 옮김")
+            rb.move([bx, Y + n, Zs, 0, 180, C] if ax == 0 else [X + n, by, Zs, 0, 180, C],
+                    'user', V_CREEP, '막힌 축으로 조금 옮김')
+
     def slide_in(self, t, X, Y, Zs, C, sx, sy):
         """(X+sx, Y+sy, Zs) 에서 이웃 쪽으로 밀어 원래 자리 (X, Y) (+SLIDE_OVER) 까지. 멈춘 (x, y) 반환"""
         rb = self.rb
@@ -834,11 +1036,45 @@ class Builder:
                f"{rest:+.2f} mm" + (' (블록이 손가락에서 이웃 쪽으로 치우쳐 잡혔을 가능성)' if hit and rest > 0.5 else ''))
         return x, y
 
-    def hold_press(self, t, z_full, label='', amp=None):
+    def press_ends(self, t, press, exp, C):
+        """12/17 양끝 누르기. 손가락이 ±Y 면을 잡으면(grip y) X 양끝, ±X 면이면 Y 양끝의 변 가운데를 누름.
+        두 끝 모두 목표 위 TOL_UP 안이고 서로 높이 차가 END_LEVEL_TOL 안이면 True"""
+        rb = self.rb
+        ax = 0 if t.get('grip', 'y') == 'y' else 1          # 양끝을 잡을 축 (손가락 축과 직각)
+        vals = [q[ax] for q in press]
+        mid = sum(q[1 - ax] for q in press) / len(press)
+        top = press[0][2]
+        zs = []
+        for k, e in enumerate((min(vals), max(vals)), 1):
+            px, py = (e, mid) if ax == 0 else (mid, e)
+            px, py = px + self.dx, py + self.dy
+            name = f"양끝 {k} ({'X' if ax == 0 else 'Y'} {'−' if k == 1 else '+'}쪽 변 가운데)"
+            rb.move([px, py, top + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW, name)
+            z = None
+            for f in PRESS_STEPS:
+                z = rb.force_down('user', f, f * 0.75, PRESS_HOLD, label=f'{name} 누르기 {f} N')
+                if z is None or z <= exp + TOL_UP:
+                    break
+            rb.move([px, py, top + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW)
+            if z is None:               # 드라이런
+                continue
+            rb.log(f'{name}: z={z:.2f} (돌기 위 닿으면 {exp:.2f}, 돌기 사이 윗면이면 {exp - STUD_H:.2f})')
+            zs.append(z)
+        if len(zs) < 2:
+            rb.log('양끝 누르기 (드라이런: 실기에선 두 끝 높이 같고 목표 안이면 귀퉁이 누르기 생략)')
+            return False
+        d = abs(zs[0] - zs[1])
+        ok = max(zs) <= exp + TOL_UP and min(zs) >= exp - STUD_H - TOL_DOWN and d <= END_LEVEL_TOL
+        rb.log(f"양끝 높이 차 {d:.2f} mm (허용 {END_LEVEL_TOL:g}) → " +
+               ('끼움 확인, 귀퉁이 누르기 생략' if ok else '⚠ 기울었거나 덜 들어감 → 귀퉁이 누르기로'))
+        return ok
+
+    def hold_press(self, t, z_full, label='', amp=None, steps=None):
         """12/16 놓기 전에 잡은 채로 아래로 눌러 끼움 (손을 놓는 순간 걸친 블록·지붕이 넘어지는 문제).
         z_full = 끝까지 끼웠을 때 TCP 높이. 그 + HOLD_TOL 안에 들어오면 멈춤. 반환: 끼웠으면 True"""
         rb = self.rb
-        for f in HOLD_PRESS_STEPS:
+        steps = steps or HOLD_PRESS_STEPS
+        for f in steps:
             if amp is not None:     # 12/16 누르면서 앞뒤·양옆 살짝 흔들기 (판 X·Y)
                 rb.wiggle_place(z_full + HOLD_TOL, push=f, amp=amp, ref='user')
                 z = rb.cur_z('user')
@@ -852,7 +1088,7 @@ class Builder:
                 return False
             if z <= z_full + HOLD_TOL:
                 return True
-        rb.log(f'⚠ {label}잡은 채로 {HOLD_PRESS_STEPS[-1]:g} N 에도 끝까지 안 들어감 → 놓고 받쳐진 칸 누르기로 넘어감')
+        rb.log(f'⚠ {label}잡은 채로 {steps[-1]:g} N 에도 끝까지 안 들어감 → 놓고 받쳐진 칸 누르기로 넘어감')
         return False
 
     def seat_search(self, t, x0, y0, z_full, z_ok, C, amp, push=20.0):
@@ -949,7 +1185,7 @@ class Builder:
         rb.move([p[0], p[1], above, *abc], 'base', V_SLOW, '레인 대기')
         # 힘 제어는 느리므로 예상 접촉 LANE_FORCE_START 위까지는 천천히 movel (pick_place 와 같은 방식)
         rb.move([p[0], p[1], exp_contact + LANE_FORCE_START, *abc], 'base', V_CREEP, '누르기 시작 높이')
-        z = rb.force_down('base', LANE_PUSH, LANE_TH, hold=0.3, label='레인 블록 누르기', timeout=LANE_TIMEOUT,
+        z = rb.force_down('base', LANE_PUSH, LANE_TH, hold=LANE_HOLD, label='레인 블록 누르기', timeout=LANE_TIMEOUT,
                           min_travel=MIN_TRAVEL)
         if z is not None:
             d = z - exp_contact
@@ -968,15 +1204,16 @@ class Builder:
         # 잡는 높이 = 잰 윗면(돌기 위 접촉) − 손가락 끝 − 돌기 − 잡는 깊이(13.5). 교시 Z 는 위치 추정에만 씀
         grip_z = top_z - self.tip - stud - self.g
         rb.log(f'잡는 높이 z={grip_z:.2f} (윗면 − {self.g} mm, 교시 {gz:.2f}에서 {grip_z - gz:+.2f})')
-        rb.move([p[0], p[1], top_z + PRESS_LIFT, *abc], 'base', V_CREEP, '살짝 올라감')
+        rb.move([p[0], p[1], top_z + LANE_OPEN_LIFT, *abc], 'base', V_CREEP, '그리퍼 벌리는 높이 (블록 윗면 위)')
         rb.release()
         rb.move([p[0], p[1], grip_z, *abc], 'base', V_CREEP, '잡는 높이')
         rb.grip()
-        rb.move([p[0], p[1], grip_z + LANE_LIFT, *abc], 'base', V_CREEP, '들어 올리기')
+        # 12/17 처음 LANE_EXIT(레인 벽 빠져나올 때)만 천천히, 그 위는 든 손 공중 속도로 올라가 이동으로 이어 감
+        rb.move([p[0], p[1], grip_z + LANE_EXIT, *abc], 'base', V_CREEP, '들어 올리기 (레인 빠져나오기)')
         # 다음 이동(레인 → 놓을 자리)에 필요한 높이까지 그 자리에서 올라감 (잡은 블록 포함)
         tx, ty = t['place'][0] + self.dx, t['place'][1] + self.dy
         rb.move([p[0], p[1], max(grip_z + LANE_LIFT, self.lift_for(p[0], p[1], t, self.g, tx, ty)), *abc],
-                'base', V_SLOW)
+                'base', V_AIR_HELD, '들어 올리기', a=A_AIR_HELD, r=BLEND_R)
         return self.g
 
     # ---------- 방향 바꾸기 자리 ----------
@@ -1020,9 +1257,16 @@ class Builder:
         Z = Z_new
         X, Y = X + self.dx, Y + self.dy
         sx, sy, amp, msg = self.side_shift(t, SLIDE_SHIFT / SIDE_SHIFT)
+        gap = bool(msg) and sx == 0.0 and sy == 0.0
+        if gap:
+            # 12/17 양옆 막힌 틈: 열린 축으로 흔들면 앞뒤로 옆 블록 모서리에 걸림 → 막힌 축으로만 작게 (가로 사이 = X, 세로 사이 = Y)
+            nb = self.neighbours(t)
+            amp = [GAP_AMP if {'+X', '-X'} <= nb else 0.0, GAP_AMP if {'+Y', '-Y'} <= nb else 0.0, 0.0, 0.0, 0.0, 0.0]
+            msg = msg.split(' mm 비켜')[0] + f" mm 비켜 내려감, 막힌 축 {'X ' if amp[0] else ''}{'Y ' if amp[1] else ''}±{GAP_AMP:g} mm 만 흔들기 (회전 없음)"
         # 12/16 받침이 약한 블록(일부만 받쳐짐 · 지붕 위): 크게 흔들거나 돌리면 허공·경사 쪽으로 굴러 떨어짐
         sup = t.get('support')
         full = sup is None or sup[0] >= sup[1]
+        hold_ok = False         # 12/17 다 받쳐진 블록을 잡은 채로 끝까지(+1 mm) 넣었는지 → 양끝 누르기로 줄일 수 있음
         weak = t['type'] != 'slope' and (not full or t.get('on_roof'))
         if weak:
             amp = WEAK_AMP if amp is None else [WEAK_AMP[0] if amp[0] else 0.0, WEAK_AMP[1] if amp[1] else 0.0,
@@ -1038,7 +1282,56 @@ class Builder:
                      self.scene.descent_hits(t, X + sx, Y + sy, Zc + STUD_H + SLIDE_LIFT, t.get('grip', 'y'))]
         if hits:
             raise Abort(f"순서 {t['order']}: 내려가면 그리퍼가 닿음 — {'; '.join(hits)} (블록은 잡혀 있음)")
-        if not msg:
+        plan = self.gap_slide_plan(t, X, Y, Zc) if gap else None
+        if plan:
+            # 12/17 양옆 막힌 틈 (사용자 요청): 열린 축 쪽 틈 밖에 돌기 바로 위까지 내려가 → 옆으로 밀어 틈에 넣음.
+            #  옆 블록 끝에 걸리면 물러나 막힌 축으로 조금씩 옮겨 다시 → 자리에서 막힌 축으로만 작게 흔들며 내려감
+            gx, gy, ax, gmsg = plan
+            rb.log(gmsg)
+            Zs = Z + STUD_H + GAP_SLIDE_LIFT
+            su = self.go_user(X + gx, Y + gy, C, held=t, g=g, label='틈 밖 (열린 축으로 비킴)')
+            rb.move([X + gx, Y + gy, approach, 0, 180, C], 'user', V_SLOW, '접근')
+            rb.move([X + gx, Y + gy, Zs + 6.0, 0, 180, C], 'user', V_SLOW)
+            rb.move([X + gx, Y + gy, Zs, 0, 180, C], 'user', V_CREEP, f'밀기 시작 높이 (틈 밖, 돌기 위 {GAP_SLIDE_LIFT:g} mm)')
+            if self.gap_slide_in(t, X, Y, Zs, C, gx, gy, ax) is None:
+                rb.move([X + gx, Y + gy, Zs, 0, 180, C], 'user', V_CREEP, '틈 밖으로 빼냄 (블록 잡은 채)')
+                rb.move([X + gx, Y + gy, approach, 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
+                raise Abort(f"순서 {t['order']}: 막힌 축으로 ±{max(GAP_STEPS):g} mm 옮겨 가며 밀어도 틈에 못 들어감 "
+                            f"→ 보정값 확인. 블록은 그리퍼에 잡혀 있음. 손으로 빼고 --start {t['order']}")
+            # 12/17 밀고 온 축(열린 축)은 옆 블록이 없어 흔들어도 안 걸림 → X·Y 둘 다 (밀며 0.86 mm 더 가서 못 맞물린 적 있음)
+            amp = [GAP_AMP, GAP_AMP, 0.0, 0.0, 0.0, 0.0]
+            rb.log(f'자리에서 판 X·Y ±{GAP_AMP:g} mm 흔들며 내려감 (회전 없음)')
+            seated = rb.wiggle_place(Z + ENGAGE_MARGIN, amp=amp, timeout=GAP_TIMEOUT, ref='user')
+            zw = rb.cur_z('user')
+            if zw is not None:
+                rb.log(f"흔들며 내려간 뒤 z={zw:.2f} (끝까지 끼운 높이 {Z:.2f}, 맞물림 ≤ {Z + ENGAGE_MARGIN:.2f}, 밀기 높이 {Zs:.2f})")
+            if not seated:
+                zc = zw
+                if zc is not None and zc <= Z + STUD_H + PRESS_ANYWAY:
+                    rb.log(f'⚠ 못 맞물림 (z={zc:.2f}, 끝까지 끼운 높이 {Z:.2f}, 돌기 위 {zc - Z - STUD_H:+.2f}) '
+                           f'→ 그 자리에서 놓고 가운데 누르기로 끼움')
+                else:
+                    rb.move([X, Y, approach, 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
+                    raise Abort(f"순서 {t['order']}: 틈에 밀어 넣은 뒤 못 내려감 (z={zc}, 목표 ≤ {Z + ENGAGE_MARGIN:.2f}) "
+                                f"→ 블록은 그리퍼에 잡혀 있음. 손으로 빼고 --start {t['order']}")
+        elif gap:
+            # 12/17 양옆이 다 막혀 비킬 곳 없음(비킴 0): 밀어 넣기 경로는 틈 안(돌기 바로 위)까지 위치 제어로 내려가
+            #  X 1 mm 만 어긋나도 옆 블록 모서리에 걸려 힘 초과 안전 정지 → 옆 블록 위까지만 위치 제어, 그 아래는 순응 제어로 흔들며
+            Zg = Z + t['height_mm'] + GAP_ABOVE           # 블록 바닥 = (같은 층) 옆 블록 윗면 + GAP_ABOVE
+            rb.log(msg.replace('비켜 내려감', '양옆 막힘 → 비키지 않고 옆 블록 위에서부터 순응 제어로 흔들며 내려감'))
+            su = self.go_user(X, Y, C, held=t, g=g, label='놓을 자리 위 (양옆 막힌 틈)')
+            rb.move([X, Y, max(approach, Zg + 6.0), 0, 180, C], 'user', V_SLOW, '접근')
+            rb.move([X, Y, Zg, 0, 180, C], 'user', V_CREEP, '틈 위 (블록 바닥 = 옆 블록 윗면 + 2 mm)')
+            if not rb.wiggle_place(Z + ENGAGE_MARGIN, amp=amp, timeout=GAP_TIMEOUT, ref='user'):
+                zc = rb.cur_z('user')
+                if zc is not None and zc <= Z + STUD_H + PRESS_ANYWAY:
+                    rb.log(f'⚠ 못 맞물림 (z={zc:.2f}, 끝까지 끼운 높이 {Z:.2f}, 돌기 위 {zc - Z - STUD_H:+.2f}) '
+                           f'→ 그 자리에서 놓고 가운데 누르기로 끼움')
+                else:
+                    rb.move([X, Y, max(approach, Zg + 6.0), 0, 180, C], 'user', V_CREEP, '들어 올림 (블록 잡은 채)')
+                    raise Abort(f"순서 {t['order']}: 양옆 막힌 틈에 못 들어감 (z={zc}, 목표 ≤ {Z + ENGAGE_MARGIN:.2f}) "
+                                f"→ 옆 블록 모서리에 걸렸을 가능성 (X 보정 확인). 블록은 그리퍼에 잡혀 있음. 손으로 빼고 --start {t['order']}")
+        elif not msg:
             su = self.go_user(X, Y, C, held=t, g=g, label='놓을 자리 위')
             rb.move([X, Y, approach, 0, 180, C], 'user', V_SLOW, '접근')
             rb.move([X, Y, Z + PLACE_START, 0, 180, C], 'user', V_SLOW, '흔들기 시작')
@@ -1071,12 +1364,14 @@ class Builder:
             self.hold_press(t, Z, amp=amp)      # 누르면서 앞뒤·양옆 살짝 흔들어 끝까지 끼운 뒤 놓음
         elif t['type'] != 'slope':
             # 12/16 실기: 흔들기는 끝까지 높이 + 3 mm 만 와도 맞물림으로 보고 놓아서, 덜 들어간 채 놓으면 위에서 눌러도 안 들어감
+            #  (양옆 막힌 틈은 amp 가 막힌 축이라 그 축으로만 흔듦)
             #  → 모든 3×2·2×2 도 놓기 전에 잡은 채로 흔들며 25→30→35 N 끝까지 눌러 넣음 (이웃 쪽 축은 안 흔듦)
             hamp = WEAK_AMP if amp is None else [WEAK_AMP[0] if amp[0] else 0.0, WEAK_AMP[1] if amp[1] else 0.0,
                                                   0.0, 0.0, 0.0, 0.0]
             if not any(hamp):
                 hamp = None                     # 흔들 축이 없으면 수직으로만 누름
-            ok = self.hold_press(t, Z, amp=hamp)
+            ok = self.hold_press(t, Z, amp=hamp, steps=HOLD_ALL_STEPS)
+            hold_ok = ok is not False
             if ok is False:
                 rb.log('⚠ 잡은 채로 끝까지 못 넣음 → 놓고 가운데·귀퉁이 누르기로 끼움')
         if t['type'] == 'slope' and self.roof_press > 0 and full:
@@ -1092,6 +1387,8 @@ class Builder:
         if t['type'] == 'slope':
             exp = None      # 지붕 높이(28.5)는 가정이라 확인하지 않고 누르기만
         press = t['press']
+        centers = []        # 12/18 3×2: 귀퉁이 뒤 가운데를 한 번 더 누를 자리
+        recenter = False
         if t['type'] != 'slope' and press:
             # 한 귀퉁이부터 누르면 반대쪽이 들려 덜 끼워짐(12/15 칸 1 +1.5 mm) → 가운데 먼저, 그다음 네 귀퉁이
             # 12/16 가운데 = 누를 칸(받침 칸)들의 가운데. 다 받쳐진 블록은 블록 가운데와 같고, 걸친 블록은 받쳐진 쪽 가운데
@@ -1108,6 +1405,14 @@ class Builder:
                     rb.log(f'가운데 누르기 {CENTER_PRESS:g} N: z={zc:.2f} (돌기 사이 윗면이면 끼웠을 때 약 '
                            f'{exp - STUD_H:.2f})' if exp is not None else f'가운데 누르기: z={zc:.2f}')
                 rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW)
+                centers.append((cx, cy, name))
+            # 12/17 가운데 + 양끝: 잡은 채로 끝까지 넣었으면 손가락 축과 직각인 축의 양끝 변 가운데(돌기 2개 사이)만 눌러
+            #  두 끝 높이가 같고(손가락 축 둘레로 안 기욺) 목표 안이면 귀퉁이 누르기 생략. 아니면 아래 귀퉁이 누르기
+            if hold_ok and full and exp is not None and len(press_groups(press, self.cfg['pitch_mm'])) == 1:
+                if self.press_ends(t, press, exp, C):
+                    rb.move([X, Y, su, 0, 180, C], 'user', V_SLOW)
+                    self.mark_placed(t)
+                    return
             xs = [q[0] for q in press]
             ys = [q[1] for q in press]
             corners = [q for q in press if q[0] in (min(xs), max(xs)) and q[1] in (min(ys), max(ys))]
@@ -1115,6 +1420,9 @@ class Builder:
                 # 대각 순서: 한쪽을 누른 뒤 반대쪽
                 corners.sort(key=lambda q: (q[0] > (min(xs) + max(xs)) / 2, q[1] > (min(ys) + max(ys)) / 2))
                 press = [corners[0], corners[3], corners[1], corners[2]]
+                # 12/18 3×2: 길어서 귀퉁이를 누르면 반대쪽이 들려 귀퉁이마다 잰 높이가 안 맞음
+                #  → 가운데 → 네 귀퉁이 → 가운데, 높이 판정은 마지막 가운데 누르기 뒤 덜 들어간 칸만 다시 눌러서
+                recenter = t['type'] == '3x2' and len(centers) == 1
         def press_cell(name, px, py, top, steps):
             px, py = px + self.dx, py + self.dy
             rb.move([px, py, top + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW, f'누를 칸 {name}')
@@ -1133,6 +1441,16 @@ class Builder:
         rb.grip()
         # 1회차: 귀퉁이를 다 눌러 봄 (한 칸 실패해도 멈추지 않음, 12/15)
         bad = [i for i, (px, py, top) in enumerate(press, 1) if not press_cell(i, px, py, top, PRESS_STEPS)]
+        if recenter:
+            cx, cy, name = centers[0]
+            if bad:
+                rb.log(f'3×2 귀퉁이 {bad} 높이 안 맞음 → 가운데 다시 누른 뒤 그 칸만 다시 판정')
+            rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW, '3×2 ' + name + ' 한 번 더')
+            zc = rb.force_down('user', CENTER_PRESS, CENTER_PRESS * 0.75, PRESS_HOLD, label=f'가운데 다시 누르기 {CENTER_PRESS:g} N')
+            if zc is not None:
+                rb.log(f'가운데 다시 누르기 {CENTER_PRESS:g} N: z={zc:.2f}')
+            rb.move([cx, cy, ctop + STUD_H + self.tip + 10.0, 0, 180, C], 'user', V_SLOW)
+            bad = [i for i in bad if not press_cell(f'{i} 다시', *press[i - 1], PRESS_STEPS)]
         if bad and exp is not None:
             # 2회차: 덜 들어간 칸이 있으면 누를 칸 전부를 한 번씩 세게 → 덜 들어간 칸만 힘 올려 다시
             rb.log(f'⚠ 덜 들어간 칸 {bad} → 누를 칸 전체 {PRESS_ALL:g} N 한 번씩 누른 뒤 그 칸 다시')
@@ -1170,6 +1488,7 @@ def main():
     ap.add_argument('--roof-press', type=float, default=ROOF_GRIP_PRESS,
                     help=f'지붕을 잡은 채로 누르는 힘 N (기본 {ROOF_GRIP_PRESS:g}, 0 이면 안 함)')
     ap.add_argument('--no-calib', action='store_true', help='판 높이 측정 건너뜀 (끼움 높이 확인도 안 함)')
+    ap.add_argument('--recalib', action='store_true', help='이어 하기(--start>1)여도 저장된 판 높이를 쓰지 않고 다시 잼')
     ap.add_argument('--no-map', action='store_true', help='9점 보정 지도(place_map)를 쓰지 않음')
     ap.add_argument('--no-lane-off', action='store_true', help='레인별 놓기 보정(place_off)을 쓰지 않음')
     a = ap.parse_args()
@@ -1209,8 +1528,7 @@ def main():
         if t['order'] < a.start:
             b.mark_placed(t)
     try:
-        if not a.no_calib and run:
-            b.calibrate(run[0])
+        plate_init(b, a, run, cfg, a.dry)
         for t in run:
             C = t['place'][5]
             b.pause(f"순서 {t['order']} {t['type']} {t['color']}")
