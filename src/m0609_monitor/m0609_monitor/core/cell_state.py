@@ -8,7 +8,7 @@ SSE 페이로드에 `d['cell_state']`를 탑재한다. 프론트(app.js/safety.j
 - 무상태·무부수: 동일 입력 → 동일 출력 (parity 테스트 가능, 스냅샷 단위 검증).
 - 불변 티어 문구/구조는 구 분류기(`web_static/panels/status_model.js`)를 따라 parity를 유지하고,
   의도적 변경 6건은 v3 스펙을 따른다
-  (상세: `docs/design/group_bc_revised_execution_plan.md` §3 Stage 2).
+  (상세: `docs/archive/group_bc_revised_execution_plan.md` §3 Stage 2).
 - `check_start_preflight()`는 `/api/process/start`의 lease 반납 선행 검사(S2) 단일 구현.
 """
 from typing import Any, Dict, List, Optional, Tuple

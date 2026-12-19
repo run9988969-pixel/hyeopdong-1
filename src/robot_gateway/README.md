@@ -2,7 +2,7 @@
 
 로봇 기종과 무관하게 **단일 쓰기 관문 · PackML 안전 상태 머신 · 단일 제어권(Lease) · 250 ms 조그 Watchdog · 비동기 모션 제어 · 감사 로그**를 제공하는 ROS 2 Python 패키지입니다.
 
-- **독립 안전 중재 데몬 (`m0609_arbiter`)**: `ros2 run robot_gateway arbiter` (`127.0.0.1:8608`, 로컬 루프백 전용)
+- **독립 안전 중재 데몬 (`m0609_arbiter`)**: `ros2 run robot_gateway arbiter_node` (ROS 2 `/cell/arbiter/*`, LOCALHOST DDS)
 - **백엔드 교체 구조**: `RobotBackend` 추상 인터페이스 아래 `DoosanBackend`(실기 `dsr_msgs2` 비동기 서비스)와 `MockBackend` / `FaultInjectableMockBackend`(로봇 없는 PC 테스트용)를 교체해 사용합니다.
 - **관련 문서**: [전체 시스템 아키텍처](../../docs/architecture.md) · [v2 상세 설계서](../../docs/design/v2_detailed_design.md) · [통합 인터페이스 명세](../../docs/design/interface_spec.md)
 
@@ -146,7 +146,7 @@ stateDiagram-v2
 ```
 
 ### 핵심 안전 불변식 (구현 기준)
-- **안전 가드 서버 신뢰 경계**: `POST /api/transition`은 `safe_home_ok`, `db_synced`, `scene_synced`를 클라이언트 입력으로 받지 않습니다. `safe_home_ok`는 Arbiter가 실시간 관절각 `q`와 `HOME_JOINTS_DEG=[0,0,90,0,90,0]`의 절대 오차 `≤ 2.0°`(J6 360° 감김 방지)로 직접 계산하며, `db_synced`/`scene_synced`는 로컬 루프백(`127.0.0.1:8608/internal/sync_status`)에서만 갱신됩니다.
+- **안전 가드 서버 신뢰 경계**: `POST /api/transition`은 `safe_home_ok`, `db_synced`, `scene_synced`를 클라이언트 입력으로 받지 않습니다. `safe_home_ok`는 Arbiter가 실시간 관절각 `q`와 `HOME_JOINTS_DEG=[0,0,90,0,90,0]`의 절대 오차 `≤ 2.0°`(J6 360° 감김 방지)로 직접 계산하며, `db_synced`/`scene_synced`는 ROS 2 서비스 `/cell/arbiter/sync_status`(내부 ROS 2 전용; 구 `127.0.0.1:8608/internal/sync_status`)에서만 갱신됩니다.
 - **비공정 E-STOP 불변식**: 활성 자동 공정(`EXECUTE` 또는 `interrupted_block != null`) 중 발생한 E-STOP만 `db_synced`/`scene_synced`를 `false`로 내립니다. 수동 티칭 중 E-STOP은 `true`를 유지하며, `IDLE`과 `MANUAL_RECOVERY` 모두에서 `안전 홈 복귀`를 허용해 상태 교착을 방지합니다.
 - **정지 우선 · 힘제어 잔류 차단**: `ABORTING`/`HOLD`/Lease 만료 시 항상 `MoveStop(DR_QSTOP/SLOW)`(0 ms)을 먼저 실행한 뒤, `release_force → release_compliance_ctrl` 역순 Best-Effort 해제(0.8 s 타임아웃)를 수행합니다. 리셋 성공 직후에도 잔류 플래그가 있으면 방어적으로 한 번 더 정리합니다.
 

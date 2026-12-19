@@ -1,4 +1,4 @@
-# [ROS 2 전환 구조] 03. 상태 전이 다이어그램
+# [ROS 2 네이티브 구조 — 현행] 03. 상태 전이 다이어그램
 
 ROS 2 네이티브 구조에서는 기존 3계층(PackML · Lease · BlockFSM)에 더해 **ROS 2 표준 상태 머신 2계층**이 추가로 맞물려 동작합니다:
 1. **ROS 2 `LifecycleNode` 상태 머신** — 노드 초기화·활성화·안전 종료 수명주기 (`m0609_arbiter_node`, `block_fsm_node`)

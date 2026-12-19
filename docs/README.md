@@ -1,51 +1,44 @@
 # hyeopdong-1 문서 목차 (Documentation Index)
 
-두산 M0609 + OnRobot RG2 기반 블록 조립 자동화 프로젝트의 설계·인터페이스·관계도·테스트 문서를 관점별로 정리한 목차입니다.
+두산 M0609 + OnRobot RG2 기반 블록 조립 자동화 프로젝트 문서. **작업 상태는 [work_status.md](./work_status.md) 한 곳**에서 본다.
 
----
+## 먼저 볼 문서
 
-## 관점별 문서 구성
+| 목적 | 문서 |
+|---|---|
+| 지금 뭐가 끝났고 뭐가 남았나 | [work_status.md](./work_status.md) |
+| 빌드·실행·테스트 | [../README.md](../README.md) |
+| 메인 PC 기동·RT 외력 설정·장애 대처 | [operations.md](./operations.md) |
+| 노드별 발행·구독·서버·클라이언트 | [design/interface_spec.md §4](./design/interface_spec.md) (§4.4 노드간 통신 맵) |
+
+## 관점별 문서
 
 | 분류 | 문서 | 핵심 내용 |
 |---|---|---|
-| **① 시스템 구조 · 설계 근거** | [architecture.md](./architecture.md) | 전체 5계층 목표 아키텍처(To-Be v2.0), 안전·제어 원칙, 과도기 전환 안내 |
-| | [adr/001-control-architecture-v2.md](./adr/001-control-architecture-v2.md) | 8개 핵심 아키텍처 의사결정 과정, 대안 비교, 두산 드라이버 실측 근거(ADR) |
-| | [web_plan.md](./web_plan.md) | 작업자·관리자 HMI(`:8609`) vs 사용자 웹(`:8610`) 2분할 및 3역할 RBAC 계획 |
-| **② 상세 설계 · 관계도 · 인터페이스** | [design/v2_detailed_design.md](./design/v2_detailed_design.md) | 모듈·클래스 구조도, PackML/Lease/Watchdog/비동기 시퀀스, Phase 1~5 파일 변경 맵 |
-| | [design/hardware_topology.md](./design/hardware_topology.md) | 물리 장비(M0609·DRCF·E-STOP·RG2 DO/Modbus), 네트워크 포트 맵, 작업장 TF/좌표계 트리 |
-| | [design/node_topology.md](./design/node_topology.md) | ROS 2 Underlay/Overlay 노드·프로세스 통신 관계도, `real` vs `virtual` 비교, DDS 격리 |
-| | [design/interface_spec.md](./design/interface_spec.md) | JSON/YAML 스키마 5종, HTTP/SSE REST API 및 상태코드, 두산 `dsr_msgs2` 서비스/토픽 일람 |
-| | [architecture_comparison/README.md](./architecture_comparison/README.md) | 현재 HTTP 4-프로세스 구조 vs ROS 2 네이티브 전환 구조 1:1 대칭 비교 설계 |
-| | [design/ros2_migration_plan.md](./design/ros2_migration_plan.md) | 경로 B 상세 구현 계획서 (Stage R1~R4 IDL·노드·Dual-Executor·Wave 2 UI 통합 로드맵) |
-| **③ 운영 · 테스트 · 개발 참고** | [unit_test_guide.md](./unit_test_guide.md) | 권장 L1~L4 테스트 피라미드, 로컬 SIL 격리, `SkillRunner` · `GatewayClient` 호환 가이드 |
-| | [dev_guide.md](./dev_guide.md) | 팀원·AI 에이전트용 개발·테스트·기록 참고 메모 |
-| | [../src/robot_gateway/README.md](../src/robot_gateway/README.md) | 상황별 웹 HMI 버튼 조작 흐름 및 PackML · DsrState 안전 상태 전이도 |
-| **④ 실기 테스트 기록** | [tests/admin_hmi_unit_test.md](./tests/admin_hmi_unit_test.md) | 관리자 HMI · 실물 로봇 연결 단위 테스트 기록 및 로그 |
-
----
+| **① 구조 · 근거** | [architecture.md](./architecture.md) | 5계층 아키텍처, 안전·제어 원칙 |
+| | [adr/001-control-architecture-v2.md](./adr/001-control-architecture-v2.md) | 핵심 의사결정, 두산 드라이버 실측 근거 |
+| | [web_plan.md](./web_plan.md) | 운영 HMI(`:8609`) vs 사용자 웹(`:8610`), RBAC |
+| | [architecture_detail/](./architecture_detail/) | ROS 2 노드 토폴로지 · 런타임 시퀀스 · 상태 다이어그램 |
+| **② 설계 · 인터페이스** | [design/node_topology.md](./design/node_topology.md) | 노드·프로세스 관계도 (현행) |
+| | [design/interface_spec.md](./design/interface_spec.md) | JSON/YAML 스키마, `:8609`/`:8610` API, `dsr_msgs2`, `hyeopdong_interfaces` 19종, State DB |
+| | [design/hardware_topology.md](./design/hardware_topology.md) | 장비·배선·네트워크·TF |
+| | [design/v2_detailed_design.md](./design/v2_detailed_design.md) | PackML/Lease/Watchdog 상세 설계 (전송 계층은 ROS 2로 대체됨) |
+| | [design/stop_recovery_scenarios.md](./design/stop_recovery_scenarios.md) · [design/mock_sil_design.md](./design/mock_sil_design.md) | 정지/복구 시나리오, SIL 설계 |
+| | [hmi_overview.md](./hmi_overview.md) | 운영 HMI 구조·모드·RBAC |
+| **③ 열린 작업 근거** | [design/pending_work_notes.md](./design/pending_work_notes.md) · [design/group_bc_defect_followup_plan.md](./design/group_bc_defect_followup_plan.md) · [design/manual_jog_estop_recovery_design.md](./design/manual_jog_estop_recovery_design.md) | 진행/대기 항목 상세 (상태는 work_status) |
+| **④ 운영 · 테스트** | [unit_test_guide.md](./unit_test_guide.md) · [guides/skill_unit_testing_guide.md](./guides/skill_unit_testing_guide.md) · [dev_guide.md](./dev_guide.md) | 테스트 피라미드, 스킬 단위테스트, 기술 스택·저장 경로 |
+| | [tests/admin_hmi_unit_test.md](./tests/admin_hmi_unit_test.md) · [evidence/](./evidence/) | 실기 테스트 기록·증거 |
+| **⑤ 이력** | [archive/](./archive/) | 완료된 계획·구현 기록·인계 문서 (읽기 전용) |
 
 ## 디렉터리 구조
 
 ```text
 docs/
-├── README.md                             # 본 목차 (전체 문서 네비게이션)
-├── architecture.md                       # 시스템 5계층 아키텍처 (To-Be v2.0)
-├── web_plan.md                           # 웹 2분할(:8609/:8610) · 3역할 RBAC 계획
-├── unit_test_guide.md                    # 권장 테스트 피라미드(L1~L4) · SkillRunner 가이드
-├── dev_guide.md                          # 개발·테스트·기록 참고 메모
-├── adr/
-│   └── 001-control-architecture-v2.md    # 아키텍처 의사결정 및 두산 드라이버 실측 근거
-├── design/
-│   ├── v2_detailed_design.md             # Phase 1~5 모듈·클래스·시퀀스 상세 설계서
-│   ├── ros2_migration_plan.md            # 경로 B: ROS 2 네이티브 전환 + Wave 2 UI 상세 구현 계획서
-│   ├── hardware_topology.md              # 하드웨어·배선·네트워크·좌표계(TF) 관계도
-│   ├── node_topology.md                  # ROS 2 노드·프로세스·통신 관계도
-│   └── interface_spec.md                 # JSON 스키마 · HTTP/SSE API · dsr_msgs2 명세
-├── architecture_comparison/              # 현재 HTTP vs ROS 2 네이티브 1:1 대칭 아키텍처 비교
-│   ├── README.md
-│   ├── current_http/
-│   └── ros2_native/
-└── tests/
-    ├── admin_hmi_unit_test.md            # 실기 단위 테스트 기록
-    └── logs/                             # 측정 로그 보관
+├── README.md · work_status.md · operations.md · architecture.md · web_plan.md · hmi_overview.md
+├── unit_test_guide.md · dev_guide.md
+├── adr/              # 의사결정 기록
+├── architecture_detail/  # ROS 2 노드·런타임·상태 다이어그램
+├── design/           # 현행 설계·인터페이스 + 열린 작업 근거
+├── archive/          # 완료된 계획·기록
+├── guides/ · diagrams/ · evidence/ · tests/ · videos/
 ```

@@ -1,5 +1,7 @@
 # Group B/C 구현 명세서 (v3 확정) — 3계층 상태 · 제어권 통합 개편 및 `core/cell_state`
 
+> **[완료·보관 문서]** 구현이 끝난 계획·기록입니다. 현재 상태·남은 작업은 [work_status.md](../work_status.md)를 보세요. 현행 구조/인터페이스는 [design/](../design/)가 기준입니다.
+
 > **작성일**: 2026-12-17  
 > **기준 브랜치**: `main` (`17760c8`, Group A 완료 후)  
 > **원본 설계서**: `~/Documents/group-b-c-상태-제어권-통합-설계서-및-인터페이스-명세서.md` (v3 + `status_model.js` 안 A 확정 반영)

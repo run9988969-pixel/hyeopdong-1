@@ -41,7 +41,7 @@
 
 - **`MapDesign` (설계 입력)**: 24×24 보드, 최대 7층(`133 mm`), 블록(`2x2`·`3x2`·`slope`), `base_mm` 절대 높이 기준. 설계 화면은 `POST /api/plan/check`로 `assembly_planner`와 동일한 규칙을 실시간 검증합니다.
 - **`AssemblyProgress` (실시간 진행)**: `holding_block`이 있으면 3D 디지털 트윈이 TCP 끝에 블록을 부착해 이동 표시하고, 배치 완료 시 `completed_ids`에 추가해 판 위에 고정합니다. `interrupted_block` 발생 시 운영자 HMI(`:8609`)에 `RETRY`/`SKIP` 확정 UI를 띄우고, 사용자 웹(`:8610`)에는 "점검 중(대기)" 단순 상태등만 표시합니다.
-- **외부 `GatewayClient` 진입 경로**: 원격 개발자 클라이언트도 `:8609` HMI Gateway에서 인증·RBAC 검증을 통과한 뒤 내부 루프백 Arbiter(`127.0.0.1:8608`)로 전달됩니다.
+- **외부 `GatewayClient` 진입 경로**: 원격 개발자 클라이언트도 `:8609` HMI Gateway에서 인증·RBAC 검증을 통과한 뒤 아비터 노드(ROS 2 `/cell/arbiter/*`)로 전달됩니다.
 
 ---
 

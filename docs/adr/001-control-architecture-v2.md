@@ -5,6 +5,9 @@
 > **대상 문서**: [시스템 아키텍처 v2.0](../architecture.md) · [단위·통합 테스트 피라미드 가이드](../unit_test_guide.md) · [웹 분리·RBAC 계획](../web_plan.md)  
 > **근거 소스**: `feat/web-hmi` (`651c91f`), `origin/feat/moveit-avoid` (`2c0f42b`), `ws_dsr` 두산 드라이버 소스 (`dsr_controller2.cpp`, `dsr_hw_interface2.cpp`), 2026-12-14 실기 테스트 기록
 
+
+> **현행화 주의 (2026-12-19)**: 결정 근거(단일 쓰기 창구·실측)는 유효하나, 전송 수단은 로컬 HTTP(`:8608`)에서 ROS 2 `/cell/arbiter/*`로 바뀌었다. 현행 구조: [node_topology.md](../design/node_topology.md)
+
 ---
 
 ## 0. 아키텍처 진화 요약 (왜 v1.1에서 v2.0으로 전환했는가)

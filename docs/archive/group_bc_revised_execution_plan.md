@@ -1,5 +1,7 @@
 # Group B/C 수정 실행 계획서 (Revised Execution Plan)
 
+> **[완료·보관 문서]** 구현이 끝난 계획·기록입니다. 현재 상태·남은 작업은 [work_status.md](../work_status.md)를 보세요. 현행 구조/인터페이스는 [design/](../design/)가 기준입니다.
+
 > **작성일**: 2026-12-17
 > **기준 브랜치**: `main` (`17760c8`, Group A 완료 후)
 > **원본 명세서와의 관계**: 본 문서는 `docs/design/group_bc_state_and_authority_plan.md`(v3 구현 명세서)를 **검토 정정 반영한 실행 계획**이다. 원본 명세서는 아키텍처·인터페이스 계약의 참조 원본으로 그대로 둔다.

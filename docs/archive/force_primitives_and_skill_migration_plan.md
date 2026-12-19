@@ -1,8 +1,10 @@
 # 원자적 힘 제어 프리미티브 확장 및 실기 조립 스킬 이식 구현 계획서
 
+> **[완료·보관 문서]** 구현이 끝난 계획·기록입니다. 현재 상태·남은 작업은 [work_status.md](../work_status.md)를 보세요. 현행 구조/인터페이스는 [design/](../design/)가 기준입니다.
+
 > **작성일**: 2026-12-16  
 > **기준 브랜치**: `main` @ `c6e6fd0` (ROS 2 네이티브 셀 아키텍처 전환 및 3계층 복구 로직 반영 완료)  
-> **연계 문서**: [ROS 2 전환 계획서](ros2_migration_plan.md) · [ROS 2 런타임·인터페이스](../architecture_comparison/ros2_native/02_runtime_and_interfaces.md) · [ROS 2 상태 전이·복구 매트릭스](../architecture_comparison/ros2_native/03_state_diagrams.md) · [스킬 단위테스트 가이드](../guides/skill_unit_testing_guide.md)  
+> **연계 문서**: [ROS 2 전환 계획서](ros2_migration_plan.md) · [ROS 2 런타임·인터페이스](../architecture_detail/02_runtime_and_interfaces.md) · [ROS 2 상태 전이·복구 매트릭스](../architecture_detail/03_state_diagrams.md) · [스킬 단위테스트 가이드](../guides/skill_unit_testing_guide.md)  
 > **원본 실기 검증 레퍼런스**: [build_run.py](../../block_world_game/robot/build_run.py) · [path_plan.py](../../block_world_game/robot/path_plan.py)
 
 ---

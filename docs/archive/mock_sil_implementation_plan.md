@@ -1,9 +1,11 @@
 # 목업/SIL 물리력 주입 구현 계획서
 
+> **[완료·보관 문서]** 구현이 끝난 계획·기록입니다. 현재 상태·남은 작업은 [work_status.md](../work_status.md)를 보세요. 현행 구조/인터페이스는 [design/](../design/)가 기준입니다.
+
 > **작성일**: 2026-12-19  
 > **기준 브랜치**: `feat/mock-sil-physics` (`feat/group-bc-state-authority`에서 분기)  
-> **목적**: [목업/SIL 물리력 주입 테스트 설계](./mock_sil_design.md)에서 확정한 결정 1~4를 구현한다. 실물 없이 조립 플로우·HMI·상태·복구를 검증하는 L2 목업 물리 주입을 추가한다.  
-> **선행 문서**: [mock_sil_design.md](./mock_sil_design.md) (설계 합의 완료, 결정 1~4 확정)
+> **목적**: [목업/SIL 물리력 주입 테스트 설계](../design/mock_sil_design.md)에서 확정한 결정 1~4를 구현한다. 실물 없이 조립 플로우·HMI·상태·복구를 검증하는 L2 목업 물리 주입을 추가한다.  
+> **선행 문서**: [mock_sil_design.md](../design/mock_sil_design.md) (설계 합의 완료, 결정 1~4 확정)
 
 ---
 
@@ -94,4 +96,4 @@
 
 - **계획 확정, 구현 착수 가능.** 설계 합의(결정 1~4) 완료.
 - 구현 순서: 단계 1 → 2 → 3 → 4 (의존상 순차). 각 단계 커밋은 §4 원자적 커밋 계획 준수.
-- 상세 설계·근거: [mock_sil_design.md](./mock_sil_design.md).
+- 상세 설계·근거: [mock_sil_design.md](../design/mock_sil_design.md).

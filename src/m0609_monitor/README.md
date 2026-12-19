@@ -1,98 +1,84 @@
-# M0609 + RG2 모니터
+# M0609 + RG2 모니터 / 운영자 HMI (`m0609_monitor`)
 
-로봇의 상태를 **보기만 하는** 화면입니다. 로봇을 움직이거나 멈추는 기능은 없습니다.
+로봇 상태 모니터링과(옵션) 제어를 한 화면에서 제공하는 웹 HMI(`:8609`)와 데스크톱(PyQt) 모니터.
+**읽기는 `dsr_controller2`에 직결**하고, **쓰기(모션·E-STOP·제어권)는 항상 아비터 노드(`/cell/arbiter/*`)를 거친다.**
 
-## 실행
+## 실행 모드
+
+| 명령 | 모드 | 설명 |
+|---|---|---|
+| `monitor --web` | 읽기 전용 웹 | 모든 제어 API가 403. 상태·3D·기록 보기 |
+| `monitor --web --enable-control --use-ros2-arbiter` | 제어 웹 (운영 기본) | PIN·제어권(Lease)·RBAC 후 수동제어·티칭·공정·E-STOP. `cell_bringup.launch.py`가 이 모드로 기동 |
+| `monitor --web --demo [--enable-control]` | 로봇 없는 데모 | 예시 데이터로 UI·티칭 확인 |
+| `monitor [--demo]` | 데스크톱(PyQt5+VTK) | 로컬 보조용 |
 
 ```bash
 cd ~/workspace/hyeopdong-1
-colcon build --packages-select m0609_monitor --symlink-install
+colcon build --symlink-install --packages-select hyeopdong_interfaces m0609_monitor
 source install/setup.bash
 
-ros2 run m0609_monitor monitor                                   # 로봇(또는 에뮬레이터)에 연결 (읽기 전용)
-ros2 run m0609_monitor monitor --demo                            # 로봇 없이 예시 데이터로 화면·티칭 확인
-ros2 run m0609_monitor monitor --node-name monitor_jsb           # 다른 모니터와 노드명 충돌 방지
-ros2 run m0609_monitor monitor --enable-control                  # 상단 E-STOP 버튼 활성화
-ros2 run m0609_monitor monitor --station-config config/station.yaml  # 티칭 좌표 저장 경로 지정
-ros2 run m0609_monitor monitor --web                             # 브라우저로 보기 (--demo와 함께 쓸 수 있음)
+ros2 run m0609_monitor monitor --web --enable-control --use-ros2-arbiter --host 0.0.0.0 --port 8609
+ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234
+ros2 run m0609_monitor monitor --node-name monitor_jsb      # 다른 모니터와 노드명 충돌 방지
+ros2 run m0609_monitor monitor --station-config config/station.yaml
 ```
 
-로봇(에뮬레이터)은 평소처럼 다른 터미널에서 먼저 켭니다.
+접속: `http://localhost:8609` (같은 네트워크: `http://<실행 PC IP>:8609`). 제어 모드의 PIN은 실행 터미널에 출력되며 `--pin`/`--admin-pin`/`--dev-pin`으로 고정한다.
+`--host`를 지정하지 않으면 로컬만 열린다. 읽기 전용 모드는 인증이 없으므로 외부에 열 때 주의.
+창 모니터와 웹을 동시에 켜면 드라이버 조회가 두 배가 되므로 하나만 켠다.
 
-## 웹으로 보기
+## 화면 (탭)
 
-`--web`으로 실행한 뒤 브라우저에서 `http://localhost:8609`를 엽니다. 창으로 보는 모니터와 같은 값이 나옵니다.
+모니터링(3D · TCP · 외력 · 관절) · 수동 제어 · 좌표 티칭 · 진단/시스템 · 공정 관리. 역할(viewer/operator/admin/dev)에 따라 보이는 항목과 제어 가능 범위가 달라진다 ([docs/hmi_overview.md](../../docs/hmi_overview.md)).
 
-- 처음에는 **실행한 PC에서만** 열립니다. 휴대폰 등 다른 기기에서도 보려면 `--host 0.0.0.0`을 붙이고 `http://<실행한 PC의 IP>:8609`로 접속합니다. 비밀번호가 없어 같은 네트워크의 누구나 볼 수 있습니다.
-- 로봇을 움직이는 기능은 없습니다. 기록 시작/정지는 실행한 PC의 브라우저에서만 됩니다.
-- 포트를 바꾸려면 `--port 번호`를 붙입니다.
-- 창 모니터와 동시에 켜면 드라이버 조회가 두 배가 되므로 하나만 켜는 것이 좋습니다.
+## 데이터 소스
+
+| 데이터 | 소스 |
+|---|---|
+| 관절·그리퍼·알람·연결 | `/dsr01/joint_states`, `gripper_joint_states`, `error`, `robot_disconnection` 직결 구독 |
+| **외력 (TCP/관절 토크)** | `/rt_topic/external_tcp_force`, `/rt_topic/external_joint_torque` (RT 토픽, 모션 중에도 갱신). 2초간 수신이 없으면 `GetToolForce`/`GetExternalTorque` 서비스 폴링으로 자동 폴백 — 드라이버 `use_rt_topic_pub: true` 설정은 [docs/operations.md](../../docs/operations.md) |
+| 아비터/공정 상태 | `/cell/arbiter/status`, `/cell/fsm/status` |
+| 쓰기 | `ros2_proxy`(Lease·E-STOP·transition·jog·execute_motion), `fsm_bridge`(주문·판정·RunOrder) |
 
 ## 설정
 
-`config/monitor.yaml`에서 외력 경고 기준, 한계 거리 경고 기준 등을 바꿉니다. 저장한 뒤 다시 실행하면 적용됩니다.
+`config/monitor.yaml` — 폴링 주기, 외력 경고 기준(`warn_force_n`), 한계 거리 경고(`warn_margin_mm`), 로그 경로(`log_dir`), 폴링 주기(`poll_hz`). 저장 후 재실행하면 적용.
 
 ## 기록 (로그 저장)
 
-오른쪽 위 **● 기록 시작**을 누르면 저장을 시작하고, 다시 누르면 멈춥니다. 기록마다 `~/m0609_logs/날짜_시각_메모/` 폴더가 생깁니다.
-
-기록 버튼 왼쪽 칸에 **실행한 프로그램 이름**(예: `simple_move`)을 적고 시작하면 폴더 이름과 `memo.txt`에 남습니다. 기록 중에 칸에 적고 Enter를 누르면 그 시각에 메모가 추가됩니다. 저장 위치는 `config/monitor.yaml`의 `log_dir`에서 바꿉니다.
+우측 상단 **● 기록 시작/정지**. 기록마다 `~/m0609_logs/날짜_시각_메모/`가 생긴다.
 
 | 파일 | 내용 |
 |---|---|
-| `data.csv` | 약 20 Hz로 저장한 시각, TCP, 관절, 외력, 관절별 외력 토크, 로봇 상태 |
-| `events.csv` | 알람과 상태 변화, 메모 (`level`이 `memo`), ROS 노드 켜짐/꺼짐 (`level`이 `node`) |
-| `memo.txt` | 시작할 때와 기록 중에 적은 메모 |
+| `data.csv` | 약 20 Hz — 시각, TCP, 관절, 외력, 관절별 외력 토크, 로봇 상태 |
+| `events.csv` | 알람·상태 변화·메모(`level=memo`)·ROS 노드 켜짐/꺼짐(`level=node`) |
+| `memo.txt` | 시작/기록 중 입력한 메모 |
 
-### ROS 노드 기록
+ROS 노드 켜짐/꺼짐은 우측 **ROS 노드** 칸에도 표시된다(Discovery Server 연결 시 다른 PC 노드 포함).
 
-오른쪽의 **ROS 노드** 칸에 지금 보이는 노드와 켜짐/꺼짐이 나오고, 기록 중이면 `events.csv`에도 남습니다. 디스커버리 서버에 연결돼 있으면 **다른 PC에서 실행한 프로그램도** 보입니다.
+## 기능 추가 (데스크톱 모니터)
 
-- 남는 것은 파일 이름이 아니라 코드에서 정한 **노드 이름**입니다 (예: `simple_move` → `/dsr01/rokey_move`).
-- 모니터와 같은 PC에서 방금 실행한 프로그램은 `(이 PC에서 실행: ros2 run rokey simple_move)`처럼 실행 명령도 붙습니다 (프로세스 목록에서 찾은 추정).
-- 티칭 펜던트에서 돌린 DRL 프로그램, 아주 짧게 끝나는 `ros2 service call`은 잡히지 않습니다.
-- 드라이버 노드처럼 '실행 중 프로그램'에서 뺄 노드는 `config/monitor.yaml`의 `system_nodes`에서 바꿉니다.
-
-- 화면의 시계와 `time` 열은 같은 PC 시각입니다. 영상에 시계가 보이게 찍으면 로그와 맞출 수 있습니다.
-- 외력과 상태는 **새 값이 없으면 빈칸**입니다. `force_age_s`는 그 외력 값을 받은 뒤 지난 시간(초)입니다.
-
-## 기능 추가
-
-파일을 넣으면 자동으로 나타납니다. 기존 코드는 고치지 않아도 됩니다.
-
-| 추가할 것 | 넣을 곳 | 시작하는 방법 |
-|---|---|---|
-| 패널 | `m0609_monitor/panels/` | `_template.py`를 다른 이름으로 복사 |
-| 3D 표시 | `m0609_monitor/layers/` | `base_frame.py` 참고 |
-
-- `refresh(s)`의 `s`에 들어 있는 값은 `core/state.py`의 `Snapshot`에 정리되어 있습니다.
-- 다른 토픽이나 서비스가 필요하면 패널의 `setup(source)`에서 `source.subscribe(...)` 또는 `source.poll(...)`을 부릅니다.
-- 추가한 파일에 오류가 있어도 나머지 화면은 계속 동작하고, 오류 내용은 터미널에 나옵니다.
+파일을 넣으면 자동으로 나타난다. 패널은 `m0609_monitor/panels/`(`_template.py` 복사), 3D 표시는 `m0609_monitor/layers/`(`base_frame.py` 참고). `refresh(s)`의 `s`는 `core/state.py`의 `Snapshot`이며, 다른 토픽/서비스는 패널 `setup(source)`에서 `source.subscribe/poll`로 연결한다.
 
 ## 폴더 구조
 
 ```
 m0609_monitor/
-  app.py      창과 배치
-  web_server.py, web_static/  브라우저로 보는 화면 (three.js 포함, MIT)
-  theme.py    색
-  widgets.py  막대, 그래프 부품
-  core/       값 수신(ros_source), 상태 저장(state), 기구학 계산(robot), 자동 불러오기(plugin)
-  scene/      3D 화면
-  layers/     3D 표시 요소
-  panels/     화면 패널
+  app.py                 진입점(창/웹/데모 분기)   web_server.py, web_static/  웹 HMI(three.js 포함)
+  core/                  ros_source(구독·폴링·RT) · state · cell_state(상태 해석) · command_client · robot(기구학)
+  routes_*.py, rbac.py   HTTP 라우트 · 역할 필터   fsm_bridge.py  FSM 호출
+  scene/ layers/ panels/ 데스크톱 3D·패널
 ```
 
 ## 알아둘 점
 
-- **`movej`/`movel`이 실행되는 동안 외력과 로봇 상태가 갱신되지 않습니다.** 드라이버가 동작이 끝날 때까지 다른 요청에 답하지 않기 때문입니다. 그동안 화면에는 "드라이버 응답 대기"가 나옵니다. 로봇 그림, TCP, 한계 거리는 계속 갱신됩니다.
-  해결용 드라이버 수정안이 `optional/driver_monitor.patch`에 있습니다 (적용되지 않은 상태, 에뮬레이터에서만 시험함).
-- 구동 한계 거리는 팔 길이로 계산합니다. 자체 충돌과 주변 장애물은 반영하지 않습니다.
-- 시뮬레이션의 외력 값은 실제 외력이 아닙니다.
-- 상태를 조회할 때마다 드라이버 터미널에 로그가 한 줄씩 남습니다.
+- 외력은 RT 토픽을 쓰면 `movej`/`movel` 중에도 갱신된다. RT 토픽이 없으면 서비스 폴링 폴백이라 모션 중 외력·상태가 끊길 수 있다(드라이버가 모션 완료까지 다른 서비스에 응답하지 않음).
+- 구동 한계 거리는 팔 길이로 계산하며 자체 충돌·주변 장애물은 반영하지 않는다.
+- 시뮬레이션(`--demo`, virtual)의 외력 값은 실제 외력이 아니다.
+- 서비스 폴링은 조회마다 드라이버 터미널에 로그가 한 줄씩 남는다.
 
-## 시험
+## 테스트
 
 ```bash
-python3 -m pytest test
+python3 -m pytest src/m0609_monitor/test -q      # 이 패키지
 ```

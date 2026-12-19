@@ -5,6 +5,9 @@
 > **상위 문서**: [시스템 아키텍처 v2.0](../architecture.md) · [설계 근거 ADR-001](../adr/001-control-architecture-v2.md) · [테스트 가이드](../unit_test_guide.md)  
 > **검증 기준**: `dsr_msgs2` (ROS 2 Jazzy `ws_dsr`), `feat/web-hmi` (`8683f98`), `origin/feat/moveit-avoid` (`2c0f42b`)
 
+
+> **현행화 주의 (2026-12-19)**: 본 문서의 프로세스 분리·`127.0.0.1:8608`·`:8612` HTTP 서술은 설계 당시(Phase 1~5) 기준이며, 구현은 **ROS 2 네이티브 노드(`/cell/*`)** 로 전환되었다. 현행 구조는 [node_topology.md](./node_topology.md)·[interface_spec.md §4](./interface_spec.md)를 따른다. PackML·Lease·Watchdog 규칙 등 안전 로직 설계는 유효하다.
+
 ---
 
 ## 1. 전체 모듈 및 클래스 분해 구조

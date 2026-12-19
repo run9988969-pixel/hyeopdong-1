@@ -19,7 +19,7 @@
 | **DB · 영속 저장** | `sqlite3` (SQLite3 WAL, Python 내장) | 주문(`orders`) · 블록별 단계(`order_steps`) · 중단 복구 상태 영속화 |
 | **설정 · 로그** | `PyYAML` (`python3-yaml`), JSON / JSONL | `station.yaml`, `assembly_rules.json`, 감사/에러 로그 |
 | **ROS 2 미들웨어** | `rclpy`, `lifecycle_msgs`, `action_msgs`, `tf2_ros`, `geometry_msgs`, `sensor_msgs`, `launch` / `launch_ros` | Lifecycle 노드, Action/Service/Topic, `/tf_static`, 통합 런치 |
-| **커스텀 IDL** | `rosidl_default_generators` / `rosidl_default_runtime` | `hyeopdong_interfaces` (18개 `msg`/`srv`/`action`) |
+| **커스텀 IDL** | `rosidl_default_generators` / `rosidl_default_runtime` | `hyeopdong_interfaces` (19개 `msg`/`srv`/`action`) |
 | **두산 로봇 연동** | `dsr_msgs2`, `dsr_description2`, `m0609_rg2_bringup`, `xacro` | M0609 + RG2 드라이버 통신 및 URDF 모델 |
 | **Python 백엔드** | `http.server` (`ThreadingHTTPServer`), `urllib.request` | `:8609` 운영자 HMI, `:8610` 고객 웹, SSE, 원격 `GatewayClient` |
 | **수치 · 기하 연산** | `numpy`, `scipy` | FK, 좌표 변환(`BoardTransform`), 회전 행렬·거리 계산 |
@@ -38,6 +38,9 @@
 | **현장 좌표 티칭 (보드·공급 레인·재파지대)** | 워크스페이스 루트 실행 시 `config/station.yaml`<br>(그 외 경로 실행 시 `~/m0609_station.yaml`) | YAML (`m0609_monitor` / `station_tf_node`) |
 | **배치·치수 규칙 단일 원본** | `config/assembly_rules.json` | JSON (`assembly_planner`, `block_control`) |
 | **HMI 녹화 · 메모 로그** | `~/m0609_logs/` | CSV / JSONL (`m0609_monitor` Recorder) |
+| **고객 웹 도면 저장** | `db/data/` (JSON + SQLite) | `POST :8610/api/designs` (`db/tools/design_server.py` 로직 재사용) |
+| **스크립트 모드 주문 사본** | `~/.local/share/hyeopdong1/script_orders/<주문ID>.json` | `skills:=script` |
+| **외력 측정 CSV** | 저장소 루트 `force_measure_*.csv` (git 제외) | `block_world_game/tools/force_measure.py` |
 | **아비터 에러 · 관절각 스냅샷 로그** | `~/m0609_logs/dsr_errors.jsonl` | JSONL (`m0609_arbiter` `--debug` 시) |
 
 > **팁**: `station_tf_node`는 저장소 루트의 `config/station.yaml`을 기준으로 읽으므로, HMI에서 좌표를 티칭·저장할 때도 워크스페이스 루트에서 실행하는 것을 권장합니다.

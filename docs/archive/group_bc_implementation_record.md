@@ -1,5 +1,7 @@
 # Group B/C 상태·제어권 통합 — 구현 기록 (Implementation Record)
 
+> **[완료·보관 문서]** 구현이 끝난 계획·기록입니다. 현재 상태·남은 작업은 [work_status.md](../work_status.md)를 보세요. 현행 구조/인터페이스는 [design/](../design/)가 기준입니다.
+
 > **작성일**: 2026-12-17
 > **목적**: 구현 **과정 중** 내린 결정·계획서 대비 편차·미검증 항목을 기록한다.
 > "무엇을 하려 했나"는 [수정 실행 계획서](./group_bc_revised_execution_plan.md)(부록 B 포함)가,
@@ -143,6 +145,6 @@ python3 -m pytest src/robot_gateway/test/ src/m0609_monitor/test/ src/block_cont
 |---|---|
 | [group_bc_revised_execution_plan.md](./group_bc_revised_execution_plan.md) | 수정 실행 계획(무엇을 하려 했나) — 부록 B에 계획 단계 결정 |
 | [group_bc_state_and_authority_plan.md](./group_bc_state_and_authority_plan.md) | 원본 v3 설계 명세서(보존) |
-| [../handoff/2026-12-17_hmi_safety_lease.md](../handoff/2026-12-17_hmi_safety_lease.md) | 구현 전 조사·wip 인계 문서 |
+| [./2026-12-17_hmi_safety_lease.md](./2026-12-17_hmi_safety_lease.md) | 구현 전 조사·wip 인계 문서 |
 | [../architecture.md](../architecture.md) | 아키텍처 기준서(`573e326`에서 v3 구조 반영) |
 | 커밋 메시지 9건 | 커밋별 상세 변경·검증 기록(사실상의 1차 기록) |

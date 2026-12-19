@@ -51,7 +51,7 @@ flowchart TB
             SKILLS["BoardCoordinateMapper + AssemblySkills (Mock / Doosan · BrickPlacement)"]
         end
 
-        subgraph ARB["4. 독립 중앙 중재기 (m0609_arbiter — 127.0.0.1:8608 루프백 전용)"]
+        subgraph ARB["4. 독립 중앙 중재기 (m0609_arbiter_node — ROS 2 /cell/arbiter/*)"]
             CORE["PackML 상태머신 · 단일 LeaseManager(TTL/Heartbeat) · 250ms Deadman Watchdog · 감사 로그"]
             BACKEND["RobotBackend (Doosan / Mock) — MultiThreadedExecutor · 비동기 amovel/amovej/amovesj"]
         end
@@ -107,7 +107,7 @@ flowchart TB
 - **과도기 전환 안내**: 독립 Arbiter 데몬(`m0609_arbiter`)과 `DEV` Lease가 코드로 완성되기 전까지는, 현재 `m0609_monitor`에 구현된 HTTP API(`GatewayClient` `/api/gateway/*`)와 로컬 `sodvir` / 실물 단독 테스트를 그대로 병행하며, 독립 데몬 준비 완료 시점에 메인 PC를 `LOCALHOST` 격리로 일괄 전환합니다.
 
 ### 3.2 독립 Arbiter 프로세스 및 단일 `LeaseManager` (TTL + Heartbeat)
-- `RobotGateway` 코어를 `m0609_monitor` 웹 서버에서 분리해 **독립 중앙 데몬(`m0609_arbiter`, `127.0.0.1:8608` 루프백 전용)**으로 실행합니다. 외부 브라우저와 원격 `GatewayClient`는 모두 `:8609` RBAC 관문을 거쳐 내부 Arbiter로 전달되므로 `:8608` 직접 우회가 차단됩니다.
+- `RobotGateway` 코어를 `m0609_monitor` 웹 서버에서 분리해 **독립 중앙 ROS 2 노드(`m0609_arbiter_node`, LOCALHOST DDS)**로 실행합니다. 외부 브라우저와 원격 `GatewayClient`는 모두 `:8609` RBAC 관문을 거쳐 아비터로 전달되므로 직접 우회가 차단됩니다.
 - **단일 제어권 토큰(Single Authority Token)**: `ControlGate`는 PIN·역할 인증만 담당하고, 통과 시 **`LeaseManager`가 단일 `X-Control-Token`을 발급**해 한 시점에 오직 1명의 `owner_id`만 실행 권한을 보유합니다. 모든 Lease는 **TTL + 주기적 Heartbeat**로 관리됩니다.
 
 | Lease 역할 (`role`) | 허용 PackML 상태 | 기본 TTL | Heartbeat 끊김/만료 시 처리 | 용도 |
@@ -263,9 +263,8 @@ hyeopdong-1/
 │   └── tests/                      # 단위·통합·실기 검증 기록
 ├── block_world_game/               # 3D 설계 웹 원형 및 MoveIt 회피 선행 검증 코드 (COLCON_IGNORE)
 ├── settings/net/                   # 호스트 로컬 격리 / 개발 환경 스크립트 (COLCON_IGNORE)
-├── legacy/                         # 초기 DRL·단독 스크립트 보관 (COLCON_IGNORE)
 └── src/
-    ├── robot_gateway/              # [독립 Arbiter 데몬(127.0.0.1:8608) + GatewayClient]
+    ├── robot_gateway/              # [Arbiter ROS 2 노드(/cell/arbiter/*) + GatewayClient]
     │                               # PackML · 단일 TTL Lease · Watchdog · 비동기 Doosan/Mock 백엔드 · check_joint_path
     ├── assembly_planner/           # [계획] 규칙 플러그인 · 순서/파지/재파지/배치/가압 계획 · OrderAdapter
     ├── moveit_planner/             # [충돌검증/회피] 상주 Plan-only move_group · PlanningScene · OMPL/Pilz 폴백

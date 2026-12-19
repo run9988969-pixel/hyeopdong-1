@@ -128,11 +128,11 @@ points:
 
 ---
 
-## 2. HTTP / SSE REST API 명세 (`:8609` RBAC 관문 · `127.0.0.1:8608` 내부 Arbiter · `:8610` 사용자 웹)
+## 2. HTTP / SSE REST API 명세 (`:8609` RBAC 관문 · `:8610` 사용자 웹 — 내부 아비터는 ROS 2 `/cell/arbiter/*`)
 
 ### 2.1 단일 토큰 · 공통 헤더 · HTTP 상태 코드 규약
 - **단일 제어권 토큰(Single Authority Token)**: `ControlGate`는 PIN·역할 인증(Authentication/RBAC)만 수행하고, 통과 시 **`LeaseManager`가 단일 `X-Control-Token`을 발급**합니다(웹 작업자/관리자=`HMI_MANUAL`, 공정=`AUTO`, 개발자=`DEV`). 이중 토큰 경합이 발생하지 않으며, 현행 `/api/control/*`와 `/api/auto/*`는 이 단일 `LeaseManager`의 호환 별칭으로 동작합니다.
-- **외부 진입 단일화**: `m0609_arbiter`는 **`127.0.0.1:8608` 로컬 루프백 전용**으로 바인딩하고, 외부 브라우저와 원격 `GatewayClient`는 **전부 `:8609` HMI Gateway에서 인증·RBAC 검증을 통과한 뒤** 내부 Arbiter로 전달됩니다.
+- **외부 진입 단일화**: 아비터는 ROS 2 노드(`/cell/arbiter/*`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`)라 외부에서 직접 호출할 수 없고, 외부 브라우저와 원격 `GatewayClient`는 **전부 `:8609` HMI Gateway에서 인증·RBAC 검증을 통과한 뒤** 아비터로 전달됩니다.
 - **쓰기 요청 필수 헤더**: `Content-Type: application/json`, `X-Monitor: 1`, `X-Control-Token: <token>` *(로컬 E-STOP만 토큰 예외)*
 - **공통 명령 응답 JSON**: `{"ok": true|false, "message": "설명", "data": {...}}`
 
@@ -163,7 +163,7 @@ points:
 | `POST /api/lease/renew` *(호환: `/api/control/heartbeat`)* | 토큰 보유자 | `{"ttl_sec": 30.0}` (TTL 연장) |
 | `POST /api/lease/release` *(호환: `/api/control/release`, `/api/auto/release`)* | 토큰 보유자 | `{}` (명시적 반납) |
 | `POST /api/transition` *(호환: `/api/estop*`)* | `operator` / `admin` | `{"command": "CLEAR_FAULT"\|"ENTER_MANUAL"\|"EXIT_RECOVERY"\|"START_AUTO"\|"HOLD"\|"RESUME"\|"SOFT_STOP"\|"SERVO_OFF", "reason": "..."}` *(안전 가드 `safe_home_ok`·`db_synced`·`scene_synced`는 클라이언트 입력 불가 — 서버 내부 상태만 신뢰)* |
-| `POST /internal/sync_status` *(루프백 전용 `127.0.0.1:8608`)* | 메인 PC 로컬 `block_fsm` / `moveit_planner` 전용 | `{"db_synced": true, "scene_synced": true, "interrupted_block": null}` (외부 `:8609` 미노출) |
+| ~~`POST /internal/sync_status`~~ → ROS 2 `/cell/arbiter/sync_status`(SyncStatus) | 메인 PC 로컬 `block_fsm` / `moveit_planner` 전용 | `{"db_synced": true, "scene_synced": true, "interrupted_block": null}` (외부 `:8609` 미노출) |
 
 #### ③ 범용 실행 프리미티브 (`AUTO` / `DEV` Lease — `GatewayClient` 1:1 매핑)
 | 메서드 · 경로 | 요청 JSON 예시 | 안전 검사 / 비고 |
@@ -188,9 +188,21 @@ points:
 
 ---
 
+### 2.3 사용자 웹 `:8610` (`client_web_node`, 인증 없음 · 쓰기는 주문/도면 제출만)
+
+| 메서드 · 경로 | 설명 |
+|---|---|
+| `GET /`, `/watch`, `/order_overlay.js`, `/watch.js`, `/watch3d.js`, `/vendor/*` | 설계 게임 · 실시간 3D 관전 정적 자산 |
+| `GET /health` | 서버·ROS 브리지 상태 |
+| `GET /api/orders` · `GET /api/orders/{id}` | 주문 목록 · 진행 상세 (`FsmStatus` + `GetOrderSteps`) |
+| `GET /api/watch/{robot,board,scene,mesh/{i}}` · `GET /api/watch/stream` | 관전용 로봇 모델·보드·씬·SSE |
+| `POST /api/plan/check` | `MapDesign` 사전 검증 (`assembly_planner`) |
+| `POST /api/orders` | 주문 제출 → ROS 2 `/cell/fsm/submit_order` |
+| `POST /api/designs` | 도면 저장 (JSON + SQLite, `db/data/`). `file://`로 연 게임은 `127.0.0.1:8613`(`db/tools/design_server.py`) 폴백 |
+
 ## 3. ROS 2 `dsr_msgs2` 드라이버 인터페이스 일람 (네임스페이스 `/dsr01`)
 
-### 3.1 구독 토픽 (4종 — 이벤트 푸시 기반 안전 감지 포함)
+### 3.1 구독 토픽 (6종 — 이벤트 푸시 기반 안전 감지 + 외력 RT 토픽)
 
 | 토픽 경로 | 메시지 타입 | 발행 주체 | 용도 및 처리 규약 |
 |---|---|---|---|
@@ -198,6 +210,8 @@ points:
 | `/dsr01/gripper_joint_states` | `sensor_msgs/msg/JointState` | `gripper_joint_state_publisher` (`real` 전용) | RG2 손가락 관절각(`rg2_finger_joint`) |
 | `/dsr01/error` | `dsr_msgs2/msg/RobotError` | `dsr_controller2` | 알람 등급(`level 1~3`), 그룹(`1~5`). **안전 제어기(`group=5`) 또는 치명 알람(`level=3`) 수신 시 폴링을 기다리지 않고 즉시 `ABORTING` 트리거** |
 | `/dsr01/robot_disconnection` | `dsr_msgs2/msg/RobotDisconnection` | `dsr_controller2` | 드라이버↔제어기 연결 끊김 즉시 감지 (`ABORTING` 트리거) |
+| `/rt_topic/external_tcp_force` | `std_msgs/msg/Float64MultiArray` | `dsr_controller2` (`use_rt_topic_pub: true`, `rt_timer_ms: 50`) | TCP 외력 6축. **`m0609_monitor` 전용 구독** — 모션 중에도 끊기지 않음. 2 s 무수신 시 `GetToolForce` 서비스 폴링으로 자동 폴백 |
+| `/rt_topic/external_joint_torque` | `std_msgs/msg/Float64MultiArray` | `dsr_controller2` | 관절 외력 토크 6축 (위와 동일 규칙, `GetExternalTorque` 폴백) |
 
 ### 3.2 읽기 서비스 (10종 — 접두사 `/dsr01/dsr_controller2/`)
 
@@ -239,7 +253,7 @@ points:
 ## 4. 프로젝트 커스텀 ROS 인터페이스 (`hyeopdong_interfaces`) — 노드간 API
 
 > **성격**: 프로젝트 노드(arbiter·block_fsm·station_tf·monitor·client_web) **간의** 통신 인터페이스. §3의 `dsr_msgs2`(두산 드라이버 `/dsr01/*`)와 별개이며 전부 **`/cell/*` 네임스페이스**를 사용한다.
-> **출처**: `src/hyeopdong_interfaces/` — msg 4종 · srv 12종 · action 2종 = **18종**. 2026-12-18 코드 대조 검증.
+> **출처**: `src/hyeopdong_interfaces/` — msg 4종 · srv 13종 · action 2종 = **19종**. 2026-12-19 코드 대조 검증(`GetOrderSteps` 추가, `ArbiterStatus.tcp_pose_valid`).
 > **QoS**: 상태 메시지는 `STATUS_QOS`(transient_local + keep_last) — 지체 합류 구독어도 최근 상태 수신.
 
 ### 4.1 메시지 (4종)
@@ -251,7 +265,7 @@ points:
 | `JogCommand` | `/cell/arbiter/jog_cmd` | ros2_proxy(수동) → arbiter | `lease_token`·`owner_id`·`session_key`·`axis`·`coord_ref`·`speed_pct`·`deadman_pressed`·`seq` (250 ms 워치독 하트비트) |
 | `StationConfig` | `/cell/station/config` | station_tf → block_fsm | `station_version`·`plate_top_z_mm`·`board_frame_mode`·`station_yaml_json` |
 
-### 4.2 서비스 (12종)
+### 4.2 서비스 (13종)
 
 | 서비스 | 엔드포인트 (서버 노드) | 클라이언트 | 주요 요청 → 응답 |
 |---|---|---|---|
@@ -266,6 +280,7 @@ points:
 | `BrickDecision` | `/cell/fsm/brick_decision` (block_fsm) | monitor | order_id·decision·step_order·gripper_cleared·regrasp_station_cleared·gripper_open_verified → new_fsm_state·new_order_status·unresolved_count |
 | `CancelOrder` | `/cell/fsm/cancel_order` (block_fsm) | monitor | order_id·reason → new_order_status |
 | `ConfirmPickup` | `/cell/fsm/confirm_pickup` (block_fsm) | monitor | order_id·operator_id → new_fsm_state |
+| `GetOrderSteps` | `/cell/fsm/get_order_steps` (block_fsm) | client_web | order_id → 블록별 단계 상태(관전·진행률) |
 | `SaveCalibration` | `/cell/station/save_calibration` (station_tf) | monitor | filename·station_yaml_json → station_version |
 
 ### 4.3 액션 (2종)
@@ -279,11 +294,11 @@ points:
 
 | 노드 | 발행 | 구독 | 서비스(서버) | 서비스(클라이언트) | 액션 |
 |---|---|---|---|---|---|
-| **arbiter** | ArbiterStatus | JogCommand; /dsr01 JointState·RobotError·RobotDisconnection | lease·transition·estop·system_cmd·sync_status·set_force_control·set_gripper | /dsr01 GetRobotState 등 | **서버** ExecuteMotion |
-| **block_fsm** | FsmStatus | StationConfig | submit_order·brick_decision·confirm_pickup·cancel_order | — | **서버** RunOrder · **클라이언트** ExecuteMotion(ros2_adapter) |
+| **arbiter** | ArbiterStatus | JogCommand; /dsr01 JointState·RobotError·RobotDisconnection | lease·transition·estop·system_cmd·sync_status·set_force_control·set_gripper | /dsr01 GetRobotState·GetRobotSystem·GetCurrentPosx + 쓰기 15종 | **서버** ExecuteMotion |
+| **block_fsm** | FsmStatus | StationConfig · ArbiterStatus(ros2_adapter) | submit_order·brick_decision·confirm_pickup·cancel_order·get_order_steps | arbiter 6종(lease·transition·sync_status·set_force_control·set_gripper + status 구독) | **서버** RunOrder · **클라이언트** ExecuteMotion(ros2_adapter) |
 | **station_tf** | StationConfig | — | save_calibration | — | — |
-| **monitor** | —(HTTP/SSE 출력) | JointState·RobotError·ArbiterStatus·FsmStatus | — | fsm 4종·station save_calibration | **클라이언트** RunOrder |
-| **client_web** | —(HTTP 출력) | FsmStatus·ArbiterStatus | — | fsm submit_order | — |
+| **monitor** | —(HTTP/SSE 출력) | /dsr01 JointState·gripper_joint_states·RobotError·RobotDisconnection · **/rt_topic/external_tcp_force·external_joint_torque**(RT, 2 s 무수신 시 서비스 폴링 폴백) · ArbiterStatus·FsmStatus | — | fsm 4종·station save_calibration | **클라이언트** RunOrder |
+| **client_web** | —(HTTP 출력) | FsmStatus·ArbiterStatus·StationConfig | — | fsm submit_order·get_order_steps | — |
 | **ros2_proxy**(GatewayClient) | JogCommand | ArbiterStatus | — | arbiter 7종(estop·lease·transition·system_cmd·sync_status·set_force_control·set_gripper) | **클라이언트** ExecuteMotion |
 
 > **핵심**: arbiter가 **유일한 모션·안전 허브** — 모든 모션(ExecuteMotion)·lease·transition·E-STOP가 arbiter를 경유. block_fsm은 **공정 오케스트레이션**(주문→스텝→서브스텝)을 하고 ros2_adapter로 arbiter ExecuteMotion을 호출. monitor/client_web는 **읽기 + 명령 진입점**(HTTP/SSE ↔ ROS 브리지).

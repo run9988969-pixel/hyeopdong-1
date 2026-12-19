@@ -1,8 +1,10 @@
 # 경로 B 상세 구현 계획서: ROS 2 네이티브 선전환 및 Wave 2 UI 통합
 
+> **[완료·보관 문서]** 구현이 끝난 계획·기록입니다. 현재 상태·남은 작업은 [work_status.md](../work_status.md)를 보세요. 현행 구조/인터페이스는 [design/](../design/)가 기준입니다.
+
 > **작성일**: 2026-12-16  
 > **기준 브랜치**: `main` @ `ffd246a`  
-> **연계 설계 문서**: [아키텍처 비교 목차](../architecture_comparison/README.md) · [ROS 2 토폴로지](../architecture_comparison/ros2_native/01_topology_and_connections.md) · [ROS 2 런타임·인터페이스](../architecture_comparison/ros2_native/02_runtime_and_interfaces.md) · [ROS 2 상태 전이도](../architecture_comparison/ros2_native/03_state_diagrams.md)
+> **연계 설계 문서**: [아키텍처 비교 목차](../architecture_detail/01_topology_and_connections.md) · [ROS 2 토폴로지](../architecture_detail/01_topology_and_connections.md) · [ROS 2 런타임·인터페이스](../architecture_detail/02_runtime_and_interfaces.md) · [ROS 2 상태 전이도](../architecture_detail/03_state_diagrams.md)
 
 ---
 

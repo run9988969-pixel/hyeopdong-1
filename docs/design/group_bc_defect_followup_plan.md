@@ -3,7 +3,7 @@
 > **작성일**: 2026-12-17 · **rev.3** (P0·P1·P2-명확 수정 반영)
 > **목적**: 외부 검토의 코드 대조 검증 결과 + 기존 후속 항목을 통합해 **작업이 필요한 내용**을 정리한다.
 > **기준 상태**: 브랜치 `feat/group-bc-state-authority` (base `main@17760c8`, **15커밋**, **미push**), 워킹트리 clean, **163 passed**
-> **관련 문서**: [구현 기록](./group_bc_implementation_record.md)(§4 검증 항목·§5 후속 후보) · [수정 실행 계획](./group_bc_revised_execution_plan.md)
+> **관련 문서**: [구현 기록](../archive/group_bc_implementation_record.md)(§4 검증 항목·§5 후속 후보) · [수정 실행 계획](../archive/group_bc_revised_execution_plan.md)
 > **성격**: 수정 **방향 제안** 문서 — 코드는 합의 후 수정한다.
 > **rev.3 완료 현황**: **P0(W3·W5 `b5bee96`) · P1(W1·W2·W4·W8 `6612e39`) · P2-명확(W9·W10·W6문구 `b7436f2`) 수정 완료.**
 > 잔여: W6 gates 철학·W7 fail-closed(**합의 필요**) · W11(**실측 대기**) · 문서 D1~D10 · E2E E1 · 검증 C1~C4.

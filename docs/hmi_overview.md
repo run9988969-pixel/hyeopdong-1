@@ -19,7 +19,7 @@
 - **대상**: 팀원·운영자·관리자 **전용 관제 화면**. 외부 고객은 별도 `:8610`(client_web)으로 분리(`rbac.py` 독스트링).
 - **실행 모드** (`web_server.py` argparse):
   - `monitor` — 데스크톱 모니터
-  - `monitor --web` — 웹 **읽기 전용** (로컬 보기)
+  - `monitor --web` — 웹 **읽기 전용** (제어 API는 403, `--enable-control` 없음)
   - `monitor --web --enable-control` — 웹 + **제어 활성화** (PIN·E-STOP·수동제어·티칭)
   - `monitor --web --host 0.0.0.0` — 같은 네트워크 다른 기기 접근
   - `monitor --demo` — 로봇 없이 예시 데이터
@@ -83,9 +83,10 @@ RosSource ──► Store ──► Hub ──► SSE ──► 브라우저 (�
 | 방향 | 인터페이스 |
 |---|---|
 | **구독 (읽기)** | `/dsr01/joint_states`, `/dsr01/error`, `/dsr01/robot_disconnection`, `/cell/fsm/status` (TRANSIENT_LOCAL 0-ms 캐시), `/cell/arbiter/status` |
-| **서비스 폴링** | `GetRobotState`(2Hz)·`GetToolForce`·`GetExternalTorque`·`GetCurrentPosx`·`GetRobotMode` 등 (`ros_source.py`) |
+| **외력 (RT 토픽)** | `/rt_topic/external_tcp_force`·`external_joint_torque` 구독 (`dsr_controller2`의 `use_rt_topic_pub: true` 필요). 2 s 무수신 시 서비스 폴링으로 자동 폴백 |
+| **서비스 폴링** | `GetRobotState`(2Hz)·`GetCurrentPosx`·`GetRobotMode` 등 + RT 폴백 시 `GetToolForce`·`GetExternalTorque` (`ros_source.py`) |
 | **FSM 호출** | `/cell/fsm/*` 서비스·액션 (`fsm_bridge.py` — `call_async`/`send_goal_async`만 사용, `spin_until_future_complete` 금지) |
-| **아비터 연결** | `--use-ros2-arbiter`(ROS 2 네이티브) 또는 `--arbiter-url :8608`(레거시 HTTP) |
+| **아비터 연결** | `--use-ros2-arbiter` (ROS 2 네이티브, `cell_bringup.launch.py` 기본) |
 
 ### 3.3 RBAC (3역할 + DEV)
 
@@ -142,7 +143,7 @@ RosSource ──► Store ──► Hub ──► SSE ──► 브라우저 (�
 
 ## 7. 발표 시 유의 (현재 브랜치 vs 팀 main / 미확정)
 
-1. **`:8608` 아비터 HTTP는 레거시** — 최종은 ROS 2 네이티브 아비터 노드(`--use-ros2-arbiter`). `cell_bringup.launch.py`가 ROS 2 경로 실행. (상세: [보류 메모 N7](./design/pending_work_notes.md))
+1. **아비터는 ROS 2 네이티브 노드** — `:8608` HTTP는 폐기됨. `cell_bringup.launch.py`가 `--use-ros2-arbiter`로 실행.
 2. **3D 뷰는 HMI 자체 보유** — `scene/view.py`·`layers/robot_model.py`·`web_static/vendor/three.module.min.js`(OrbitControls). 팀 main의 client_web 3D 관전(`watch3d.js`)과는 **별개** — 혼동 주의.
 3. **PIN 구성 값** — 작업자 `1234`·관리자 `91234`는 런타임 구성 값, 기본값은 무작위. 「구현 시 확인」.
 4. **데스크톱(PyQt5) vs 웹 동시 지원** — 발표는 웹 HMI 기준, 데스크톱은 보조.

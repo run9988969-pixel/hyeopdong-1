@@ -1,12 +1,12 @@
 # ROS 2 노드 · 프로세스 · 통신 관계도
 
 > **문서 성격**: Underlay(`m0609_rg2_bringup`)와 Overlay(`hyeopdong-1`) 전체 프로세스·노드 구성, 토픽·서비스·HTTP 연결 맵, `real` vs `virtual` 차이 기준서  
-> **작성일**: 2026-12-15  
+> **작성일**: 2026-12-15 · **rev.2 (2026-12-19)**: 노드 간 HTTP(:8608/:8612) 폐기·ROS 2 네이티브 현행화  
 > **상위 문서**: [문서 목차](../README.md) · [시스템 아키텍처 v2.0](../architecture.md) · [하드웨어·TF 관계도](./hardware_topology.md) · [통합 인터페이스 명세](./interface_spec.md)
 
 ---
 
-## 1. 전체 프로세스 · ROS 2 노드 통신 관계도 (To-Be)
+## 1. 전체 프로세스 · ROS 2 노드 통신 관계도 (현행 `main`)
 
 ```mermaid
 flowchart TB
@@ -26,50 +26,50 @@ flowchart TB
         JSP --> RSP
     end
 
-    subgraph ROS_PLAN["격리 Plan-only 도메인 (ROS_DOMAIN_ID 분리 · LOCALHOST)"]
-        MG["move_group (Plan-only · 컨트롤러 미연결 · OMPL + Pilz)"]
-        MPL["moveit_planner 서비스 래퍼 (PlanningScene Diff · 2단 폴백)"]
-        MPL <--> MG
+    subgraph CELL["Overlay — hyeopdong-1 (메인 PC · ROS 2 LOCALHOST DDS · cell_bringup.launch.py)"]
+        ARB["m0609_arbiter_node (Lifecycle)\n단일 쓰기 창구 · PackML · Lease · Watchdog 250ms"]
+        FSM["block_fsm_node (Lifecycle)\n주문→스텝 FSM · assembly_planner(라이브러리) · SkillRunner"]
+        STN["station_tf_node\nstation.yaml → /tf_static · StationConfig"]
+        LCM["cell_lifecycle_manager\n노드 수명주기 자동 활성화"]
+        HMI["m0609_monitor (:8609)\nRBAC 관문 · 3D · Recorder · fsm_bridge · ros2_proxy"]
+        CWEB["client_web_node (:8610)\n설계·주문 게임 · /watch 관전 · /api/designs"]
+        DB[("assembly_state.db\nSQLite WAL")]
     end
 
-    subgraph ARB_PROC["독립 중앙 중재기 프로세스 — m0609_arbiter (127.0.0.1:8608 루프백 전용)"]
-        ARB_NODE["m0609_arbiter ROS 노드 (MultiThreadedExecutor · ROS 2 로컬 DDS)"]
-        ARB_CORE["RobotGateway (PackML · 단일 LeaseManager · 250ms Watchdog · 내부 HTTP/SSE)"]
-        ARB_NODE --- ARB_CORE
-    end
-
-    subgraph APP_PROC["공정 · 계획 · 웹 게이트웨이 프로세스 (HTTP 계층)"]
-        APLAN["assembly_planner (규칙 플러그인 · /api/plan/check)"]
-        FSM["block_fsm + AssemblyStateDB + AssemblySkills"]
-        HMI["m0609_monitor (:8609 — RBAC 관문 · 3D · Recorder · 외부 GatewayClient 진입점)"]
-        CWEB["client_web (:8610 — 사용자 설계·주문·관전 웹)"]
-    end
-
-    subgraph EXT_CLI["외부 클라이언트 (LAN / Wi-Fi — /dsr01/* · :8608 직접 접근 불가)"]
-        DEV_GC["GatewayClient (팀원 HIL 테스트 · :8609 RBAC -> DEV Lease)"]
+    subgraph EXT_CLI["외부 클라이언트 (LAN / Wi-Fi — /dsr01/* 직접 접근 불가)"]
+        DEV_GC["skill_test CLI (GatewayClient · :8609 DEV Lease)"]
         BR_OP["운영자 · 관리자 브라우저"]
         BR_USER["사용자 브라우저"]
     end
 
-    JSB -- "/dsr01/joint_states (ROS 2)" --> ARB_NODE
-    RG_REAL -- "/dsr01/gripper_joint_states (ROS 2)" --> ARB_NODE
-    DSRC -- "/dsr01/error · /dsr01/robot_disconnection (이벤트 푸시)" --> ARB_NODE
-    ARB_NODE -- "/dsr01/dsr_controller2/{system,motion,aux_control,force,io}/* (ROS 2)" --> DSRC
+    JSB -- "/dsr01/joint_states" --> ARB
+    RG_REAL -- "/dsr01/gripper_joint_states" --> ARB
+    DSRC -- "/dsr01/error · robot_disconnection" --> ARB
+    ARB -- "/dsr01/dsr_controller2/{system,motion,aux_control,force,io}/* (Srv)" --> DSRC
+    DSRC -- "/dsr01/joint_states · error · /rt_topic/external_tcp_force · external_joint_torque (읽기 전용 직결)" --> HMI
 
-    FSM -- "로컬 HTTP + AUTO Lease (127.0.0.1:8608)" --> ARB_CORE
-    FSM -- "HTTP /plan/transport · /scene/sync" --> MPL
-    APLAN -- "AssemblyPlan" --> FSM
-    HMI -- "로컬 HTTP + SSE (127.0.0.1:8608, RBAC 통과 후 전달)" --> ARB_CORE
-    HMI -- "로컬 HTTP (작업 제어 · RETRY/SKIP)" --> FSM
-    CWEB -- "POST /api/plan/check" --> APLAN
-    CWEB -- "주문 제출 · 진행률 구독" --> FSM
+    ARB -- "/cell/arbiter/status (ArbiterStatus)" --> FSM
+    ARB -- "/cell/arbiter/status" --> HMI
+    ARB -- "/cell/arbiter/status" --> CWEB
+    FSM -- "Action execute_motion · Srv lease · transition · sync_status · set_force_control · set_gripper" --> ARB
+    HMI -- "Srv lease · transition · estop · system_cmd · … · Topic jog_cmd · Action execute_motion" --> ARB
+    FSM -- "/cell/fsm/status (FsmStatus)" --> HMI
+    FSM -- "/cell/fsm/status" --> CWEB
+    HMI -- "Srv submit/cancel/brick_decision/confirm_pickup · Action run_order" --> FSM
+    CWEB -- "Srv submit_order · get_order_steps" --> FSM
+    STN -- "/cell/station/config (TRANSIENT_LOCAL)" --> FSM
+    STN -- "/cell/station/config" --> CWEB
+    HMI -- "Srv save_calibration" --> STN
+    FSM --- DB
+    LCM -. "lifecycle change_state" .-> ARB
+    LCM -. "lifecycle change_state" .-> FSM
 
-    DEV_GC -- "HTTP + Heartbeat (:8609 RBAC 검증)" --> HMI
-    BR_OP -- "HTTP + SSE (:8609, RBAC)" --> HMI
+    DEV_GC -- "HTTP + Heartbeat (:8609 RBAC)" --> HMI
+    BR_OP -- "HTTP + SSE (:8609)" --> HMI
     BR_USER -- "HTTP + SSE (:8610)" --> CWEB
 ```
 
-> **Phase 1~3 과도기 참고**: Phase 4에서 `m0609_arbiter`를 `:8608` 독립 프로세스로 분리하기 전까지는 `m0609_monitor` 프로세스 내부의 `RosSource` + `CommandClient(RobotGateway)`가 `/dsr01/*` 구독·호출과 `:8609` HTTP/SSE 서빙을 함께 수행합니다.
+> **참고**: 노드 간 통신은 모두 ROS 2(`/cell/*`)이며 내부 HTTP(`:8608`·`:8612`)는 폐기되었다. 모션 플래너(`moveit_planner`/`move_group`)는 아직 구현되지 않은 선택 항목이다. 노드별 발행·구독·서버·클라이언트 표는 [interface_spec.md §4.4](./interface_spec.md) 참조.
 
 ---
 
@@ -89,16 +89,18 @@ flowchart TB
 | `joint_state_publisher` | `joint_state_publisher` | 공통 | Sub `joint_states`, `gripper_joint_states` → 통합 재발행 | 팔·그리퍼 관절 병합 *(모니터는 `rg2_` 재전송 시 팔 관절 복사본을 필터링해 지연 방지)* |
 | `robot_state_publisher` / `static_transform_publisher` | ROS 2 표준 | 공통 | Pub `/tf`, `/tf_static` (`world → base_link → ...`) | RViz2 및 TF 소비자용 기구학 브로드캐스트 |
 
-### 2.2 Overlay 노드 및 서비스 프로세스 (`hyeopdong-1`)
+### 2.2 Overlay 노드 및 서비스 프로세스 (`hyeopdong-1`, `cell_bringup.launch.py`가 6개 기동)
 
-| 프로세스 / 노드 | 패키지 | 통신 포트 / ROS | 주요 역할 |
+| 프로세스 / 노드 | 패키지 · 실행 | 통신 | 주요 역할 |
 |---|---|---|---|
-| `m0609_arbiter` *(To-Be Phase 4)* | `robot_gateway` | 아래쪽: ROS `/dsr01/*` (로컬 DDS)<br>위쪽: **`127.0.0.1:8608`** (루프백 전용 HTTP/SSE) | `/dsr01/*` 유일한 호출자. `MultiThreadedExecutor`, 평시 2~5 Hz 상태 폴링 + `/dsr01/error` 즉시 감지, 20 Hz Watchdog, PackML, 단일 TTL Lease, 비동기 모션(`amovel`/`amovej`/`amovesj`) |
-| `m0609_monitor` | `m0609_monitor` | 외부 **`0.0.0.0:8609`** HTTP/SSE *(내부 `127.0.0.1:8608` 프록시)* | 외부 단일 RBAC 관문(브라우저 + 원격 `GatewayClient`), 3D 메쉬·통신 진단·녹화·티칭·수동/복구. PyQt 데스크톱 모드 병행 지원 |
-| `moveit_planner` + `move_group` | `moveit_planner` | 격리 `ROS_DOMAIN_ID` + 내부 HTTP | 상주 Plan-only `move_group` (실행 비활성화). `PlanningScene` 유지, 1단계 직선 검증 → 2단계 `OMPL` 폴백 |
-| `assembly_planner` | `assembly_planner` | 내부 Python / HTTP `/api/plan*` | `config/assembly_rules.json` 기반 플러그인 제약 검증·순서·파지·가압 계획 |
-| `block_fsm` + `SkillRunner` | `block_control` | 내부 HTTP → Arbiter / MoveIt | `AssemblyPlan` 실행, `AssemblyStateDB` 관리(`UNKNOWN_INTERRUPTED → RETRY/SKIP`), `AssemblyProgress` 발행 |
-| `client_web` | `client_web` | HTTP/SSE `:8610` | `block_world_game` 통합 설계·주문 화면 + 실시간 3D 조립 관전 (Arbiter 접근 불가) |
+| `m0609_arbiter_node` | `robot_gateway` · `arbiter_node` (Lifecycle) | 아래: `/dsr01/*` ROS 2 · 위: `/cell/arbiter/*` Srv/Action/Topic | `/dsr01` 쓰기 서비스의 **유일한 호출자**. PackML · 단일 Lease · 250 ms Watchdog · E-STOP · TCP 위치 폴러(`tcp_pose_valid`) |
+| `block_fsm_node` | `block_control` · `block_fsm_node` (Lifecycle) | `/cell/fsm/*` · SQLite(`assembly_state.db`) | 주문→블록 스텝 FSM, `assembly_planner` 호출, 스킬(`skills:=gateway\|script`), 중단 복구(RETRY/SKIP) |
+| `station_tf_node` | `block_control` | `/cell/station/config`(TRANSIENT_LOCAL) · `/tf_static` · `save_calibration` | `config/station.yaml` → TF·설정 배포 (1 s 주기 reload) |
+| `cell_lifecycle_manager` | `block_control` | lifecycle 서비스 | 위 Lifecycle 노드 자동 활성화 |
+| `m0609_monitor` | `m0609_monitor` · `monitor --web --enable-control --use-ros2-arbiter` | **`0.0.0.0:8609`** HTTP/SSE · `/cell/*` 클라이언트 · `/dsr01`·`/rt_topic` 읽기 구독 | 운영자·관리자 HMI(RBAC · 3D · 외력 RT 토픽 · 녹화 · 티칭 · 수동/복구). 읽기는 드라이버 직결, 쓰기는 아비터 경유 |
+| `client_web_node` | `client_web` | **`0.0.0.0:8610`** HTTP/SSE · `/cell/fsm/submit_order` · 상태 구독 | 설계 게임 · 주문 · `/watch` 3D 관전 · `POST /api/designs`(도면 저장) |
+
+> 미구현(선택): `moveit_planner` + `move_group`(Plan-only). `assembly_planner`는 노드가 아니라 `block_fsm_node`·`client_web`이 import하는 순수 Python 라이브러리.
 
 ---
 
@@ -117,9 +119,9 @@ flowchart TB
 
 ## 4. DDS 네트워크 격리 토폴로지 (과도기 vs To-Be)
 
-| 구분 | 과도기 (현행 `settings/net/`) | 목표 (To-Be Phase 4) |
+| 구분 | 원격 개발 모드 (`settings/net/env_client.sh`) | 현장 기본 (`cell_bringup.launch.py`) |
 |---|---|---|
 | **메인 PC DDS** | FastDDS Discovery Server (`172.24.1.204:11811`, `DOMAIN_ID=140`) | `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` (루프백 완전 격리) |
-| **외부 팀원 PC 접근** | Discovery Server로 `/dsr01/*` 가시 + HTTP `GatewayClient` 병행 | `/dsr01/*` · `:8608` 비노출, **`:8609` RBAC 관문(`GatewayClient`)으로만 접근** |
+| **외부 팀원 PC 접근** | Discovery Server로 `/dsr01/*` 가시 + HTTP `GatewayClient` 병행 | `/dsr01/*` 비노출, **`:8609` RBAC 관문(`GatewayClient`)으로만 접근** |
 | **팀원 PC 로컬 SIL** | `unset ROS_DISCOVERY_SERVER ...` + `LOCALHOST` + 개인 `DOMAIN_ID` | 동일 (`LOCALHOST` + 개인 `DOMAIN_ID`) |
 | **Plan-only `move_group`** | 별도 `ROS_DOMAIN_ID=187` + `LOCALHOST` (`avoid_path.py`) | 동일 (로봇 도메인과 완전 분리해 토픽·TF 혼선 원천 차단) |

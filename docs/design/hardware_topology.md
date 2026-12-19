@@ -28,12 +28,12 @@ flowchart TB
     subgraph MAIN_PC["로봇 직결 메인 PC (Ubuntu 24.04 · ROS 2 Jazzy)"]
         DDS_LOCAL["ROS 2 로컬 루프백 (To-Be: LOCALHOST 격리)"]
         BRINGUP["m0609_rg2_bringup (dsr_controller2 · OnRobot 드라이버)"]
-        ARBITER["m0609_arbiter (127.0.0.1:8608 루프백 전용 — 단일 제어·안전 관문)"]
+        ARBITER["m0609_arbiter_node (ROS 2 /cell/arbiter/* — 단일 제어·안전 관문)"]
         HMI_SRV["m0609_monitor (:8609) — 운영자·관리자·개발자 RBAC 게이트웨이"]
         CWEB_SRV["client_web (:8610) — 사용자 설계·관전 웹"]
     end
 
-    subgraph LAN["외부 접속 단말 (LAN / Wi-Fi — /dsr01/* · :8608 직접 접근 차단)"]
+    subgraph LAN["외부 접속 단말 (LAN / Wi-Fi — /dsr01/* · /cell/* 직접 접근 차단 (LOCALHOST DDS))"]
         OP_BR["운영자 · 관리자 브라우저 (:8609)"]
         USER_BR["사용자 · 고객 브라우저 (:8610)"]
         DEV_HIL["팀원 노트북 HIL (GatewayClient -> :8609 RBAC 경유)"]
@@ -54,7 +54,7 @@ flowchart TB
     BRINGUP -- "Modbus TCP :502 (실물 너비 조회)" --> RG2_BOX
     BRINGUP --- DDS_LOCAL
     DDS_LOCAL --- ARBITER
-    ARBITER -- "127.0.0.1:8608 (내부 전용)" --- HMI_SRV
+    ARBITER -- "ROS 2 /cell/arbiter/* (로컬 DDS)" --- HMI_SRV
     ARBITER -. "상태 · 진행률 간접 전달" .-> CWEB_SRV
 
     OP_BR -- "HTTP / SSE (:8609, RBAC)" --> HMI_SRV
@@ -84,8 +84,8 @@ flowchart TB
 | **실시간 피드백** | 메인 PC ↔ DRCF | RT UDP (`connect_rt_control`) | 실물 관절 위치·속도 100 Hz 읽기 (`read_data_rt`) | `mode:=real` 전용 |
 | **그리퍼 센서** | 메인 PC ↔ Compute Box | Modbus TCP `192.168.1.1:502` | `OnRobotRGControllerServer` (`changer_addr=65`) | `mode:=real` 전용 |
 | **ROS 2 로컬 통신** | 메인 PC 내부 노드 간 | FastDDS Loopback (`LOCALHOST`) | `/dsr01/*` 토픽·서비스 격리 (To-Be) | 과도기: Discovery Server `172.24.1.204:11811` (`DOMAIN_ID=140`) |
-| **Arbiter 내부 API** | 메인 PC 내부 (`HMI` / `block_fsm`) → Arbiter | HTTP + SSE **`127.0.0.1:8608`** *(로컬 루프백 전용)* | 단일 쓰기·Lease·PackML·상태 스트림 *(외부 LAN 비노출 → RBAC 우회 차단)* |
-| **작업자·관리자·개발자 관문** | 브라우저 / 원격 `GatewayClient` → 메인 PC | HTTP + SSE `:8609` | 3D·모니터링·수동·티칭·복구·**RBAC 인증/권한 검증 후 내부 `:8608` 프록시** |
+| **Arbiter 내부 API** | 메인 PC 내부 (`HMI` / `block_fsm`) → Arbiter | ROS 2 Service/Action/Topic **`/cell/arbiter/*`** *(LOCALHOST DDS, 외부 비노출)* | 단일 쓰기·Lease·PackML·상태 스트림 *(외부 LAN 비노출 → RBAC 우회 차단)* |
+| **작업자·관리자·개발자 관문** | 브라우저 / 원격 `GatewayClient` → 메인 PC | HTTP + SSE `:8609` | 3D·모니터링·수동·티칭·복구·**RBAC 인증/권한 검증 후 아비터(ROS 2 `/cell/arbiter/*`)로 전달** |
 | **사용자 웹** | 고객 브라우저 → 서버 | HTTP + SSE `:8610` | 블록 설계·주문·실시간 조립 관전 | Arbiter 제어 API 미노출 |
 
 ---

@@ -1,0 +1,446 @@
+version: 2
+meta:
+  updated_at: '2026-12-17 20:25:26'
+  tcp_name: GripperDA_v2
+board_frame:
+  mode: software_mapper
+  user_coord_id: 101
+  calib_method: 4point
+points:
+- id: p00
+  group: board_ref
+  pose:
+  - 286.549
+  - -195.22
+  - 50.0
+  - 90.012
+  - 179.978
+  - 120.377
+  coord_ref: base
+  meta:
+    role: origin
+    cell_x: 0
+    cell_y: 0
+  note: 로봇 기준 우측 하단 끝 점 (빨판 X)
+  updated_at: '2026-12-17 20:09:21.4'
+- id: p_x
+  group: board_ref
+  pose:
+  - 667.705
+  - -193.331
+  - 55.074
+  - 90.157
+  - 179.978
+  - 120.523
+  coord_ref: base
+  meta:
+    role: axis_x
+    cell_x: 23
+    cell_y: 0
+  note: +X 방향 기준점
+  updated_at: '2026-12-17 20:17:50.6'
+- id: p_y
+  group: board_ref
+  pose:
+  - 284.721
+  - 185.679
+  - 47.087
+  - 85.382
+  - 179.977
+  - 115.748
+  coord_ref: base
+  meta:
+    role: axis_y
+    cell_x: 0
+    cell_y: 23
+  note: +Y 방향 기준점
+  updated_at: '2026-12-17 20:25:24.8'
+- id: lane_1
+  group: feeder
+  pose:
+  - 686.591
+  - 106.562
+  - 76.51
+  - 90.515
+  - 179.978
+  - 120.881
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 빨강 지붕
+  updated_at: '2026-12-17 19:53:43.8'
+- id: p_xy
+  group: board_ref
+  pose:
+  - 665.701
+  - 187.668
+  - 49.059
+  - 93.663
+  - 179.978
+  - 124.029
+  coord_ref: base
+  meta: {}
+  note: ''
+  updated_at: '2026-12-17 20:19:47.2'
+- id: lane_2
+  group: feeder
+  pose:
+  - 690.333
+  - 36.373
+  - 74.103
+  - 88.373
+  - 179.978
+  - 118.739
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 파랑 지붕
+  updated_at: '2026-12-17 19:54:14.1'
+- id: lane_3
+  group: feeder
+  pose:
+  - 689.522
+  - -42.205
+  - 76.414
+  - 85.605
+  - 179.978
+  - 115.97
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 노랑 지붕
+  updated_at: '2026-12-17 19:54:44.4'
+- id: lane_4
+  group: feeder
+  pose:
+  - 628.859
+  - -252.734
+  - 65.02
+  - 90.065
+  - 179.978
+  - 120.431
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 빨강 2*3 우측 끝-1
+  updated_at: '2026-12-17 19:56:25.9'
+- id: lane_5
+  group: feeder
+  pose:
+  - 547.92
+  - -248.087
+  - 63.859
+  - 89.016
+  - 179.978
+  - 119.382
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 파랑 2*3 우측 끝-2
+  updated_at: '2026-12-17 19:57:06.0'
+- id: lane_6
+  group: feeder
+  pose:
+  - 479.697
+  - -247.863
+  - 68.707
+  - 90.672
+  - 179.978
+  - 121.038
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 노랑 2*3 우측 끝-3
+  updated_at: '2026-12-17 19:57:43.7'
+- id: lane_7
+  group: feeder
+  pose:
+  - 384.385
+  - -262.993
+  - 70.333
+  - 90.201
+  - 179.978
+  - 120.567
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 빨강 2*2 우측 시작+3
+  updated_at: '2026-12-17 19:58:38.7'
+- id: lane_8
+  group: feeder
+  pose:
+  - 307.899
+  - -263.765
+  - 65.912
+  - 89.99
+  - 179.978
+  - 120.356
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 파랑 2*2 우측 시작+2
+  updated_at: '2026-12-17 19:59:34.6'
+- id: lane_9
+  group: feeder
+  pose:
+  - 233.851
+  - -260.596
+  - 63.616
+  - 89.412
+  - 179.978
+  - 119.778
+  coord_ref: base
+  meta:
+    block_type: 2x2
+    color: red
+    top_z_range:
+    - 5.0
+    - 25.0
+  note: 노랑 2*2 우측 시작+1
+  updated_at: '2026-12-17 20:00:26.4'
+- id: p_80
+  group: board_ref
+  pose:
+  - 410.807
+  - -195.221
+  - 50.002
+  - 89.647
+  - 179.978
+  - 120.012
+  coord_ref: base
+  meta: {}
+  note: p00에서 빨판 8개를 거치고 8-9 사이
+  updated_at: '2026-12-17 20:10:33.6'
+- id: p_88
+  group: board_ref
+  pose:
+  - 411.24
+  - -68.921
+  - 47.233
+  - 90.09
+  - 179.978
+  - 120.456
+  coord_ref: base
+  meta: {}
+  note: p_00기준 x,y축으로 빨판 8개씩 사이에 둔 위치
+  updated_at: '2026-12-17 20:11:54.4'
+- id: p_168
+  group: board_ref
+  pose:
+  - 539.928
+  - -68.089
+  - 47.232
+  - 90.521
+  - 179.978
+  - 120.887
+  coord_ref: base
+  meta: {}
+  note: 'p_00기준 x로 16개 y로 8개 '
+  updated_at: '2026-12-17 20:13:18.7'
+- id: pt_1
+  group: custom
+  pose:
+  - 585.704
+  - 237.67
+  - 84.074
+  - 90.124
+  - 179.978
+  - 120.49
+  coord_ref: base
+  meta: {}
+  note: 지붕 눌러주는거
+  updated_at: '2026-12-17 20:21:47.8'
+- id: pt_1
+  group: regrasp
+  pose:
+  - 459.681
+  - 215.658
+  - 62.041
+  - 102.19
+  - 179.98
+  - 132.556
+  coord_ref: base
+  meta: {}
+  note: ''
+  updated_at: '2026-12-17 20:24:08.4'
+board:
+  calib_method: 4point
+  points:
+    p00:
+    - 286.549
+    - -195.22
+    - 50.0
+    - 90.012
+    - 179.978
+    - 120.377
+    p_x:
+    - 667.705
+    - -193.331
+    - 55.074
+    - 90.157
+    - 179.978
+    - 120.523
+    p_y:
+    - 284.721
+    - 185.679
+    - 47.087
+    - 85.382
+    - 179.977
+    - 115.748
+    p_xy:
+    - 665.701
+    - 187.668
+    - 49.059
+    - 93.663
+    - 179.978
+    - 124.029
+lanes:
+- id: lane_1
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 686.591
+  - 106.562
+  - 76.51
+  - 90.515
+  - 179.978
+  - 120.881
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_2
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 690.333
+  - 36.373
+  - 74.103
+  - 88.373
+  - 179.978
+  - 118.739
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_3
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 689.522
+  - -42.205
+  - 76.414
+  - 85.605
+  - 179.978
+  - 115.97
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_4
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 628.859
+  - -252.734
+  - 65.02
+  - 90.065
+  - 179.978
+  - 120.431
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_5
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 547.92
+  - -248.087
+  - 63.859
+  - 89.016
+  - 179.978
+  - 119.382
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_6
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 479.697
+  - -247.863
+  - 68.707
+  - 90.672
+  - 179.978
+  - 121.038
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_7
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 384.385
+  - -262.993
+  - 70.333
+  - 90.201
+  - 179.978
+  - 120.567
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_8
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 307.899
+  - -263.765
+  - 65.912
+  - 89.99
+  - 179.978
+  - 120.356
+  top_z_range:
+  - 5.0
+  - 25.0
+- id: lane_9
+  block_type: 2x2
+  color: red
+  pick_pose:
+  - 233.851
+  - -260.596
+  - 63.616
+  - 89.412
+  - 179.978
+  - 119.778
+  top_z_range:
+  - 5.0
+  - 25.0

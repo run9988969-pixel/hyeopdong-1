@@ -24,3 +24,9 @@ review_bundles/
 merging.py
 node_modules/
 package-lock.json
+
+# 현장 측정 · 티칭 스냅샷 (공유 기준은 config/station.yaml 하나)
+force_measure_*.csv
+config/*.bak_*
+config/*_pivot.yaml
+config/station_record.yaml
