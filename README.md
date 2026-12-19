@@ -38,22 +38,32 @@ hyeopdong-1/
 
 ## 사전 준비 및 빌드
 
-```bash
-# 1) ROS 2 Jazzy + 두산 Underlay(ws_dsr) 로드
-source /opt/ros/jazzy/setup.bash
-source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
+`ws_cobot_pjt`(두산 Underlay)와 `hyeopdong-1`(Overlay)을 **같은 상위 폴더**에 나란히 배치하는 것을 표준으로 합니다. 이 구조를 맞추면 `settings/net/*.sh`와 `sim/env.sh`가 상대 경로(`../ws_cobot_pjt/ws_dsr`)로 `ws_dsr`을 자동 탐지합니다 *(기존 `~/ws_cobot_pjt/ws_dsr`도 자동 폴백 지원)*.
 
-# (선택) 이 PC 한 대에서 드라이버+셀을 함께 띄울 때: 로컬 격리(LOCALHOST) 환경
+```bash
+# 0) 표준 워크스페이스 배치 (최초 1회)
+mkdir -p ~/workspace && cd ~/workspace
+# ~/workspace/
+# ├── ws_cobot_pjt/ws_dsr/   # 두산 M0609 + RG2 Underlay
+# └── hyeopdong-1/           # 본 프로젝트 Overlay
+
+# 1) ROS 2 Jazzy + 두산 Underlay(ws_dsr) 로드 (hyeopdong-1 루트에서 실행)
+cd ~/workspace/hyeopdong-1
+source /opt/ros/jazzy/setup.bash
+source ../ws_cobot_pjt/ws_dsr/install/setup.bash
+
+# (선택) 이 PC 한 대에서 드라이버+셀을 함께 띄울 때: 로컬 격리(LOCALHOST) + 워크스페이스 일괄 로드
 source settings/net/env_local.sh
 # (선택) 원격 브링업/멀티 PC Discovery Server 사용 시
 # source settings/net/env_client.sh
 
 # 2) Overlay 빌드 (워크스페이스 루트에서 실행)
-cd ~/workspace/hyeopdong-1
 colcon build --symlink-install --packages-select hyeopdong_interfaces   # IDL 먼저 (.msg/.srv 변경 시 필수)
 colcon build --symlink-install
 source install/setup.bash
 ```
+
+> **이미 빌드된 `ws_cobot_pjt` 경로를 옮겼을 때**: ROS 2 `build/`·`install/`에는 절대 경로가 박혀 있으므로, 폴더를 옮긴 뒤에는 `ws_dsr`에서 `rm -rf build install log && colcon build --symlink-install`로 한 번 clean rebuild 해야 합니다(`hyeopdong-1`도 재빌드).
 
 의존성: ROS 2 Jazzy · `ws_dsr`(두산 드라이버) · Python `numpy` `scipy` `PyYAML` (+ 데스크톱 모니터용 `PyQt5` `vtk`) · 테스트용 `pytest`, `node`(JS 검사).
 메인 PC 기동 순서·RT 외력 토픽 설정·장애 대처는 [docs/operations.md](docs/operations.md).
@@ -165,22 +175,10 @@ ros2 run block_control skill_test --url http://<메인PC IP>:8609 --pin <PIN> --
 ## 테스트 실행
 
 ```bash
-source /opt/ros/jazzy/setup.bash && source ~/ws_cobot_pjt/ws_dsr/install/setup.bash && source install/setup.bash
-python3 -m pytest src/robot_gateway/test src/block_control/test src/m0609_monitor/test src/client_web/test src/assembly_planner -q
-python3 -m pytest db/tests -q
-node src/m0609_monitor/test/parity_runner.mjs      # JS 판정 로직 동등성 (필요 시)
-```
-
-주의: `client_web`/`block_control` 테스트는 `hyeopdong_interfaces`가 최신으로 빌드·source된 상태여야 한다.
-
----
-
-## 테스트
-
-```bash
+cd ~/workspace/hyeopdong-1
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 source /opt/ros/jazzy/setup.bash
-source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
+source ../ws_cobot_pjt/ws_dsr/install/setup.bash
 source install/setup.bash
 
 QT_QPA_PLATFORM=offscreen python3 -m pytest \
@@ -188,8 +186,13 @@ QT_QPA_PLATFORM=offscreen python3 -m pytest \
   src/robot_gateway/test \
   src/block_control/test \
   src/m0609_monitor/test \
-  src/client_web/test -q
+  src/client_web/test \
+  db/tests -q
+
+node src/m0609_monitor/test/parity_runner.mjs      # JS 판정 로직 동등성 (필요 시)
 ```
+
+주의: `client_web`/`block_control` 테스트는 `hyeopdong_interfaces`가 최신으로 빌드·source된 상태여야 한다.
 
 ---
 

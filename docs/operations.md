@@ -6,7 +6,7 @@
 
 | PC | 역할 | 실행 |
 |---|---|---|
-| **메인 PC** (`ms04@172.24.1.204`) | 로봇 랜선 연결, 두산 드라이버 + 셀 노드 | `dsr_bringup2` + `cell_bringup.launch.py` |
+| **메인 PC** (`ms04@172.24.1.204`) | 로봇 랜선 연결, 두산 드라이버 + 셀 노드 | `m0609_rg2_bringup` + `cell_bringup.launch.py` |
 | 개발 PC | 코드 개발, mock 테스트, (선택) 원격 브링업 접속 | `mock:=true` 기동 또는 `settings/net/env_client.sh` |
 
 환경 스크립트(`settings/net/`)는 현재 터미널에만 적용된다.
@@ -14,12 +14,14 @@
 - `env_host_local.sh` — DDS 격리만
 - `env_server.sh`/`run_discovery_server.sh`/`env_client.sh` — 멀티 PC Discovery Server 모드 (원격 개발용)
 
-## 2. 코드 반영 후 필수 빌드 (메인 PC)
+## 2. 표준 디렉터리 배치 및 코드 반영 후 빌드 (메인 PC)
+
+메인 PC와 개발 PC 모두 같은 상위 폴더(`~/workspace/`) 안에 `ws_cobot_pjt/`와 `hyeopdong-1/`을 나란히 둔다. `settings/net/*.sh`는 `../ws_cobot_pjt/ws_dsr`를 상대 경로로 자동 탐지한다 *(미이동 PC의 `~/ws_cobot_pjt/ws_dsr`도 자동 폴백)*.
 
 ```bash
-cd ~/workspace/ws_cobot_pjt/hyeopdong-1   # 메인 PC 저장소 경로에 맞게
+cd ~/workspace/hyeopdong-1
 git pull
-source /opt/ros/jazzy/setup.bash && source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
+source /opt/ros/jazzy/setup.bash && source ../ws_cobot_pjt/ws_dsr/install/setup.bash
 colcon build --symlink-install --packages-select hyeopdong_interfaces   # .msg/.srv 변경 시 먼저
 colcon build --symlink-install
 source install/setup.bash
@@ -27,11 +29,13 @@ source install/setup.bash
 
 `ArbiterStatus.msg`(`tcp_pose_valid`), `GetOrderSteps.srv` 등 인터페이스가 바뀐 뒤에는 `hyeopdong_interfaces`를 먼저 다시 빌드하지 않으면 `client_web` 등이 `ImportError`로 뜨지 않는다.
 
+> 기존 `~/ws_cobot_pjt`를 `~/workspace/ws_cobot_pjt`로 옮겼다면 `ws_dsr`의 `build/`·`install/`에 구 절대 경로가 남아 있으므로 `cd ~/workspace/ws_cobot_pjt/ws_dsr && rm -rf build install log && colcon build --symlink-install` 후 `hyeopdong-1`도 재빌드한다.
+
 ## 3. 외력 RT 토픽 설정 (`dsr_controller2.yaml`)
 
 HMI 외력 그래프가 **모션 중에도 끊기지 않게** 하려면 드라이버가 RT 토픽을 발행해야 한다. (미설정이어도 서비스 폴링으로 자동 폴백되지만 모션 중 끊김)
 
-파일: `~/workspace/ws_cobot_pjt/ws_dsr/src/doosan-robot2/dsr_controller2/config/dsr_controller2.yaml`
+파일: `../ws_cobot_pjt/ws_dsr/src/doosan-robot2/dsr_controller2/config/dsr_controller2.yaml` (`~/workspace/` 기준)
 
 ```yaml
 use_rt_topic_pub: true
@@ -52,12 +56,12 @@ rt_timer_ms: 50
 
 ```bash
 # 터미널 1 — 두산 드라이버 (실기)
-source /opt/ros/jazzy/setup.bash && source ~/ws_cobot_pjt/ws_dsr/install/setup.bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345
 #   에뮬레이터: mode:=virtual host:=127.0.0.1  (Docker dsr01_emulator 자동 기동)
 
 # 터미널 2 — 셀 전체 (아비터 + FSM + HMI :8609 + 고객 웹 :8610)
-cd ~/workspace/<저장소> && source install/setup.bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py            # skills:=gateway (기본)
 # 실기 알고리즘 스크립트 모드: ... skills:=script
 ```
