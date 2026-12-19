@@ -77,7 +77,10 @@ db/
 > DB 파일이 없으면 처음 실행할 때 자동으로 만들어집니다.
 
 ### 게임에서 버튼 한 번으로 JSON + DB 저장 (주로 쓰는 방법)
-1) 저장 서버를 켜 둡니다 (터미널 하나를 이 용도로 둠, 끝낼 때 Ctrl+C):
+
+> **통합 실행(`cell_bringup.launch.py`, `:8610`) 사용 시**: `client_web(:8610)`에 `POST /api/designs`가 통합되어 있으므로 별도로 `design_server.py(:8613)`를 띄우지 않아도 `http://localhost:8610`에서 바로 `db/data/`에 저장됩니다. 아래 `:8613` 서버는 게임 HTML을 로컬 파일(`file://`)로 직접 열었을 때의 단독/폴백 용도입니다.
+
+1) (`file://` 단독 실행 시) 저장 서버를 켜 둡니다 (터미널 하나를 이 용도로 둠, 끝낼 때 Ctrl+C):
 ```bash
 python3 db/tools/design_server.py
 ```

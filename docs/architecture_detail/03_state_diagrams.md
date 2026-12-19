@@ -163,7 +163,7 @@ stateDiagram-v2
 |---|:---:|:---:|:---:|---|
 | **`IDLE`** | **O** *(HMI_MANUAL)* | **O** | **O** *(3대 가드 충족 시)* | 정상 대기 |
 | **`EXECUTE`** (자동 실행 중) | X *(AUTO 잠금)* | X | 실행 중 | 완료(`FINISH`) / 일시정지(`HOLD`) / 중단(`E-STOP`) |
-| **`HELD`** (자동 일시정지) | **O** *(AUTO 반납 시 `IDLE` 전환)* | **O** | 재개(`RESUME` / `START_AUTO`) | `RESUME` 또는 `AUTO` Lease 반납 (`OP_RELEASE` 시 `IDLE` 복귀) |
+| **`HELD`** (자동 일시정지) | **O** *(`ENTER_MANUAL` → `MANUAL_RECOVERY`)* | **O** | 재개(`RESUME`) | `RESUME`(같은 일시정지 주문 재개), `STOP_AUTO`(`IDLE` 복귀), `ENTER_MANUAL`(수동 복구 진입). *(B6: `AUTO` Lease 반납 시에도 `HELD` 유지)* |
 | **`ABORTED`** (SW E-STOP · 알람 래치) | X | **O** *(수동 `open` 예외 허용, `close` 차단)* | X | 드라이버 정상 시 **`[비상정지 해제]`**, 정지 시 **`[안전정지·서보 리셋]`** |
 | **`CLEARING`** (리셋 진행 중) | X | X | X | 제어기 상태 전환 완료 대기 (자동 전환) |
 | **`MANUAL_RECOVERY`** (수동 복구) | **O** *(RECOVERY(8)에서는 조그·후퇴만)* | **O** | X *(의도적 차단)* | 자세 정리 후 **`[✓ 복구 종료 (IDLE)]`** |

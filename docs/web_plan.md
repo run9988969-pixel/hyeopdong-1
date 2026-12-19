@@ -53,5 +53,5 @@
   - `m0609_arbiter` 독립 데몬 분리 연동 및 PackML 상태 배너·복구 절차 UI(`CLEAR_FAULT` → Deadman 조그/Safe Home → `RETRY`/`SKIP` → `EXIT_RECOVERY` → `START`).
   - `/api/stream` Read 역할별 필터링(`viewer` / `operator` / `admin`) 및 `/api/station`·`DEV` 허용의 `admin` 권한 강제.
   - `공정 운영` 탭 (`panels/process.js`) 추가.
-- **구현 예정 (`src/client_web/`, `:8610`)**:
-  - `block_world_game/` 설계 UI 통합(Three.js 로컬 번들링 + `POST /api/plan/check` 연동) 및 주문 제출 후 `실시간 조립 현황` 화면 전환.
+- **구현 완료 (`src/client_web/`, `:8610`)**:
+  - `block_world_game/` 설계 UI 통합(Three.js 로컬 번들링 · `POST /api/plan/check` 사전 검증 · `POST /api/orders` 주문 제출 · `POST /api/designs` 도면 저장) 및 `/watch` 실시간 3D 조립 관전 화면 제공.
