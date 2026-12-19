@@ -9,6 +9,7 @@ from dsr_msgs2.srv import (GetCurrentPosx, GetCurrentTcp, GetExternalTorque, Get
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Float64MultiArray
 
 from .nodes import NodeWatcher
 
@@ -18,9 +19,10 @@ class Poller:
     DROP_SEC = 5.0
 
     def __init__(self, node, srv_type, name, hz, on_result, on_metric=None,
-                 callback_group=None, non_essential: bool = False):
+                 callback_group=None, non_essential: bool = False, skip_if=None):
         self.node, self.srv_type, self.on_result, self.on_metric = node, srv_type, on_result, on_metric
         self.non_essential = bool(non_essential)
+        self.skip_if = skip_if
         self.min_interval_sec = 0.0
         self.last_done = 0.0
         self.client = node.create_client(srv_type, name, callback_group=callback_group)
@@ -28,6 +30,8 @@ class Poller:
         node.create_timer(1.0 / hz, self.tick, callback_group=callback_group)
 
     def tick(self):
+        if self.skip_if is not None and self.skip_if():
+            return
         now = time.monotonic()
         if self.min_interval_sec > 0.0 and (now - self.last_done) < self.min_interval_sec:
             return
@@ -76,6 +80,9 @@ class RosSource:
         self._state_listeners = []
         self._alarm_listeners = []
         self._disconnect_listeners = []
+        self._last_rt_force = 0.0
+        self._last_rt_torque = 0.0
+        self._rt_fallback_sec = float(cfg.get('rt_fallback_sec', 2.0))
 
         n, hz = self.node, cfg['poll_hz']
         n.create_subscription(
@@ -93,15 +100,27 @@ class RosSource:
             RobotDisconnection, 'robot_disconnection', self._on_disconnection, 10,
             callback_group=self.safety_cb_group,
         )
+        # RT 토픽 구독 (dsr_controller2: use_rt_topic_pub=true 시 절대 경로 /rt_topic/<key> 로 발행)
+        # 수신 중에는 서비스 폴링을 건너뛰어 모션 중 DRFL 단일 콜백 그룹 경합을 피한다.
+        n.create_subscription(
+            Float64MultiArray, '/rt_topic/external_tcp_force',
+            self._on_rt_force, 10, callback_group=self.io_cb_group,
+        )
+        n.create_subscription(
+            Float64MultiArray, '/rt_topic/external_joint_torque',
+            self._on_rt_torque, 10, callback_group=self.io_cb_group,
+        )
 
         # 상태 폴링은 safety_cb_group, 비필수 폴링은 io_cb_group + 감속 대상
         self.poll(GetRobotState, 'system/get_robot_state', hz['state'], self._on_robot_state,
                   callback_group=self.safety_cb_group, non_essential=False)
         self.poll(GetToolForce, 'aux_control/get_tool_force', hz['force'], lambda r: store.on_force(r.tool_force),
-                  callback_group=self.io_cb_group, non_essential=True)
+                  callback_group=self.io_cb_group, non_essential=True,
+                  skip_if=lambda: (time.monotonic() - self._last_rt_force) < self._rt_fallback_sec)
         self.poll(GetExternalTorque, 'aux_control/get_external_torque', hz['force'],
                   lambda r: store.on_ext_torque(r.ext_torque),
-                  callback_group=self.io_cb_group, non_essential=True)
+                  callback_group=self.io_cb_group, non_essential=True,
+                  skip_if=lambda: (time.monotonic() - self._last_rt_torque) < self._rt_fallback_sec)
         self.poll(GetCurrentPosx, 'aux_control/get_current_posx', hz['posx'],
                   lambda r: r.task_pos_info and store.on_posx(r.task_pos_info[0].data),
                   callback_group=self.io_cb_group, non_essential=True)
@@ -151,6 +170,16 @@ class RosSource:
             except Exception:
                 pass
 
+    def _on_rt_force(self, msg):
+        if len(msg.data) >= 6:
+            self._last_rt_force = time.monotonic()
+            self.store.on_force(list(msg.data[:6]))
+
+    def _on_rt_torque(self, msg):
+        if len(msg.data) >= 6:
+            self._last_rt_torque = time.monotonic()
+            self.store.on_ext_torque(list(msg.data[:6]))
+
     def _on_disconnection(self, _msg):
         self.store.on_disconnected()
         for fn in list(self._disconnect_listeners):
@@ -168,13 +197,14 @@ class RosSource:
         self.store.on_nodes(*self.watch.update(names))
 
     # ---- 추가 모듈이 쓰는 함수 --------------------------------------------
-    def poll(self, srv_type, name, hz, on_result, *, callback_group=None, non_essential: bool = False):
+    def poll(self, srv_type, name, hz, on_result, *, callback_group=None, non_essential: bool = False, skip_if=None):
         """드라이버 서비스를 hz 주기로 조회한다. name은 컨트롤러 이름 뒤의 경로."""
         p = Poller(
             self.node, srv_type, f"{self.cfg['controller']}/{name}", hz, on_result,
             on_metric=self.store.on_poll_metric,
             callback_group=callback_group or self.io_cb_group,
             non_essential=non_essential,
+            skip_if=skip_if,
         )
         self._pollers.append(p)
         return p

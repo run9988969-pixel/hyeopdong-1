@@ -36,6 +36,7 @@ export async function createScene(model) {
     scene.add(l);
   }
   const controls = new OrbitControls(camera, renderer.domElement);
+  controls.minDistance = 1.2;
   const view = n => { camera.position.set(...VIEWS[n][0]); controls.target.set(...VIEWS[n][1]); controls.update(); dirty = true; };
 
   // 버튼으로 켜고 끄는 묶음

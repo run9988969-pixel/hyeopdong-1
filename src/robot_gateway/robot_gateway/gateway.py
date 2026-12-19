@@ -717,12 +717,17 @@ class RobotGateway:
             return CommandResult(True, 'jog keepalive', data={'action': 'keepalive', 'speed_pct': clamped})
         if action == 'noop':
             return CommandResult(True, 'jog idle', data={'action': 'noop'})
+        ref_label = 'BASE' if rf == 0 else 'TOOL'
+        axis_names = ['J1', 'J2', 'J3', 'J4', 'J5', 'J6', 'X', 'Y', 'Z', 'Rx', 'Ry', 'Rz']
+        ax_label = axis_names[ax] if 0 <= ax < len(axis_names) else str(ax)
         if action == 'stop':
             res = self.backend.jog_stop()
-            return self._record(owner, 'jog_hold:stop', CommandResult(res.ok, res.message, {**res.data, 'action': 'stop'}))
+            msg = f"{res.message} [{ax_label}/{ref_label}]".strip()
+            return self._record(owner, 'jog_hold:stop', CommandResult(res.ok, msg, {**res.data, 'action': 'stop', 'axis': ax, 'ref': rf}))
         # start_or_change
         res = self.backend.jog(ax, rf, clamped)
-        return self._record(owner, 'jog_hold:start', CommandResult(res.ok, res.message, {**res.data, 'action': 'start_or_change'}))
+        msg = f"{res.message} [{ax_label}/{ref_label} {clamped:+.0f}%]".strip()
+        return self._record(owner, 'jog_hold:start', CommandResult(res.ok, msg, {**res.data, 'action': 'start_or_change', 'axis': ax, 'ref': rf, 'speed_pct': clamped}))
 
     def retract_z(self, owner='hmi', dz=50.0, vel=30.0) -> CommandResult:
         dz = float(dz)
