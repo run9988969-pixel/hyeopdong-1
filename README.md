@@ -36,37 +36,73 @@ hyeopdong-1/
 
 ---
 
-## 사전 준비 및 빌드
+## 사전 준비 및 빌드 (처음 세팅 순서)
 
-`ws_cobot_pjt`(두산 Underlay)와 `hyeopdong-1`(Overlay)을 **같은 상위 폴더**에 나란히 배치하는 것을 표준으로 합니다. 이 구조를 맞추면 `settings/net/*.sh`와 `sim/env.sh`가 상대 경로(`../ws_cobot_pjt/ws_dsr`)로 `ws_dsr`을 자동 탐지합니다 *(기존 `~/ws_cobot_pjt/ws_dsr`도 자동 폴백 지원)*.
+### 1) 필수 패키지 설치 (Ubuntu 24.04 + ROS 2 Jazzy 기준)
 
 ```bash
-# 0) 표준 워크스페이스 배치 (최초 1회)
-mkdir -p ~/workspace && cd ~/workspace
-# ~/workspace/
-# ├── ws_cobot_pjt/ws_dsr/   # 두산 M0609 + RG2 Underlay
-# └── hyeopdong-1/           # 본 프로젝트 Overlay
+sudo apt update
+sudo apt install -y \
+  python3-colcon-common-extensions \
+  python3-numpy python3-scipy python3-yaml python3-pytest \
+  ros-jazzy-xacro
 
-# 1) ROS 2 Jazzy + 두산 Underlay(ws_dsr) 로드 (hyeopdong-1 루트에서 실행)
+# (선택) 데스크톱 창(PyQt) 모니터 사용 시
+sudo apt install -y python3-pyqt5 python3-vtk9
+
+# (선택) JS 판정 동등성 테스트 실행 시
+sudo apt install -y nodejs
+```
+
+### 2) 워크스페이스 배치 (두 폴더를 같은 상위 폴더에 나란히)
+
+`ws_cobot_pjt`(두산 Underlay)와 `hyeopdong-1`(Overlay)을 **같은 상위 폴더(`~/workspace/`)** 안에 나란히 둡니다. 이 구조를 맞추면 `settings/net/*.sh`와 `sim/env.sh`가 상대 경로(`../ws_cobot_pjt/ws_dsr`)로 `ws_dsr`을 자동 탐지합니다 *(기존 `~/ws_cobot_pjt/ws_dsr`도 자동 폴백 지원)*.
+
+```text
+~/workspace/
+├── ws_cobot_pjt/ws_dsr/   # 두산 M0609 + RG2 Underlay 워크스페이스 (선행 빌드 필요)
+└── hyeopdong-1/           # 본 프로젝트 Overlay 워크스페이스
+```
+
+```bash
+mkdir -p ~/workspace && cd ~/workspace
+git clone https://github.com/run9988969-pixel/hyeopdong-1.git
+
+# ws_dsr이 아직 빌드되지 않았다면 먼저 1회 빌드
+cd ~/workspace/ws_cobot_pjt/ws_dsr
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+```
+
+> **이미 빌드된 `ws_cobot_pjt`를 다른 경로에서 옮겼을 때**: ROS 2 `build/`·`install/`에는 이전 절대 경로가 박혀 있으므로, 폴더를 옮긴 뒤에는 `cd ~/workspace/ws_cobot_pjt/ws_dsr && rm -rf build install log && colcon build --symlink-install`로 한 번 clean rebuild 해야 합니다(`hyeopdong-1`도 재빌드).
+
+### 3) `hyeopdong-1` Overlay 빌드
+
+```bash
 cd ~/workspace/hyeopdong-1
 source /opt/ros/jazzy/setup.bash
 source ../ws_cobot_pjt/ws_dsr/install/setup.bash
 
-# (선택) 이 PC 한 대에서 드라이버+셀을 함께 띄울 때: 로컬 격리(LOCALHOST) + 워크스페이스 일괄 로드
-source settings/net/env_local.sh
-# (선택) 원격 브링업/멀티 PC Discovery Server 사용 시
-# source settings/net/env_client.sh
-
-# 2) Overlay 빌드 (워크스페이스 루트에서 실행)
-colcon build --symlink-install --packages-select hyeopdong_interfaces   # IDL 먼저 (.msg/.srv 변경 시 필수)
+# 커스텀 인터페이스(.msg/.srv/.action)를 먼저 빌드한 뒤 전체 빌드
+colcon build --symlink-install --packages-select hyeopdong_interfaces
 colcon build --symlink-install
 source install/setup.bash
 ```
 
-> **이미 빌드된 `ws_cobot_pjt` 경로를 옮겼을 때**: ROS 2 `build/`·`install/`에는 절대 경로가 박혀 있으므로, 폴더를 옮긴 뒤에는 `ws_dsr`에서 `rm -rf build install log && colcon build --symlink-install`로 한 번 clean rebuild 해야 합니다(`hyeopdong-1`도 재빌드).
+### 4) 새 터미널을 열 때마다 환경 로드 (둘 중 하나 선택)
 
-의존성: ROS 2 Jazzy · `ws_dsr`(두산 드라이버) · Python `numpy` `scipy` `PyYAML` (+ 데스크톱 모니터용 `PyQt5` `vtk`) · 테스트용 `pytest`, `node`(JS 검사).
-메인 PC 기동 순서·RT 외력 토픽 설정·장애 대처는 [docs/operations.md](docs/operations.md).
+- **이 PC 한 대에서 실행할 때 (로컬 격리 · Mock 테스트 · 메인 PC 실기 권장)**:
+  ```bash
+  cd ~/workspace/hyeopdong-1
+  source settings/net/env_local.sh   # ROS 2 Jazzy + ws_dsr + hyeopdong-1 + LOCALHOST 격리 일괄 로드
+  ```
+- **원격 개발 PC에서 메인 PC 브링업에 연결할 때 (멀티 PC Discovery Server)**:
+  ```bash
+  cd ~/workspace/hyeopdong-1
+  source settings/net/env_client.sh && source install/setup.bash
+  ```
+
+메인 PC 실기 기동 체크리스트·외력 RT 토픽 설정·장애 대처는 [docs/operations.md](docs/operations.md)를 참고하세요.
 
 ---
 
@@ -75,13 +111,21 @@ source install/setup.bash
 `cell_bringup.launch.py`가 **6개 노드**(`m0609_arbiter_node`, `station_tf_node`, `block_fsm_node`, `cell_lifecycle_manager`, `m0609_monitor`, `client_web_node`)를 한 번에 띄우고 수명주기를 자동 활성화합니다.
 
 ```bash
-# 1) 로봇/드라이버 없이 전체 파이프라인 Mock 테스트
+# Case 1) 로봇/드라이버 없이 전체 파이프라인 Mock 테스트 (터미널 1개)
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py mock:=true
 
-# 2) 실기 또는 두산 에뮬레이터 연동 실행 (먼저 `ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=<로봇IP> port:=12345`)
+# Case 2) 실기 또는 에뮬레이터 연동 실행 (터미널 2개)
+# [터미널 1] 두산 로봇 드라이버 브링업
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
+ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345
+#   (에뮬레이터는 mode:=virtual host:=127.0.0.1)
+
+# [터미널 2] 셀 전체 기동
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py
 
-# 3) 고객 웹 제외 + 운영자 HMI 로컬 전용
+# Case 3) 고객 웹 제외 + 운영자 HMI 로컬 전용
 ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=false hmi_host:=127.0.0.1
 ```
 
@@ -131,41 +175,46 @@ ros2 launch block_control cell_bringup.launch.py mock:=true skills:=script
 | `control_timeout` | `300.0` | HMI 브라우저 단절 후 제어권 유휴 반납 시간(초). **`0`이면 무제한(명시적 반납 · 관리자 회수 전용)** |
 
 #### 네트워크 격리 · 멀티 PC 주의사항
-- **로컬 격리(실운영 권장)**: `cell_bringup.launch.py`는 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 자동 설정해 LAN 멀티캐스트 탐색을 차단합니다. 메인 PC 1대에서 `dsr_bringup2`와 `cell_bringup.launch.py`를 함께 띄울 때 `ROS_DISCOVERY_SERVER`를 설정하지 않으면(Discovery Server 미사용) 외부 PC의 `/dsr01/*` 직접 접근이 완전히 차단되고 `:8609`/`:8610` 웹 관문만 열립니다.
-- **원격 브링업 개발 테스트(`env_client.sh`)**: `settings/net/env_client.sh`를 source해 `ROS_DISCOVERY_SERVER`가 설정된 상태에서는 FastDDS가 `LOCALHOST`보다 Discovery Server를 우선하므로 메인 PC의 `dsr_bringup2`에 원격 연결됩니다.
-- **중복 기동 금지**: `env_client.sh`로 연결된 상태에서 메인 PC와 개발 PC 양쪽에 동시에 `cell_bringup.launch.py`(아비터·FSM)를 띄우면 같은 Discovery Server 위에서 노드/토픽이 충돌합니다. 원격 테스트 시 메인 PC에는 `dsr_bringup2`만 실행하세요.
+- **로컬 격리(실운영 권장)**: `cell_bringup.launch.py`는 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 자동 설정해 LAN 멀티캐스트 탐색을 차단합니다. 메인 PC 1대에서 `m0609_rg2_bringup`과 `cell_bringup.launch.py`를 함께 띄울 때 `ROS_DISCOVERY_SERVER`를 설정하지 않으면(Discovery Server 미사용) 외부 PC의 `/dsr01/*` 직접 접근이 완전히 차단되고 `:8609`/`:8610` 웹 관문만 열립니다.
+- **원격 브링업 개발 테스트(`env_client.sh`)**: `settings/net/env_client.sh`를 source해 `ROS_DISCOVERY_SERVER`가 설정된 상태에서는 FastDDS가 `LOCALHOST`보다 Discovery Server를 우선하므로 메인 PC의 `m0609_rg2_bringup`에 원격 연결됩니다.
+- **중복 기동 금지**: `env_client.sh`로 연결된 상태에서 메인 PC와 개발 PC 양쪽에 동시에 `cell_bringup.launch.py`(아비터·FSM)를 띄우면 같은 Discovery Server 위에서 노드/토픽이 충돌합니다. 원격 테스트 시 메인 PC에는 `m0609_rg2_bringup`만 실행하세요.
 
 ---
 
 ## 개별 노드 실행 (`ros2 run`)
 
-디버깅이나 단일 노드 테스트 시 개별 실행할 수 있습니다. (실행 전 `source install/setup.bash` 필요)
+디버깅이나 단일 노드 테스트 시 각 터미널에서 **먼저 환경 로드**를 한 뒤 아래 순서(1 → 5)로 실행합니다.
 
 ```bash
-# 아비터 (ROS 2 Native Lifecycle 노드 — 단독 실행 시 자동 활성화)
-ros2 run robot_gateway arbiter_node --mock --ns dsr01
+# 모든 새 터미널 공통 사전 실행
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
+```
+
+```bash
+# 1) 아비터 (ROS 2 Native Lifecycle 노드 — 단독 실행 시 자동 활성화)
+ros2 run robot_gateway arbiter_node --mock --ns dsr01                # 로봇 없이 Mock
 ros2 run robot_gateway arbiter_node --ns dsr01                       # 실기/에뮬레이터
 
-# 좌표 TF · 설정 노드 (config/station.yaml → /tf_static, /cell/station/config)
+# 2) 좌표 TF · 설정 노드 (config/station.yaml → /tf_static, /cell/station/config)
 ros2 run block_control station_tf_node
 
-# 조립 공정 FSM 노드 (단독 실행 시 자동 활성화)
+# 3) 조립 공정 FSM 노드 (단독 실행 시 자동 활성화)
 ros2 run block_control block_fsm_node
 
-# 운영자 웹 HMI (:8609)
+# 4) 운영자 웹 HMI (:8609)
 ros2 run m0609_monitor monitor --web --enable-control --use-ros2-arbiter --host 0.0.0.0 --port 8609
 ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234   # 로봇 없는 데모 모드
 ros2 run m0609_monitor monitor --web                                      # 읽기 전용(제어 API 403)
 
-# 데스크톱 창(PyQt) 모니터 (--web 없음)
+# (선택) 데스크톱 창(PyQt) 모니터 (--web 없음)
 ros2 run m0609_monitor monitor --demo --enable-control
 ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 노드명 충돌 방지
 
-# 고객 웹 서버 (:8610)
+# 5) 고객 웹 서버 (:8610)
 ros2 run client_web client_web_node --port 8610
 ros2 run client_web client_web_node --port 8610 --standalone              # ROS 없이 UI 단독 확인
 
-# 스킬 단위테스트 CLI (상세 가이드: docs/guides/skill_unit_testing_guide.md)
+# (선택) 스킬 단위테스트 CLI (상세 가이드: docs/guides/skill_unit_testing_guide.md)
 ros2 run block_control skill_test --mock --step place,verify
 ros2 run block_control skill_test --url http://<메인PC IP>:8609 --pin <PIN> --plan fixture.json --order 5 --step place,verify
 ```
