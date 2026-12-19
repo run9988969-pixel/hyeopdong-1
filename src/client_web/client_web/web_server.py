@@ -768,10 +768,12 @@ class ClientWebHTTPServer(ThreadingHTTPServer):
         static_dir: Path | None = None,
         sse_heartbeat_sec: float = 5.0,
         robot_model: RobotModelProvider | None = None,
+        design_root: Path | None = None,
     ) -> None:
         self.bridge = bridge
         self.planner = planner or AssemblyPlanner()
         self.repo_root = repo_root or _find_repo_root()
+        self.design_root = design_root or (self.repo_root / 'db' / 'data')
         self.static_dir = static_dir or STATIC_DIR
         self.sse_heartbeat_sec = float(sse_heartbeat_sec)
         self.shutdown_event = threading.Event()
@@ -1014,9 +1016,52 @@ class ClientWebRequestHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
 
+    def _handle_save_design(self, payload: Any) -> None:
+        if not isinstance(payload, dict) or 'game_json' not in payload:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {'ok': False, 'error': '요청 형식 오류: game_json 필드가 필요합니다'},
+            )
+            return
+        gj = payload['game_json']
+        if not isinstance(gj, str):
+            gj = json.dumps(gj, ensure_ascii=False)
+
+        db_dir = self.server.repo_root / 'db'
+        tools_dir = db_dir / 'tools'
+        if not (tools_dir / 'design_server.py').is_file():
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {'ok': False, 'error': '도면 DB 모듈(db/tools/design_server.py)을 찾을 수 없습니다'},
+            )
+            return
+
+        for p in (str(db_dir), str(tools_dir)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        try:
+            import design_server as _design_server  # type: ignore[import-not-found]
+            res = _design_server.save_to_folder(
+                self.server.design_root,
+                gj,
+                payload.get('filename'),
+                payload.get('name'),
+            )
+        except Exception as exc:  # noqa: BLE001
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {'ok': False, 'error': f'저장 실패: {exc}'},
+            )
+            return
+
+        if res.get('ok'):
+            self._send_json(HTTPStatus.CREATED, res)
+        else:
+            self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, res)
+
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
-        if path not in ('/api/plan/check', '/api/orders'):
+        if path not in ('/api/plan/check', '/api/orders', '/api/designs'):
             self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'error': 'Not found'})
             return
 
@@ -1027,6 +1072,10 @@ class ClientWebRequestHandler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 extra = {'Connection': 'close'}
             self._send_json(err_code, {'ok': False, 'error': err_msg}, extra_headers=extra)
+            return
+
+        if path == '/api/designs':
+            self._handle_save_design(payload)
             return
 
         try:
@@ -1129,6 +1178,7 @@ def create_server(
     sse_heartbeat_sec: float = 5.0,
     planner: Any = None,
     robot_model: RobotModelProvider | None = None,
+    design_root: Path | None = None,
 ) -> ClientWebHTTPServer:
     """Create a configured ClientWebHTTPServer instance."""
     if bridge is None:
@@ -1143,6 +1193,7 @@ def create_server(
         repo_root=repo_root,
         sse_heartbeat_sec=sse_heartbeat_sec,
         robot_model=robot_model,
+        design_root=design_root,
     )
 
 

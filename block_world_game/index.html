@@ -646,9 +646,9 @@ let DL=null;const inViewer=!!window.claude?.use;
 if(inViewer)window.claude.use('downloads').then(d=>{DL=d},()=>{});
 const canSave=()=>!inViewer||!!DL;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-// DB 저장: 내 PC 의 저장 서버(db/tools/design_server.py)로 JSON 을 보내면
-// db/data/<날짜시간>/ 폴더에 JSON 파일과 block_world.db 를 함께 저장. 서버가 꺼져 있으면 JSON 파일만 저장됨
-const DB_URL='http://127.0.0.1:8613/api/designs';
+// DB 저장: 웹 서버(:8610 client_web)로 열렸을 때는 같은 포트의 /api/designs 로 저장하고,
+// 로컬 파일(file://)로 단독 실행한 경우에만 보조 저장 서버(127.0.0.1:8613)로 폴백
+const DB_URL=(location.protocol==='http:'||location.protocol==='https:')?'/api/designs':'http://127.0.0.1:8613/api/designs';
 function saveDb(filename,txt){
   const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),4000);
   return fetch(DB_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({filename,game_json:txt}),signal:ac.signal})
