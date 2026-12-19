@@ -25,10 +25,11 @@ def test_station_loader_cell_to_board_and_mtime_reload(tmp_path):
     bx0, by0 = loader.cell_to_board_mm(0, 22, 2, 2)
     assert abs(bx0) < 1e-6 and abs(by0) < 1e-6
 
-    # flip_y=True: y=20 (2 cells above y=22) -> +2 * 15.95 mm
+    # flip_y=True: y=20 (2 cells above y=22) -> +2 * pitch mm
+    pitch = loader.station['board']['pitch_mm']
     bx1, by1 = loader.cell_to_board_mm(2, 20, 2, 2)
-    assert math.isclose(bx1, 2 * 15.95, abs_tol=1e-6)
-    assert math.isclose(by1, 2 * 15.95, abs_tol=1e-6)
+    assert math.isclose(bx1, 2 * pitch, abs_tol=1e-6)
+    assert math.isclose(by1, 2 * pitch, abs_tol=1e-6)
 
     assert loader.station['place_offset']['dx'] == 1.5
     assert math.isclose(loader.board_transform.det(), 1.0, abs_tol=1e-6)

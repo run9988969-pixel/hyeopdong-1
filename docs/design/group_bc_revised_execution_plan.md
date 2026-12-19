@@ -187,7 +187,7 @@
   | 리스크 | 완화 |
   |---|---|
   | S4 전환 회귀 | parity 테스트(Stage 2) + git revert(Stage 3 환원) |
-  | `gateway.py` 추출 오염(관측성 WIP混입) | hunk 단위 외과수술적 추출(§2) |
+  | `gateway.py` 추출 오염(관측성 WIP 혼입) | hunk 단위 외과수술적 추출(§2) |
   | `app.js`/`safety.js` export 이름 불일치 | §5 옵션 A 확정 — `getCellState`로 일관 적용 |
   | wip 출력 형태 ↔ §3.2 계약 불일치 | 재적용 시 필드 정렬(§2) |
 

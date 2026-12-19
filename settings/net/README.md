@@ -28,6 +28,8 @@
 | `run_discovery_server.sh` | **[메인 PC 터미널 1]** FastDDS Discovery Server 실행 | O |
 | `env_server.sh` | **[메인 PC 터미널 2]** `bringup` 실행 전 서버 환경 로드 | O |
 | `env_client.sh` | **[개인 노트북]** 제어 코드 실행 전 클라이언트 환경 로드 | O |
+| `env_host_local.sh` | **[메인 PC]** 로컬 DDS 격리만 (Discovery Server 해제 + LOCALHOST 강제) | O |
+| `env_local.sh` | **[로컬 실행 PC]** 로봇 랜선 직결 + 로컬 브링업 전체 환경 (DDS 격리 + 도메인 ID + 워크스페이스 로드) | O |
 
 ---
 
@@ -49,7 +51,8 @@ cd ~/workspace/hyeopdong-1
 source settings/net/env_server.sh
 
 # 로봇 bringup 실행 (실제 로봇 IP에 맞게 host:= 조정)
-ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345 model:=m0609
+# model은 런치 인자가 아니라 xacro에 m0609으로 고정됨 → command에 쓰지 않음
+ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345
 ```
 - **현재 터미널에 설정되는 내용**:
   - `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`
