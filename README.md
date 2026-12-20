@@ -169,18 +169,22 @@ cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py mock:=true
 ```
 
-**Case 2) 실기 로봇 연동 실행** (터미널 2개):
+**Case 2) 실기 로봇 / 에뮬레이터 연동 실행** (터미널 2개):
+
+> **브링업 사전 준비**: 아래 각 터미널의 첫 줄 `source settings/net/env_local.sh`가 ROS 2 Jazzy + `ws_dsr` + `hyeopdong-1` + `LOCALHOST` 격리를 한 번에 로드합니다 *(수동 로드 시 `source /opt/ros/jazzy/setup.bash && source ../ws_cobot_pjt/ws_dsr/install/setup.bash`)*.
+> - **실기 최초 1회**: UDP 포트 권한 필요 — `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0`
+> - **에뮬레이터 최초 1회**: Docker 설치 후 `cd ../ws_cobot_pjt/ws_dsr/src/doosan-robot2 && sudo ./install_emulator.sh`
 
 - 터미널 1 — 두산 로봇 드라이버 브링업 (실기):
 ```bash
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
-ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345
+ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345 model:=m0609
 ```
 
 - 터미널 1 — 두산 에뮬레이터 사용 시 (Docker):
 ```bash
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
-ros2 launch m0609_rg2_bringup bringup.launch.py mode:=virtual host:=127.0.0.1
+ros2 launch m0609_rg2_bringup bringup.launch.py mode:=virtual host:=127.0.0.1 port:=12345 model:=m0609
 ```
 
 - 터미널 2 — 셀 전체 기동 (실기·에뮬레이터 공통):
@@ -188,6 +192,13 @@ ros2 launch m0609_rg2_bringup bringup.launch.py mode:=virtual host:=127.0.0.1
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py
 ```
+
+| 브링업 옵션 (`bringup.launch.py`) | 기본값 | 가능한 값 | 설명 |
+|---|---|---|---|
+| `mode` | `virtual` | `real` / `virtual` | `real`: 실물 로봇 연결 / `virtual`: Docker 가상 에뮬레이터 |
+| `host` | `127.0.0.1` | IP 주소 | 로봇 제어기 IP (실기 기본 `192.168.1.100`, 가상 `127.0.0.1`) |
+| `port` | `12345` | 포트 번호 | 두산 제어기 TCP 포트 (기본 `12345`) |
+| `model` | `m0609` | `m0609` 등 | 두산 로봇 모델명 |
 
 **Case 3) 고객 웹 제외 + 운영자 HMI 로컬 전용**:
 ```bash
@@ -218,22 +229,27 @@ ros2 launch block_control cell_bringup.launch.py mock:=true skills:=script
 
 ### 런치 옵션 (`cell_bringup.launch.py`)
 
-| 옵션 | 기본값 | 설명 |
-|---|---|---|
-| `mock` | `false` | `true`면 드라이버 없이 아비터 내장 Mock 백엔드로 기동 (`false`면 `/dsr01/*` 실기·에뮬레이터 연동) |
-| `ns` | `dsr01` | 로봇 네임스페이스 (`arbiter_node`, `m0609_monitor`에 전달) |
-| `enable_client_web` | `true` | `false`면 고객 웹(`:8610`)을 띄우지 않음 |
-| `hmi_host` | `0.0.0.0` | 운영자 HMI(`:8609`) 바인딩 주소 (`127.0.0.1`로 로컬 제한 가능) |
-| `hmi_port` | `8609` | 운영자 HMI 포트 |
-| `client_host` | `0.0.0.0` | 고객 웹(`:8610`) 바인딩 주소 |
-| `client_port` | `8610` | 고객 웹 포트 |
-| `pin` | `""` | 고정 작업자 PIN (미지정 시 4자리 자동 생성) |
-| `admin_pin` | `""` | 고정 관리자(비상 회수) PIN (미지정 시 `9+<pin>`) |
-| `dev_pin` | `""` | 원격 단위테스트용 `DEV` PIN (미지정 시 작업자 PIN 공용) |
-| `skills` | `gateway` | `gateway`(GatewaySkills, 아비터 경유) / `script`(`block_world_game/robot/build_with_roof.py` 직접 실행) |
-| `script_dry` | `false` | `skills:=script`에서 로봇 없이 `--dry`로 진행 (mock이면 자동 dry) |
-| `physics_mock` | `false` | `mock:=true`와 함께: 힘·충돌 물리 주입 SIL 백엔드 ([설계](docs/design/mock_sil_design.md)) |
-| `control_timeout` | `300.0` | HMI 브라우저 단절 후 제어권 유휴 반납 시간(초). **`0`이면 무제한(명시적 반납 · 관리자 회수 전용)** |
+옵션은 공백으로 구분해 **`옵션명:=값`** 형태로 뒤에 붙입니다. 여러 개를 조합할 수 있습니다.
+```bash
+ros2 launch block_control cell_bringup.launch.py mock:=true pin:=1234 control_timeout:=0
+```
+
+| 옵션 | 기본값 | 가능한 값 | 설명 |
+|---|---|---|---|
+| `mock` | `false` | `true` / `false` | `true`: 드라이버 없이 내장 Mock 백엔드 기동 / `false`: `/dsr01/*` 실기·에뮬레이터 연동 |
+| `ns` | `dsr01` | 문자열 (예: `dsr01`) | 로봇 ROS 네임스페이스 (`arbiter_node`, `m0609_monitor`에 전달) |
+| `enable_client_web` | `true` | `true` / `false` | `false`: 고객 웹(`:8610`)을 띄우지 않음 |
+| `hmi_host` | `0.0.0.0` | `0.0.0.0` / `127.0.0.1` | 운영자 HMI(`:8609`) 바인딩 주소 (`127.0.0.1`은 로컬 PC 전용) |
+| `hmi_port` | `8609` | 포트 번호 (`1024~65535`) | 운영자 HMI HTTP 포트 |
+| `client_host` | `0.0.0.0` | `0.0.0.0` / `127.0.0.1` | 고객 웹(`:8610`) 바인딩 주소 |
+| `client_port` | `8610` | 포트 번호 (`1024~65535`) | 고객 웹 HTTP 포트 |
+| `pin` | `""` | 4자리 숫자 (예: `1234`) | 고정 작업자 PIN (비워 두면 실행마다 4자리 자동 생성) |
+| `admin_pin` | `""` | 숫자 문자열 (예: `91234`) | 고정 관리자(비상 회수) PIN (비워 두면 `9+<pin>`) |
+| `dev_pin` | `""` | 숫자 문자열 | 원격 단위테스트용 `DEV` PIN (비워 두면 작업자 PIN 공용) |
+| `skills` | `gateway` | `gateway` / `script` | `gateway`: 아비터 경유 `GatewaySkills` / `script`: 실기 `build_with_roof.py` 직접 실행 |
+| `script_dry` | `false` | `true` / `false` | `skills:=script`에서 로봇 없이 `--dry`로 진행 (`mock:=true`면 자동 적용) |
+| `physics_mock` | `false` | `true` / `false` | `mock:=true`와 함께 사용: 힘·충돌 물리 주입 SIL 백엔드 ([설계](docs/design/mock_sil_design.md)) |
+| `control_timeout` | `300.0` | `0` 또는 양수(초) | HMI 브라우저 단절 후 제어권 유휴 반납 시간 (`0`: 무제한, 명시적 반납·관리자 회수 전용) |
 
 #### 네트워크 격리 · 멀티 PC 주의사항
 - **로컬 격리(실운영 권장)**: `cell_bringup.launch.py`는 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`를 자동 설정해 LAN 멀티캐스트 탐색을 차단합니다. 메인 PC 1대에서 `m0609_rg2_bringup`과 `cell_bringup.launch.py`를 함께 띄울 때 Discovery Server를 쓰지 않으면 외부 PC의 `/dsr01/*` 직접 접근이 차단되고 `:8609`/`:8610` 웹 관문만 열립니다.
