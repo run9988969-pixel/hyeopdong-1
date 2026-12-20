@@ -18,8 +18,11 @@
 
 ## 1. 처음부터 환경 세팅 (Ubuntu 24.04 + ROS 2 Jazzy 기준)
 
-> **빠른 자동 세팅**: ROS 2 Jazzy가 이미 설치되어 있다면 아래 1-2 ~ 1-3 과정을 스크립트 한 줄로 끝낼 수 있습니다. (`ws_dsr`가 이미 있으면 건너뛰고 `hyeopdong-1`만 빌드합니다.)
+> **빠른 자동 세팅**: ROS 2 Jazzy가 이미 설치되어 있다면 아래처럼 저장소를 클론한 뒤 스크립트 한 줄로 1-2 ~ 1-3 과정을 끝낼 수 있습니다. (`ws_dsr`가 이미 있으면 건너뛰고 `hyeopdong-1`만 빌드합니다.)
 > ```bash
+> mkdir -p ~/workspace && cd ~/workspace
+> git clone https://github.com/run9988969-pixel/hyeopdong-1.git
+> cd hyeopdong-1
 > ./scripts/setup.sh                          # 기본 전체 설치 · 빌드
 > # ./scripts/setup.sh --ws-dsr /내/경로/ws_dsr  # 기존 ws_dsr 경로 직접 지정 시
 > # ./scripts/setup.sh --skip-apt                # apt/pip 생략하고 빌드만
