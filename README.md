@@ -92,24 +92,23 @@ sudo apt install -y nodejs
 └── hyeopdong-1/                  # 본 프로젝트 Overlay
 ```
 
+**① 두산 드라이버(`ws_dsr`) 클론 및 선행 빌드** *(이미 빌드된 `ws_dsr`가 있으면 건너뜀)*:
 ```bash
-# 1) 두산 드라이버(ws_dsr) 클론 및 선행 빌드
 mkdir -p ~/workspace/ws_cobot_pjt/ws_dsr/src
 cd ~/workspace/ws_cobot_pjt/ws_dsr/src
 git clone https://github.com/ahnisinc/cobot_rg2.git .
-
 cd ~/workspace/ws_cobot_pjt/ws_dsr
 source /opt/ros/jazzy/setup.bash
 colcon build --symlink-install
+```
 
-# 2) hyeopdong-1 클론 및 빌드
+**② `hyeopdong-1` 클론 및 빌드**:
+```bash
 cd ~/workspace
 git clone https://github.com/run9988969-pixel/hyeopdong-1.git
 cd ~/workspace/hyeopdong-1
 source /opt/ros/jazzy/setup.bash
 source ../ws_cobot_pjt/ws_dsr/install/setup.bash
-
-# 커스텀 인터페이스(.msg/.srv/.action)를 먼저 빌드한 뒤 전체 빌드
 colcon build --symlink-install --packages-select hyeopdong_interfaces
 colcon build --symlink-install
 source install/setup.bash
@@ -164,22 +163,35 @@ EOF
 
 `cell_bringup.launch.py`가 **6개 노드**(`m0609_arbiter_node`, `station_tf_node`, `block_fsm_node`, `cell_lifecycle_manager`, `m0609_monitor`, `client_web_node`)를 한 번에 띄우고 수명주기를 자동 활성화합니다.
 
+**Case 1) 로봇/드라이버 없이 전체 파이프라인 Mock 테스트** (터미널 1개):
 ```bash
-# Case 1) 로봇/드라이버 없이 전체 파이프라인 Mock 테스트 (터미널 1개)
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py mock:=true
+```
 
-# Case 2) 실기 또는 에뮬레이터 연동 실행 (터미널 2개)
-# [터미널 1] 두산 로봇 드라이버 브링업
+**Case 2) 실기 로봇 연동 실행** (터미널 2개):
+
+- 터미널 1 — 두산 로봇 드라이버 브링업 (실기):
+```bash
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real host:=192.168.1.100 port:=12345
-#   (Docker 에뮬레이터 사용 시: mode:=virtual host:=127.0.0.1)
+```
 
-# [터미널 2] 셀 전체 기동
+- 터미널 1 — 두산 에뮬레이터 사용 시 (Docker):
+```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
+ros2 launch m0609_rg2_bringup bringup.launch.py mode:=virtual host:=127.0.0.1
+```
+
+- 터미널 2 — 셀 전체 기동 (실기·에뮬레이터 공통):
+```bash
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py
+```
 
-# Case 3) 고객 웹 제외 + 운영자 HMI 로컬 전용
+**Case 3) 고객 웹 제외 + 운영자 HMI 로컬 전용**:
+```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=false hmi_host:=127.0.0.1
 ```
 
@@ -192,10 +204,12 @@ ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=f
 
 주문 조립을 `GatewaySkills` 대신 실기에서 맞춘 `block_world_game/robot/build_with_roof.py`로 실행합니다(좌표·보정값 = `block_world_game/tools/robot_config.json`).
 
+- 실기 실행:
 ```bash
-# 실기
 ros2 launch block_control cell_bringup.launch.py skills:=script
-# 로봇 없이 흐름 시험 (mock이면 스크립트도 자동으로 --dry)
+```
+- 로봇 없이 흐름 시험 (`mock:=true`이면 스크립트도 자동으로 `--dry`):
+```bash
 ros2 launch block_control cell_bringup.launch.py mock:=true skills:=script
 ```
 - `:8610` 주문 제출 시 `build_with_roof --dry`로 사전 검증 후 접수, `:8609` 공정 탭에서 시작
@@ -237,33 +251,62 @@ ros2 launch block_control cell_bringup.launch.py mock:=true skills:=script
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ```
 
+**1) 아비터** (`LifecycleNode`, 단독 실행 시 자동 활성화):
+- 로봇 없이 Mock:
 ```bash
-# 1) 아비터 (ROS 2 Native Lifecycle 노드 — 단독 실행 시 자동 활성화)
-ros2 run robot_gateway arbiter_node --mock --ns dsr01                # 로봇 없이 Mock
-ros2 run robot_gateway arbiter_node --ns dsr01                       # 실기/에뮬레이터
+ros2 run robot_gateway arbiter_node --mock --ns dsr01
+```
+- 실기 / 에뮬레이터:
+```bash
+ros2 run robot_gateway arbiter_node --ns dsr01
+```
 
-# 2) 좌표 TF · 설정 노드 (config/station.yaml → /tf_static, /cell/station/config)
+**2) 좌표 TF · 설정 노드** (`config/station.yaml` → `/tf_static`, `/cell/station/config`):
+```bash
 ros2 run block_control station_tf_node
+```
 
-# 3) 조립 공정 FSM 노드 (단독 실행 시 자동 활성화)
+**3) 조립 공정 FSM 노드** (단독 실행 시 자동 활성화):
+```bash
 ros2 run block_control block_fsm_node
+```
 
-# 4) 운영자 웹 HMI (:8609)
+**4) 운영자 웹 HMI (`:8609`)**:
+- 운영 기본 (제어 + ROS 2 아비터):
+```bash
 ros2 run m0609_monitor monitor --web --enable-control --use-ros2-arbiter --host 0.0.0.0 --port 8609
-ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234   # 로봇 없는 데모 모드
-ros2 run m0609_monitor monitor --web                                      # 읽기 전용(제어 API 403)
-
-# (선택) 데스크톱 창(PyQt) 모니터 (--web 없음)
+```
+- 로봇 없는 데모 모드:
+```bash
+ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234
+```
+- 읽기 전용 (제어 API 403):
+```bash
+ros2 run m0609_monitor monitor --web
+```
+- (선택) 데스크톱 창(PyQt) 모니터:
+```bash
 ros2 run m0609_monitor monitor --demo --enable-control
-ros2 run m0609_monitor monitor --node-name monitor_jsb                    # 노드명 충돌 방지
+```
 
-# 5) 고객 웹 서버 (:8610)
+**5) 고객 웹 서버 (`:8610`)**:
+- 기본 (ROS 연동):
+```bash
 ros2 run client_web client_web_node --port 8610
-ros2 run client_web client_web_node --port 8610 --standalone              # ROS 없이 UI 단독 확인
+```
+- ROS 없이 UI 단독 확인:
+```bash
+ros2 run client_web client_web_node --port 8610 --standalone
+```
 
-# (선택) 스킬 단위테스트 CLI (상세 가이드: docs/guides/skill_unit_testing_guide.md)
+**(선택) 스킬 단위테스트 CLI** (상세: [docs/guides/skill_unit_testing_guide.md](docs/guides/skill_unit_testing_guide.md)):
+- Mock 테스트:
+```bash
 ros2 run block_control skill_test --mock --step place,verify
-ros2 run block_control skill_test --url http://<메인PC IP>:8609 --pin <PIN> --plan fixture.json --order 5 --step place,verify
+```
+- 원격 HMI(`:8609`) 실기 테스트:
+```bash
+ros2 run block_control skill_test --url http://<메인PC_IP>:8609 --pin <PIN> --plan fixture.json --order 5 --step place,verify
 ```
 
 ---
