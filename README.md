@@ -121,7 +121,8 @@ source install/setup.bash
 
 ## 2. 내 환경에 맞게 경로 · 네트워크 설정하기
 
-`settings/net/common.env`에는 개발 당시 팀 기본값(`DOMAIN_ID=140`, `SERVER_IP=172.24.1.204`, `ROBOT_IP=192.168.1.100`, `ws_dsr` 경로)이 들어 있습니다. **내 PC 환경이 다르면 아래 두 가지 방법 중 하나**로 맞추면 됩니다.
+> **단일 PC 실행(`env_local.sh`) + 권장 경로(`../ws_cobot_pjt/ws_dsr`)**를 쓴다면 이 단계는 **건너뛰고 바로 3번**으로 가도 됩니다 (`env_local.sh`는 `LOCALHOST` 전용이라 `HYEOPDONG_SERVER_IP`를 쓰지 않습니다).  
+> **멀티 PC(Discovery Server)**를 쓰거나 `ws_dsr`을 다른 경로에 두었을 때만 아래 방법으로 본인 환경에 맞게 설정하세요.
 
 ### 내 PC 주소 · 경로 확인 명령
 ```bash
@@ -131,14 +132,14 @@ pwd                      # 현재 폴더 절대 경로 확인 (ws_dsr 폴더에�
 ```
 
 ### 방법 ① `settings/net/local.env` 파일로 영구 고정 (권장 · Git 무시됨)
-`settings/net/local.env` 파일을 만들어 내 환경에 맞는 값만 적어 두면, 이후 모든 스크립트가 자동으로 이 값을 우선 적용합니다.
+`settings/net/local.env` 파일을 만들어 필요한 항목만 본인 환경 값으로 적어 두면, 이후 모든 스크립트가 자동으로 이 값을 우선 적용합니다.
 
 ```bash
 cat <<'EOF' > settings/net/local.env
-HYEOPDONG_WS_DSR="/내/경로/ws_cobot_pjt/ws_dsr"   # 다른 경로에 설치했을 때
-HYEOPDONG_DOMAIN_ID="140"                         # 같은 네트워크에서 충돌 시 다른 번호(0~101 등)
-HYEOPDONG_ROBOT_IP="192.168.1.100"                # 실기 로봇 제어기 IP
-HYEOPDONG_SERVER_IP="172.24.1.204"                # 멀티 PC 사용 시 메인 PC IP
+HYEOPDONG_WS_DSR="<내_ws_dsr_절대경로>"     # 예: /home/user/ws_cobot_pjt/ws_dsr (다른 경로에 있을 때만)
+HYEOPDONG_DOMAIN_ID="140"                   # 같은 네트워크에서 충돌 시 다른 번호(0~101 등)
+HYEOPDONG_ROBOT_IP="192.168.1.100"          # 실기 로봇 제어기 IP
+HYEOPDONG_SERVER_IP="<메인PC_IP>"           # 멀티 PC 사용 시 필수 (메인 PC에서 hostname -I로 확인)
 EOF
 ```
 
