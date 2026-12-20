@@ -18,15 +18,14 @@
 
 ## 1. 처음부터 환경 세팅 (Ubuntu 24.04 + ROS 2 Jazzy 기준)
 
-> **빠른 자동 세팅**: ROS 2 Jazzy가 이미 설치되어 있다면 아래처럼 저장소를 클론한 뒤 스크립트 한 줄로 1-2 ~ 1-3 과정을 끝낼 수 있습니다. (`ws_dsr`가 이미 있으면 건너뛰고 `hyeopdong-1`만 빌드합니다.)
+> **빠른 자동 세팅**: ROS 2 Jazzy가 이미 설치되어 있다면 아래 블록을 그대로 복사해 1-2 ~ 1-3 과정을 한 번에 끝낼 수 있습니다. (`ws_dsr`가 이미 있으면 건너뛰고 `hyeopdong-1`만 빌드합니다.)
 > ```bash
 > mkdir -p ~/workspace && cd ~/workspace
 > git clone https://github.com/run9988969-pixel/hyeopdong-1.git
 > cd hyeopdong-1
-> ./scripts/setup.sh                          # 기본 전체 설치 · 빌드
-> # ./scripts/setup.sh --ws-dsr /내/경로/ws_dsr  # 기존 ws_dsr 경로 직접 지정 시
-> # ./scripts/setup.sh --skip-apt                # apt/pip 생략하고 빌드만
+> ./scripts/setup.sh
 > ```
+> *(옵션: `--ws-dsr <경로>` 기존 ws_dsr 지정 / `--skip-apt` 빌드만 / `--with-desktop` PyQt5·VTK 포함)*
 
 > **왜 가상환경(`venv`)이 아니라 시스템 Python(`apt`)으로 설치하나요?**  
 > ROS 2 Jazzy(`rclpy`, `dsr_msgs2` 등)는 Ubuntu 24.04의 **시스템 Python(`/usr/bin/python3`)**에 바인딩되어 있습니다. 일반 `venv`에서 실행하면 ROS 패키지를 불러오지 못하므로, 의존성은 `sudo apt install python3-*`로 시스템에 설치하는 것이 표준입니다. (`apt`에 없는 `pymodbus`만 `--user`로 설치합니다.)
@@ -57,24 +56,22 @@ sudo apt install -y ros-jazzy-desktop
 
 ### 1-2. 필수 시스템 · Python 패키지 설치
 
-두산 드라이버(`ws_dsr`)와 `hyeopdong-1`에 필요한 패키지를 한 번에 설치합니다.
-
+- 필수 패키지 (두산 드라이버 `ws_dsr` + `hyeopdong-1` 공통):
 ```bash
-sudo apt update
-sudo apt install -y \
+sudo apt update && sudo apt install -y \
   git python3-pip python3-colcon-common-extensions \
   libpoco-dev \
   ros-jazzy-xacro ros-jazzy-joint-state-publisher-gui \
   ros-jazzy-hardware-interface ros-jazzy-ros2-control ros-jazzy-ros2-controllers \
   python3-numpy python3-scipy python3-yaml python3-pytest
-
-# OnRobot RG2 그리퍼 드라이버용 Python 패키지 (Ubuntu 24.04 PEP 668 대응)
 pip3 install --user --break-system-packages pymodbus==3.6.9
-
-# (선택) 데스크톱 창(PyQt) 모니터 사용 시
+```
+- *(선택)* 데스크톱 창(PyQt) 모니터 사용 시:
+```bash
 sudo apt install -y python3-pyqt5 python3-vtk9
-
-# (선택) JS 판정 동등성 테스트 실행 시
+```
+- *(선택)* JS 판정 동등성 테스트 실행 시:
+```bash
 sudo apt install -y nodejs
 ```
 
@@ -215,12 +212,14 @@ ros2 launch block_control cell_bringup.launch.py mock:=true enable_client_web:=f
 
 주문 조립을 `GatewaySkills` 대신 실기에서 맞춘 `block_world_game/robot/build_with_roof.py`로 실행합니다(좌표·보정값 = `block_world_game/tools/robot_config.json`).
 
-- 실기 실행:
+- 실기 실행 (터미널 1에서 브링업 실행 후, 터미널 2에서 실행):
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py skills:=script
 ```
 - 로봇 없이 흐름 시험 (`mock:=true`이면 스크립트도 자동으로 `--dry`):
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 launch block_control cell_bringup.launch.py mock:=true skills:=script
 ```
 - `:8610` 주문 제출 시 `build_with_roof --dry`로 사전 검증 후 접수, `:8609` 공정 탭에서 시작
@@ -260,68 +259,75 @@ ros2 launch block_control cell_bringup.launch.py mock:=true pin:=1234 control_ti
 
 ## 4. 개별 노드 실행 (`ros2 run`)
 
-디버깅이나 단일 노드 테스트 시 각 터미널에서 **먼저 환경 로드**를 한 뒤 아래 순서(1 → 5)로 실행합니다.
-
-```bash
-# 모든 새 터미널 공통 사전 실행
-cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
-```
+디버깅이나 단일 노드 테스트 시 **새 터미널을 열어 각 블록을 그대로 복사·붙여넣기** 하면 됩니다(아래 순서 1 → 5).
 
 **1) 아비터** (`LifecycleNode`, 단독 실행 시 자동 활성화):
 - 로봇 없이 Mock:
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run robot_gateway arbiter_node --mock --ns dsr01
 ```
 - 실기 / 에뮬레이터:
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run robot_gateway arbiter_node --ns dsr01
 ```
 
 **2) 좌표 TF · 설정 노드** (`config/station.yaml` → `/tf_static`, `/cell/station/config`):
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run block_control station_tf_node
 ```
 
 **3) 조립 공정 FSM 노드** (단독 실행 시 자동 활성화):
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run block_control block_fsm_node
 ```
 
 **4) 운영자 웹 HMI (`:8609`)**:
 - 운영 기본 (제어 + ROS 2 아비터):
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run m0609_monitor monitor --web --enable-control --use-ros2-arbiter --host 0.0.0.0 --port 8609
 ```
 - 로봇 없는 데모 모드:
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run m0609_monitor monitor --web --demo --enable-control --pin 1234
 ```
 - 읽기 전용 (제어 API 403):
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run m0609_monitor monitor --web
 ```
 - (선택) 데스크톱 창(PyQt) 모니터:
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run m0609_monitor monitor --demo --enable-control
 ```
 
 **5) 고객 웹 서버 (`:8610`)**:
 - 기본 (ROS 연동):
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run client_web client_web_node --port 8610
 ```
 - ROS 없이 UI 단독 확인:
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run client_web client_web_node --port 8610 --standalone
 ```
 
 **(선택) 스킬 단위테스트 CLI** (상세: [docs/guides/skill_unit_testing_guide.md](docs/guides/skill_unit_testing_guide.md)):
 - Mock 테스트:
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run block_control skill_test --mock --step place,verify
 ```
 - 원격 HMI(`:8609`) 실기 테스트:
 ```bash
+cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
 ros2 run block_control skill_test --url http://<메인PC_IP>:8609 --pin <PIN> --plan fixture.json --order 5 --step place,verify
 ```
 
@@ -329,9 +335,9 @@ ros2 run block_control skill_test --url http://<메인PC_IP>:8609 --pin <PIN> --
 
 ## 5. 테스트 실행
 
+- 전체 Python 단위 · 통합 테스트:
 ```bash
 cd ~/workspace/hyeopdong-1 && source settings/net/env_local.sh
-
 QT_QPA_PLATFORM=offscreen python3 -m pytest \
   src/assembly_planner/test \
   src/robot_gateway/test \
@@ -339,8 +345,11 @@ QT_QPA_PLATFORM=offscreen python3 -m pytest \
   src/m0609_monitor/test \
   src/client_web/test \
   db/tests -q
-
-node src/m0609_monitor/test/parity_runner.mjs      # JS 판정 로직 동등성 (선택)
+```
+- *(선택)* JS 판정 로직 동등성 테스트 (`nodejs` 필요):
+```bash
+cd ~/workspace/hyeopdong-1
+node src/m0609_monitor/test/parity_runner.mjs
 ```
 
 주의: `client_web`/`block_control` 테스트는 `hyeopdong_interfaces`가 최신으로 빌드·source된 상태여야 합니다.
