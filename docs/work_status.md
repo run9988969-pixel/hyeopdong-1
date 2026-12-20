@@ -1,6 +1,6 @@
 # 작업 현황 (완료 · 진행 · 보류) — 단일 진입점
 
-> 갱신: 2026-12-19 · 기준 `main` `b2d4f17` 이후
+> 갱신: 2026-12-20 · 기준 `main` `e023e8a` 이후
 > 계획·기록 문서가 흩어져 헷갈리지 않도록 **상태는 이 문서 한 곳**에서 본다. 완료된 계획서는 [archive/](./archive/)로 옮겼고, 아직 열려 있는 항목의 상세 근거만 `design/`에 남겼다.
 
 ## 1. 완료 (상세: `archive/`)
@@ -22,7 +22,8 @@
 
 | ID | 항목 | 상태 | 상세 |
 |---|---|---|---|
-| W6 | `cell_state` gates 보강(자문 설계 철학 결정) | 합의 필요 | [defect_followup §W6](./design/group_bc_defect_followup_plan.md) |
+| **S-FIX** | **4계층 상태 경계 · 세션 재기동 · 실사용 시나리오 결함 9건 정합화** (E-STOP 복구 후 이어하기 잠금, 재기동 시 `WAITING_PICKUP` 증발·`Ctrl+C` 중단 은폐·이전 세션 `PAUSED` 확인, `script_skills` 일시정지 안전화) | **계획 수립 완료** (제출 정리 후 착수) | [state_session_scenario_fix_plan](./design/state_session_scenario_fix_plan.md) |
+| W6 | `cell_state` gates 보강(자문 설계 철학 결정 — S-FIX Phase 1과 통합) | 합의 필요 | [defect_followup §W6](./design/group_bc_defect_followup_plan.md) |
 | W7 | Pre-flight fail-closed 여부 | 합의 필요 | 〃 §W7 |
 | W11 | 그리퍼 임계값 통일(-0.35 vs 0.25) | **실기 3종 실측 대기** (실측 전 코드 변경 금지) | 〃 §W11 |
 | E1·C1~C4 | MockBackend E2E 4건, 검증 공백 | 미착수 | 〃 §3 |

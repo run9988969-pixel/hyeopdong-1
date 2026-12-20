@@ -6,6 +6,101 @@
 
 ---
 
+## 프로젝트 개요
+
+사용자가 웹에서 24×24 보드 위에 블록 구조물을 설계해 주문하면, 시스템이 조립 순서·파지 방향을 계획하고 협동로봇이 공급 레인에서 블록을 집어 보드 위에 쌓아 조립합니다. 운영자는 HMI에서 진행 상황·예외(레인 소진, 끼움 실패, 비상정지)를 보고 안내에 따라 복구·재개합니다.
+
+| 사용자 | 화면 | 주요 기능 |
+|---|---|---|
+| **사용자** | 고객 웹 (`:8610`) | 블록 설계 · 주문 제출 · 실시간 조립 관전(`/watch`) |
+| **운영자** | 운영자 HMI (`:8609`) | 공정 진행·예외 알림 · 복구 안내 · 수동 제어 · 좌표 티칭 |
+| **관리자** | 운영자 HMI (`:8609`, 관리자 권한) | 로봇 상태·외력 모니터링 · 진단 · 로그 기록 · 비상 회수 |
+
+### 전체 작업 흐름 (플로우차트)
+
+![전체 작업 흐름](docs/images/workflow_overview.png)
+
+### 시스템 설계 (아키텍처)
+
+사용자 접점(웹) → 메인 PC 제어(ROS 2 노드, localhost 격리) → 로봇 작업장(하드웨어) 3단 구조입니다. 로봇을 움직이는 모든 명령은 **제어 중재기(`m0609_arbiter`) 한 곳**만 통과하고, 진행 상태는 **상태 DB(SQLite)** 에 저장되어 중단 후에도 이어서 작업할 수 있습니다.
+
+![시스템 아키텍처](docs/images/system_architecture.png)
+
+- 상세 설계: [docs/architecture.md](docs/architecture.md) · 노드·프로세스 관계도: [docs/design/node_topology.md](docs/design/node_topology.md) · 노드별 인터페이스(토픽/서비스/액션): [docs/design/interface_spec.md](docs/design/interface_spec.md) · 하드웨어·네트워크: [docs/design/hardware_topology.md](docs/design/hardware_topology.md)
+
+### 주문 상태 흐름
+
+```mermaid
+flowchart TD
+  A([주문 제출]) --> B[QUEUED 대기]
+  B -->|시작| C[RUNNING 조립 진행]
+  C -->|일시정지 · 레인 소진 · 끼움 실패| E[PAUSED 일시정지]
+  E -->|이어하기| C
+  C -->|비상정지 · 안전정지 · 실패| H[ABORTED 중단]
+  H -->|중단 블록 재시도/건너뛰기 후| E
+  C -->|전 블록 완료| F[WAITING_PICKUP 완성품 수거 대기]
+  F -->|수거 확인| G([DONE 완료])
+  B -->|취소| I([CANCELLED])
+  E -->|취소| I
+  C -->|취소| I
+```
+
+### 비상정지 · 안전정지 복구 흐름
+
+```mermaid
+flowchart TD
+  A([E-STOP · 안전정지 발생]) --> B[아비터가 즉시 정지 · 제어권 회수 → ABORTED]
+  B --> C{물리 비상정지 버튼<br/>눌려 있음?}
+  C -->|예| D[버튼 해제 후 재시도]
+  D --> C
+  C -->|아니오| E[비상정지 해제 / 안전정지·서보 리셋 → 수동 복구 모드]
+  E --> F[필요 시 조그·후퇴로 자세 정리 후 안전 홈 복귀]
+  F --> G[복구 종료 → 정상 대기 IDLE]
+  G --> H([운영자 판단: 중단 블록 재시도·건너뛰기 → 이어하기])
+```
+
+> 로봇 상태 전이(PackML/DsrState) 상세와 복구 방법별 분류는 [docs/architecture_detail/03_state_diagrams.md](docs/architecture_detail/03_state_diagrams.md), 정지·복구 시나리오는 [docs/design/stop_recovery_scenarios.md](docs/design/stop_recovery_scenarios.md)를 참고하세요.
+
+---
+
+## 개발 · 실행 환경
+
+| 항목 | 내용 |
+|---|---|
+| 운영체제 | Ubuntu 24.04 LTS (x86_64) |
+| 미들웨어 | ROS 2 Jazzy (`rmw_fastrtps_cpp`, `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 격리, 기본 `ROS_DOMAIN_ID=140`) |
+| 언어 | Python 3.12 (시스템 Python), 웹 프론트엔드는 Vanilla JS(ES Module) + Three.js(로컬 번들) |
+| 빌드 | `colcon build --symlink-install` (Overlay: 본 저장소 / Underlay: 두산 드라이버 `ws_dsr`) |
+| 데이터 저장 | SQLite3 WAL (`~/.local/share/hyeopdong1/assembly_state.db`), YAML/JSON 설정 |
+| 로봇 드라이버 | [ahnisinc/cobot_rg2](https://github.com/ahnisinc/cobot_rg2) (`doosan-robot2`, `onrobot-ros2`, `m0609_rg2_bringup`) |
+| 브라우저 | 최신 Chrome / Edge / Firefox (HMI `:8609`, 고객 웹 `:8610`) |
+
+### 사용 장비
+
+| 장비 | 모델 / 규격 | 비고 |
+|---|---|---|
+| 협동로봇 | Doosan Robotics **M0609** (6축, 가반하중 6 kg, 작업반경 900 mm, 반복정밀도 ±0.03 mm) | 제어기 DRCF `192.168.1.100:12345` (유선 직결) |
+| 그리퍼 | **OnRobot RG2** + Compute Box (Modbus TCP `192.168.1.1:502`) | TCP `GripperDA_v2` (플랜지→TCP Z 208.4 mm) |
+| 비상정지 | 제어박스 · 티칭펜던트(TP) 물리 E-STOP (제어기 Safety I/O 직결) + HMI 소프트웨어 E-STOP | 이중화 |
+| 제어 PC | Ubuntu 24.04 PC (ROS 2 Jazzy, 로봇과 유선 LAN) | 아비터 · 공정 FSM · HMI · 고객 웹 서버 구동 |
+| 작업장 구성 | 24×24 블록 베이스플레이트(피치 15.95 mm), 블록 공급 레인, 재파지(Regrasp) 지그, 누름판 | 좌표는 `config/station.yaml` (HMI 티칭) |
+| 가상 제어기 (선택) | Docker `doosanrobot/dsr_emulator:3.0.1` | 로봇 없이 `mode:=virtual` 검증 (외력·그리퍼 미지원) |
+
+### 의존성
+
+- **Python 패키지**: [requirements.txt](requirements.txt) (`numpy`, `scipy`, `PyYAML`, `pymodbus==3.6.9`, `pytest`) — ROS 2 특성상 `apt`로 설치(아래 1-2 참고), `requirements.txt`는 목록·`pip` 대안용
+- **ROS 2 / 시스템 패키지**: `ros-jazzy-desktop`, `ros-jazzy-xacro`, `ros-jazzy-ros2-control` 외 (아래 1-2에 설치 명령 포함)
+- **두산 드라이버**: `ws_dsr` (아래 1-3에서 클론·빌드)
+
+### 실행 순서 요약
+
+1. 환경 세팅: `./scripts/setup.sh` (또는 아래 1단계 수동 설치) → 2. 새 터미널마다 `source settings/net/env_local.sh`
+3. (실기) 터미널 1: `ros2 launch m0609_rg2_bringup bringup.launch.py mode:=real ...` → 터미널 2: `ros2 launch block_control cell_bringup.launch.py`
+4. (로봇 없이) `ros2 launch block_control cell_bringup.launch.py mock:=true`
+5. 브라우저: 고객 웹 `http://localhost:8610`, 운영자 HMI `http://localhost:8609` — 자세한 단계는 아래 **1~3장**
+
+---
+
 ## 0. 한눈에 보는 실행 모드 (내 상황에 맞는 것 선택)
 
 | 목적 | 필요한 준비 | 실행 방법 |

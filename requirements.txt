@@ -1,0 +1,25 @@
+# hyeopdong-1 Python 의존성 (Ubuntu 24.04 + ROS 2 Jazzy 기준)
+#
+# 주의: ROS 2(rclpy 등)는 시스템 Python(/usr/bin/python3)에 바인딩되어 있으므로 venv가 아니라
+#       시스템 패키지(apt)로 설치하는 것을 권장한다. (README 1-2 참고)
+#
+#   sudo apt install -y python3-numpy python3-scipy python3-yaml python3-pytest
+#   pip3 install --user --break-system-packages -r requirements.txt   # apt 대신 pip로 설치할 때
+#
+# --- 필수 ---
+numpy
+scipy
+PyYAML
+pymodbus==3.6.9      # OnRobot RG2 그리퍼 드라이버(Modbus TCP) 의존성 (apt 패키지 없음 → pip 필수)
+
+# --- 테스트 ---
+pytest
+
+# --- 선택 (데스크톱 PyQt 모니터를 쓸 때만) ---
+# PyQt5               # sudo apt install python3-pyqt5
+# vtk                 # sudo apt install python3-vtk9
+
+# --- ROS 2 / 시스템 패키지 (pip 아님, apt/colcon) ---
+# ros-jazzy-desktop, ros-jazzy-xacro, ros-jazzy-joint-state-publisher-gui,
+# ros-jazzy-hardware-interface, ros-jazzy-ros2-control, ros-jazzy-ros2-controllers, libpoco-dev
+# 두산 드라이버(dsr_msgs2 등): https://github.com/ahnisinc/cobot_rg2 (ws_dsr 빌드)
