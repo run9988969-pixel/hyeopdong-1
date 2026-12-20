@@ -1,10 +1,12 @@
 %%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
 flowchart TD
-  A([E-STOP·안전정지 발생]) --> B[폴링 감지 → ABORT + lease 회수]
-  B --> C{복구 전제 조건}
-  C -->|물리 버튼 미해제| D[CLEAR_FAULT 거부]
-  D --> C
-  C -->|버튼 해제| E[CLEAR_FAULT → MANUAL_RECOVERY]
-  E --> F[탈출 조그 + safe_home + db/scene 동기화]
-  F --> G[EXIT_RECOVERY → IDLE]
-  G --> H([운영자 재개 판단])
+  A(["E-STOP · 안전정지 발생 (정지는 제어권 없이 상시 가능)"]) --> B["아비터 즉시 급정지 · 힘제어 해제 · 제어권 회수 → ABORTED"]
+  B --> C{"정지 유형"}
+  C -- "SW E-STOP (드라이버 STANDBY 정상)" --> D["운영자 제어권 획득 → 비상정지 해제 (IDLE)"]
+  C -- "물리 E-STOP · 충돌 · 한계정지" --> E{"물리 버튼 눌림?"}
+  E -- "예" --> F["현장 제어박스/TP 버튼 해제"]
+  F --> E
+  E -- "아니오" --> G["운영자 제어권 획득 → 안전정지·서보 리셋 → 수동 복구"]
+  G --> H["탈출 조그 · 안전 홈 복귀 → 복구 종료 (IDLE)"]
+  D --> I(["운영자 판단: 중단 블록 복구 후 이어하기 / 취소"])
+  H --> I

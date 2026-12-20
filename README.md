@@ -18,46 +18,132 @@
 
 ### 전체 작업 흐름 (플로우차트)
 
-![전체 작업 흐름](docs/images/workflow_overview.png)
+```mermaid
+flowchart TD
+    S1["1. 블록 설계<br/>고객 웹 (:8610) 24×24 보드 배치"] --> DDB["(선택) 도면 DB 저장<br/>POST /api/designs"]
+    S1 --> S2["2. 규칙·경로 사전 검증<br/>/api/plan/check → 주문 제출 (QUEUED)"]
+    S2 --> S3["3. 공정 시작 (운영자 HMI :8609)<br/>PIN/제어권 확인 → AUTO 권한 · 안전 홈 검증"]
+    S3 --> S4["4. 블록 단위 반복 조립 (RUNNING)<br/>파지(PICKING) → 재파지(필요 시) → 이송 → 배치 → 누름·검증"]
+    S4 --> DB[("매 단계 상태 DB 기록<br/>(assembly_state.db)")]
+    S4 -. "실시간 관측" .-> OBS["HMI (:8609) 3D·RT 외력·로그<br/>고객 관전 (:8610/watch)"]
+    S4 --> Q{"결과 분기"}
+    Q -- "전 블록 완료" --> S5["5. 완성품 수거 대기<br/>(WAITING_PICKUP)"]
+    S5 -- "운영자 수거 확인" --> S6(["완료 (DONE)"])
+    Q -- "작업자 일시정지 (블록 경계)<br/>레인 소진 · 끼움 실패" --> P1["일시정지 (PAUSED)<br/>보충 · 확인 조치"]
+    P1 -- "이어하기 (중단 지점부터)" --> S4
+    Q -- "비상정지 · 안전정지 · 비정상 종료" --> A1["중단 (ABORTED)<br/>현재 블록 UNKNOWN_INTERRUPTED 기록"]
+    A1 --> A2["안전 해제 · 홈 복귀<br/>+ 중단 블록 재시도(제거) / 건너뛰기(잔류)"]
+    A2 -- "미해결 0건 → PAUSED" --> P1
+```
+
+*(오프라인 이미지: [docs/images/workflow_overview.png](docs/images/workflow_overview.png))*
 
 ### 시스템 설계 (아키텍처)
 
-사용자 접점(웹) → 메인 PC 제어(ROS 2 노드, localhost 격리) → 로봇 작업장(하드웨어) 3단 구조입니다. 로봇을 움직이는 모든 명령은 **제어 중재기(`m0609_arbiter`) 한 곳**만 통과하고, 진행 상태는 **상태 DB(SQLite)** 에 저장되어 중단 후에도 이어서 작업할 수 있습니다.
+사용자 접점(웹) → 메인 PC 제어(ROS 2 노드, localhost 격리) → 로봇 작업장(하드웨어) 3단 구조입니다. 로봇을 움직이는 모든 명령은 **단일 제어 창구(`m0609_arbiter_node`) 한 곳**만 통과하고, 설계 도면은 **도면 DB(`block_world.db`)**에, 진행 상태는 **상태 DB(`assembly_state.db`)**에 저장되어 중단 후에도 이어서 작업할 수 있습니다.
 
-![시스템 아키텍처](docs/images/system_architecture.png)
+```mermaid
+flowchart TB
+    subgraph EXT["1. 외부 클라이언트 (LAN / Wi-Fi)"]
+        direction LR
+        CUST["고객 브라우저"]
+        OP["운영자 · 관리자 브라우저"]
+    end
+
+    subgraph PC["2. 메인 PC · ROS 2 Jazzy Overlay (hyeopdong-1 · LOCALHOST 격리)"]
+        direction TB
+        subgraph WEB["웹 게이트웨이"]
+            direction LR
+            CWEB["사용자 웹 (client_web_node :8610)<br/>3D 설계 · 주문 · /watch 관전 · /api/designs"]
+            DDB[("도면 DB<br/>db/data/ block_world.db")]
+            HMI["운영자 HMI (m0609_monitor :8609)<br/>RBAC · 3D · RT 외력 · 녹화 · 티칭"]
+            CWEB -- "POST /api/designs" --> DDB
+        end
+        subgraph CORE["공정 · 계획 · 좌표 · 제어 중재"]
+            direction LR
+            PLAN["조립 계획<br/>(assembly_planner)"]
+            FSM["공정 관리 (block_fsm_node)<br/>주문 큐 · 단계 실행 · 중단 복구"]
+            SDB[("상태 DB<br/>assembly_state.db")]
+            STN["좌표·TF<br/>(station_tf_node)"]
+            LCM["수명주기<br/>(cell_lifecycle_manager)"]
+            ARB["단일 제어 창구 (m0609_arbiter_node)<br/>PackML · Lease · Watchdog · E-STOP"]
+            FSM -. "계획" .-> PLAN
+            FSM --- SDB
+            STN -- "/cell/station/config" --> FSM
+            FSM -- "ExecuteMotion · lease" --> ARB
+            LCM -. "활성화" .-> FSM
+            LCM -. "활성화" .-> ARB
+        end
+    end
+
+    subgraph HW["3. 로봇 작업장 · Underlay (/dsr01 · m0609_rg2_bringup)"]
+        direction LR
+        DSR["로봇 드라이버 (dsr_controller2)<br/>TCP :12345 (DRFL) · RT UDP · joint_states"]
+        RG2["그리퍼 드라이버 (OnRobot RG2)<br/>Modbus TCP :502 · gripper_joint_states"]
+        ROBOT["M0609 협동로봇 · RG2 그리퍼<br/>DRCF 제어기 · 물리 E-STOP (Safety I/O)"]
+        DSR --- ROBOT
+        RG2 --- ROBOT
+    end
+
+    CUST -- "HTTP / SSE :8610" --> CWEB
+    OP -- "HTTP / SSE :8609 (RBAC)" --> HMI
+
+    CWEB -- "submit_order · get_order_steps" --> FSM
+    HMI -- "run_order · decision · cancel" --> FSM
+    HMI -- "lease · estop · transition · jog" --> ARB
+    HMI -- "save_calibration" --> STN
+
+    ARB -- "독점 쓰기 (/dsr01/dsr_controller2/*)" --> DSR
+    HMI -. "직결 읽기 (joint_states · /rt_topic 외력)" .-> DSR
+    HMI -. "그리퍼 상태 읽기" .-> RG2
+
+    style ARB fill:#fff1f2,stroke:#e11d48,stroke-width:2.5px
+    style SDB fill:#ecfdf5,stroke:#059669,stroke-width:1.5px
+    style DDB fill:#ecfdf5,stroke:#059669,stroke-width:1.5px
+```
+
+*(오프라인 이미지: [docs/images/system_architecture.png](docs/images/system_architecture.png))*
 
 - 상세 설계: [docs/architecture.md](docs/architecture.md) · 노드·프로세스 관계도: [docs/design/node_topology.md](docs/design/node_topology.md) · 노드별 인터페이스(토픽/서비스/액션): [docs/design/interface_spec.md](docs/design/interface_spec.md) · 하드웨어·네트워크: [docs/design/hardware_topology.md](docs/design/hardware_topology.md)
 
-### 주문 상태 흐름
+### 주문 상태 흐름 및 중단 블록 복구
 
 ```mermaid
 flowchart TD
-  A([주문 제출]) --> B[QUEUED 대기]
-  B -->|시작| C[RUNNING 조립 진행]
-  C -->|일시정지 · 레인 소진 · 끼움 실패| E[PAUSED 일시정지]
-  E -->|이어하기| C
-  C -->|비상정지 · 안전정지 · 실패| H[ABORTED 중단]
-  H -->|중단 블록 재시도/건너뛰기 후| E
-  C -->|전 블록 완료| F[WAITING_PICKUP 완성품 수거 대기]
-  F -->|수거 확인| G([DONE 완료])
-  B -->|취소| I([CANCELLED])
-  E -->|취소| I
-  C -->|취소| I
+    A(["주문 제출"]) --> B["QUEUED 대기"]
+    B -- "시작 (안전 홈 확인)" --> C["RUNNING 조립 진행"]
+    C -- "작업자 일시정지 (블록 경계)<br/>레인 소진 · 끼움 검증 실패" --> E["PAUSED 일시정지"]
+    E -- "이어하기" --> C
+    C -- "비상정지 · 안전정지 · 실패" --> H["ABORTED 중단<br/>(블록 UNKNOWN_INTERRUPTED 기록)"]
+    H --> R{"작업자 중단 블록 판단"}
+    R -- "다시 시도 (판에서 제거)" --> E
+    R -- "건너뛰기 (판에 잔류)" --> E
+    C -- "전 블록 완료" --> F["WAITING_PICKUP 완성품 수거 대기"]
+    F -- "수거 확인" --> G(["DONE 완료"])
+    B -- "취소" --> I(["CANCELLED"])
+    E -- "취소" --> I
+    C -- "취소" --> I
 ```
+
+*(오프라인 이미지: [docs/images/order_lifecycle.png](docs/images/order_lifecycle.png))*
 
 ### 비상정지 · 안전정지 복구 흐름
 
 ```mermaid
 flowchart TD
-  A([E-STOP · 안전정지 발생]) --> B[아비터가 즉시 정지 · 제어권 회수 → ABORTED]
-  B --> C{물리 비상정지 버튼<br/>눌려 있음?}
-  C -->|예| D[버튼 해제 후 재시도]
-  D --> C
-  C -->|아니오| E[비상정지 해제 / 안전정지·서보 리셋 → 수동 복구 모드]
-  E --> F[필요 시 조그·후퇴로 자세 정리 후 안전 홈 복귀]
-  F --> G[복구 종료 → 정상 대기 IDLE]
-  G --> H([운영자 판단: 중단 블록 재시도·건너뛰기 → 이어하기])
+    A(["E-STOP · 안전정지 발생<br/>(정지는 제어권 없이 상시 가능)"]) --> B["아비터 즉시 급정지 · 힘제어 해제<br/>제어권 회수 → ABORTED"]
+    B --> C{"정지 유형"}
+    C -- "SW E-STOP<br/>(드라이버 STANDBY 정상)" --> D["운영자 제어권 획득<br/>→ 비상정지 해제 (IDLE)"]
+    C -- "물리 E-STOP · 충돌 · 한계정지" --> E{"물리 버튼 눌림?"}
+    E -- "예" --> F["현장 제어박스/TP 버튼 해제"]
+    F --> E
+    E -- "아니오" --> G["운영자 제어권 획득<br/>→ 안전정지·서보 리셋 → 수동 복구"]
+    G --> H["탈출 조그 · 안전 홈 복귀<br/>→ 복구 종료 (IDLE)"]
+    D --> I(["운영자 판단:<br/>중단 블록 복구 후 이어하기 / 취소"])
+    H --> I
 ```
+
+*(오프라인 이미지: [docs/images/estop_recovery.png](docs/images/estop_recovery.png))*
 
 > 로봇 상태 전이(PackML/DsrState) 상세와 복구 방법별 분류는 [docs/architecture_detail/03_state_diagrams.md](docs/architecture_detail/03_state_diagrams.md), 정지·복구 시나리오는 [docs/design/stop_recovery_scenarios.md](docs/design/stop_recovery_scenarios.md)를 참고하세요.
 

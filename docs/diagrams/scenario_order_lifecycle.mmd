@@ -1,13 +1,15 @@
 %%{init: {'flowchart': {'rankSpacing': 28, 'nodeSpacing': 36, 'padding': 8, 'curve': 'basis'}, 'themeVariables': {'fontSize': '14px'}}}%%
 flowchart TD
-  A([주문 제출]) --> B[QUEUED 대기]
-  B --> C[RUNNING 조립 진행]
-  C --> D{사건}
-  D -->|일시정지·블록 소진| E[PAUSED 정지]
-  D -->|수동 보급 필요| F[WAITING_PICKUP 보급 대기]
-  D -->|전 스텝 완료| G([DONE 완료])
-  D -->|실패·안전정지| H[ABORTED 중단]
-  D -->|작업자 취소| I([CANCELLED 취소])
-  E -->|재개| C
-  F -->|보급 확인| C
-  H -->|복구 결정 후| E
+  A(["주문 제출"]) --> B["QUEUED 대기"]
+  B -- "시작 (안전 홈 확인)" --> C["RUNNING 조립 진행"]
+  C -- "작업자 일시정지 (블록 경계) · 레인 소진 · 끼움 실패" --> E["PAUSED 일시정지"]
+  E -- "이어하기" --> C
+  C -- "비상정지 · 안전정지 · 실패" --> H["ABORTED 중단 (UNKNOWN_INTERRUPTED)"]
+  H --> R{"작업자 중단 블록 판단"}
+  R -- "다시 시도 (판에서 제거)" --> E
+  R -- "건너뛰기 (판에 잔류)" --> E
+  C -- "전 블록 완료" --> F["WAITING_PICKUP 완성품 수거 대기"]
+  F -- "수거 확인" --> G(["DONE 완료"])
+  B -- "취소" --> I(["CANCELLED"])
+  E -- "취소" --> I
+  C -- "취소" --> I
