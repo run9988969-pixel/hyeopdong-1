@@ -119,45 +119,44 @@ source install/setup.bash
 
 ---
 
-## 2. 내 환경에 맞게 경로 · 네트워크 설정하기
+## 2. 새 터미널 환경 로드 · 네트워크 설정
 
-> **단일 PC 실행(`env_local.sh`) + 권장 경로(`../ws_cobot_pjt/ws_dsr`)**를 쓴다면 이 단계는 **건너뛰고 바로 3번**으로 가도 됩니다 (`env_local.sh`는 `LOCALHOST` 전용이라 `HYEOPDONG_SERVER_IP`를 쓰지 않습니다).  
-> **멀티 PC(Discovery Server)**를 쓰거나 `ws_dsr`을 다른 경로에 두었을 때만 아래 방법으로 본인 환경에 맞게 설정하세요.
+새 터미널을 열 때마다 `hyeopdong-1` 폴더에서 **내 실행 환경(단일 PC vs 멀티 PC)**에 맞는 스크립트 1줄을 실행합니다.
 
-### 내 PC 주소 · 경로 확인 명령
-```bash
-hostname -I              # 내 PC IP 확인 (메인 PC IP / 브라우저 접속 주소)
-pwd                      # 현재 폴더 절대 경로 확인 (ws_dsr 폴더에서 실행)
-# 로봇 IP는 두산 티칭 펜던트(TP) → 설정 → 네트워크에서 확인 (기본 192.168.1.100)
-```
-
-### 방법 ① `settings/net/local.env` 파일로 영구 고정 (권장 · Git 무시됨)
-`settings/net/local.env` 파일을 만들어 필요한 항목만 본인 환경 값으로 적어 두면, 이후 모든 스크립트가 자동으로 이 값을 우선 적용합니다.
-
-```bash
-cat <<'EOF' > settings/net/local.env
-HYEOPDONG_WS_DSR="<내_ws_dsr_절대경로>"     # 예: /home/user/ws_cobot_pjt/ws_dsr (다른 경로에 있을 때만)
-HYEOPDONG_DOMAIN_ID="140"                   # 같은 네트워크에서 충돌 시 다른 번호(0~101 등)
-HYEOPDONG_ROBOT_IP="192.168.1.100"          # 실기 로봇 제어기 IP
-HYEOPDONG_SERVER_IP="<메인PC_IP>"           # 멀티 PC 사용 시 필수 (메인 PC에서 hostname -I로 확인)
-EOF
-```
-
-### 방법 ② 새 터미널에서 환경 로드 시 CLI 옵션으로 바로 지정
+### A. 단일 PC 실행 (권장 · Mock 테스트 / 메인 PC 실기)
+이 PC 한 대에서만 실행합니다(`LOCALHOST` 격리 — `HYEOPDONG_SERVER_IP` 불필요).
 
 ```bash
 cd ~/workspace/hyeopdong-1
-
-# [단일 PC 권장] 로컬 격리(LOCALHOST) + ROS 2 + ws_dsr + hyeopdong-1 일괄 로드
 source settings/net/env_local.sh
-# 경로·도메인을 즉석에서 바꿀 때:
-source settings/net/env_local.sh --ws-dsr /내/경로/ws_dsr --domain 140
-
-# [멀티 PC 원격 개발] 메인 PC의 Discovery Server에 연결할 때
-source settings/net/env_client.sh --ip <메인PC_IP> --domain <도메인ID> && source install/setup.bash
+# ws_dsr을 다른 경로에 두었을 때만 옵션 추가:
+# source settings/net/env_local.sh --ws-dsr <내_ws_dsr_절대경로>
 ```
 
-*(사용 가능한 전체 옵션은 `source settings/net/env_local.sh --help` 또는 [settings/net/README.md](settings/net/README.md)에서 확인할 수 있습니다.)*
+### B. 멀티 PC 원격 개발 (메인 PC의 브링업에 노트북에서 연결)
+메인 PC에서 Discovery Server를 켜 둔 상태에서, 개발 PC(노트북)가 메인 PC IP로 접속할 때 사용합니다.
+
+```bash
+# 1) 메인 PC에서 IP 확인: hostname -I
+# 2) 개발 PC에서 연결:
+cd ~/workspace/hyeopdong-1
+source settings/net/env_client.sh --ip <메인PC_IP> && source install/setup.bash
+```
+
+### (선택) 매번 옵션 치기 귀찮을 때: `settings/net/local.env`에 저장
+위 `--ws-dsr`, `--ip`, `--domain` 옵션을 매번 입력하지 않으려면 `settings/net/local.env`(Git 무시됨)에 필요한 줄만 적어 두면 `env_local.sh`·`env_client.sh`가 자동으로 읽어 갑니다.
+
+```bash
+cat <<'EOF' > settings/net/local.env
+# 필요한 항목만 남기고 나머지는 지워도 됩니다
+HYEOPDONG_WS_DSR="<내_ws_dsr_절대경로>"   # 기본 경로(../ws_cobot_pjt/ws_dsr)가 아닐 때
+HYEOPDONG_SERVER_IP="<메인PC_IP>"         # 멀티 PC(B) 사용 시 메인 PC IP
+HYEOPDONG_DOMAIN_ID="140"                 # 같은 네트워크에서 도메인 충돌 시 변경
+HYEOPDONG_ROBOT_IP="192.168.1.100"        # 실기 로봇 제어기 IP (TP → 설정 → 네트워크)
+EOF
+```
+
+*(전체 옵션 확인: `source settings/net/env_local.sh --help` 또는 [settings/net/README.md](settings/net/README.md))*
 
 ---
 
